@@ -1,6 +1,6 @@
 import { backupHelperStopped, HELPER_STOPPED } from '../../services/backupFailureSummary';
 import { releaseVerificationProgress } from '../../services/backupVerificationThrottle';
-import { and, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import { db, hasDbAccessContext, runAfterDbContextCommit, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../../db';
 import { reportBackupDbFallback } from './dbFallbackReport';
 import {
@@ -26,6 +26,7 @@ import {
   BackupVerificationTenantInactiveError,
   listBackupVerifications,
   persistVerificationToDb,
+  storeVerificationInDb,
   runScheduledBackupVerification,
   safePublish
 } from './verificationService';
@@ -40,7 +41,6 @@ import {
   VERIFICATION_RESTART_REASON_CODE,
   VERIFICATION_TIMEOUT_REASON_CODE,
   VERIFICATION_TIMEOUT_GRACE_MS,
-  isVerificationTimeoutDetails,
   shortestVerificationTimeoutMs,
   verificationCommandType,
   verificationDeadline,
@@ -243,7 +243,7 @@ async function markVerificationFailedAndRefreshReadiness(params: {
   if (onlyWhileOpen) {
     if (!(await persistVerificationToDb(verification, { onlyWhileOpen }))) return false;
   } else {
-    await persistVerificationToDb(verification);
+    await storeVerificationInDb(verification);
   }
   releaseVerificationProgress(verificationCommandIdOf(verification));
   recordBackupVerificationResult(verification.verificationType, 'failed');
@@ -340,82 +340,42 @@ function verificationCommandIdOf(v: BackupVerification): string | null {
   return typeof commandId === 'string' ? commandId : null;
 }
 
-async function findInterruptedVerificationByCommandId(commandId: string): Promise<BackupVerification | null> {
+/**
+ * The newest check of this command in the given state. A database failure is
+ * thrown, not answered with "none": the agent's result would be dropped.
+ */
+async function findVerificationByCommandId(commandId: string, state: SQL | undefined): Promise<BackupVerification | null> {
   if (!isUuid(commandId)) return null;
+  const [row] = await withSystemDbAccessContextIsolated(() => db
+    .select()
+    .from(backupVerificationsTable)
+    .where(and(sql`${backupVerificationsTable.details}->>'commandId' = ${commandId}`, state))
+    .orderBy(desc(backupVerificationsTable.startedAt))
+    .limit(1));
+  if (!row) return null;
 
-  try {
-    const [row] = await withSystemDbAccessContextIsolated(() => db
-      .select()
-      .from(backupVerificationsTable)
-      .where(and(
-        sql`${backupVerificationsTable.details}->>'commandId' = ${commandId}`,
-        eq(backupVerificationsTable.status, 'failed'),
-        // #11813: key on the stable code. Rows failed before it existed carry
-        // only the old literal text, so that still matches.
-        or(
-          sql`${backupVerificationsTable.details}->>'reasonCode' = ${VERIFICATION_TIMEOUT_REASON_CODE}`,
-          sql`${backupVerificationsTable.details}->>'reasonCode' = ${VERIFICATION_RESTART_REASON_CODE}`,
-          sql`${backupVerificationsTable.details}->>'reason' = ${LEGACY_VERIFICATION_TIMEOUT_REASON}`,
-        )!,
-      ))
-      .orderBy(desc(backupVerificationsTable.startedAt))
-      .limit(1));
-
-    if (!row) return null;
-
-    const normalized = normalizeDbVerificationRow(row);
-    verificationOrgById.set(normalized.id, normalized.orgId);
-    const existing = backupVerifications.find((item) => item.id === normalized.id);
-    if (existing) {
-      Object.assign(existing, normalized);
-      return existing;
-    }
-    backupVerifications.push(normalized);
-    return normalized;
-  } catch (error) {
-    reportBackupDbFallback('[backupVerification] DB timed-out command lookup failed; falling back to memory', error);
-    return backupVerifications.find((item) => (
-      item.details
-      && (item.details as Record<string, unknown>).commandId === commandId
-      && item.status === 'failed'
-      && (isVerificationTimeoutDetails(item.details) || item.details.reasonCode === VERIFICATION_RESTART_REASON_CODE)
-    )) ?? null;
-  }
+  const normalized = normalizeDbVerificationRow(row);
+  verificationOrgById.set(normalized.id, normalized.orgId);
+  const existing = backupVerifications.find((item) => item.id === normalized.id);
+  if (existing) return Object.assign(existing, normalized);
+  backupVerifications.push(normalized);
+  return normalized;
 }
 
-async function findPendingVerificationByCommandId(commandId: string): Promise<BackupVerification | null> {
-  if (!isUuid(commandId)) return null;
+const findPendingVerificationByCommandId = (commandId: string) =>
+  findVerificationByCommandId(commandId, inArray(backupVerificationsTable.status, ['pending', 'running']));
 
-  try {
-    const [row] = await withSystemDbAccessContextIsolated(() => db
-      .select()
-      .from(backupVerificationsTable)
-      .where(and(
-        sql`${backupVerificationsTable.details}->>'commandId' = ${commandId}`,
-        or(
-          eq(backupVerificationsTable.status, 'pending'),
-          eq(backupVerificationsTable.status, 'running'),
-        )!,
-      ))
-      .orderBy(desc(backupVerificationsTable.startedAt))
-      .limit(1));
-
-    if (!row) return null;
-
-    const normalized = normalizeDbVerificationRow(row);
-    verificationOrgById.set(normalized.id, normalized.orgId);
-    const existing = backupVerifications.find((item) => item.id === normalized.id);
-    if (existing) {
-      Object.assign(existing, normalized);
-      return existing;
-    }
-    backupVerifications.push(normalized);
-    return normalized;
-  } catch (error) {
-    reportBackupDbFallback('[backupVerification] DB command lookup failed; falling back to memory', error);
-    return null;
-  }
-}
+const findInterruptedVerificationByCommandId = (commandId: string) =>
+  findVerificationByCommandId(commandId, and(
+    eq(backupVerificationsTable.status, 'failed'),
+    // #11813: key on the stable code. Rows failed before it existed carry
+    // only the old literal text, so that still matches.
+    or(
+      sql`${backupVerificationsTable.details}->>'reasonCode' = ${VERIFICATION_TIMEOUT_REASON_CODE}`,
+      sql`${backupVerificationsTable.details}->>'reasonCode' = ${VERIFICATION_RESTART_REASON_CODE}`,
+      sql`${backupVerificationsTable.details}->>'reason' = ${LEGACY_VERIFICATION_TIMEOUT_REASON}`,
+    ),
+  ));
 
 async function collectDevicesToRecompute(orgId?: string, allowedSiteIds?: readonly string[]): Promise<Map<string, string> | null> {
   if (orgId && !isUuid(orgId)) return null;
@@ -456,10 +416,6 @@ async function collectDevicesToRecompute(orgId?: string, allowedSiteIds?: readon
 // ---- Async result processing ----
 
 /**
- * Process an async backup verification result from the agent.
- * Called from agentWs.ts when a backup_verify or backup_test_restore command completes.
- */
-/**
  * Build a human-readable reason for a non-passing verification the agent did
  * not explain itself (#6561). Counts only, never file paths.
  */
@@ -499,6 +455,11 @@ function nonNegativeIntOrZero(value: unknown): number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : 0;
 }
 
+/**
+ * Takes the agent's result of a backup_verify or backup_test_restore command.
+ * A database failure is thrown. The transport then rolls back what it wrote,
+ * keeps the command open, and the agent sends the result again.
+ */
 export async function processBackupVerificationResult(
   commandId: string,
   commandResult: { status: string; stdout?: string; error?: string; errorCode?: string }
@@ -521,6 +482,24 @@ export async function processBackupVerificationResult(
   if (!orgId) return;
   verificationOrgById.set(pending.id, orgId);
 
+  const before = structuredClone(pending);
+  try {
+    await applyVerificationResult(pending, orgId, commandId, commandResult);
+  } catch (error) {
+    // Nothing of it is stored, and the result comes again: this process's copy
+    // has to be open then, as the row is.
+    const at = backupVerifications.indexOf(pending);
+    if (at >= 0) backupVerifications[at] = before;
+    throw error;
+  }
+}
+
+async function applyVerificationResult(
+  pending: BackupVerification,
+  orgId: string,
+  commandId: string,
+  commandResult: { status: string; stdout?: string; error?: string; errorCode?: string },
+): Promise<void> {
   const checkpoint = (await checkpointJobIds(orgId, [pending.backupJobId])).has(pending.backupJobId);
   if (checkpoint) {
     pending.details = { ...pending.details, coverageKind: 'seed_checkpoint', scope: 'listed files only' };
@@ -622,7 +601,7 @@ export async function processBackupVerificationResult(
   if (PERSISTED_AGENT_VERIFICATION_CODES.has(agentCode)) details.reasonCode = agentCode;
   else delete details.reasonCode;
 
-  await persistVerificationToDb(pending);
+  await storeVerificationInDb(pending);
   releaseVerificationProgress(commandId);
   recordBackupVerificationResult(pending.verificationType, pending.status);
 

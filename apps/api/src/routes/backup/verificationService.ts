@@ -493,46 +493,55 @@ async function listBackupVerificationsFromDb(
 /**
  * False when nothing was written. `onlyWhileOpen` leaves a stored row alone
  * that is no longer pending or running: for a writer that does not carry the
- * agent's answer and must not replace it.
+ * agent's answer and must not replace it. A database failure is thrown: the
+ * agent's answer must not get lost, and the transport then asks for it again.
  */
-export async function persistVerificationToDb(
+export async function storeVerificationInDb(
   row: BackupVerification,
   options: { onlyWhileOpen?: boolean } = {},
 ): Promise<boolean> {
   if (!isUuid(row.orgId) || !isUuid(row.deviceId) || !isUuid(row.backupJobId)) return false;
   if (row.snapshotId && !isUuid(row.snapshotId)) return false;
 
-  try {
-    const written = await withSystemDbAccessContextIsolated(() => db.insert(backupVerificationsTable).values({
-      id: row.id,
-      orgId: row.orgId,
-      deviceId: row.deviceId,
-      backupJobId: row.backupJobId,
-      snapshotId: row.snapshotId ?? null,
-      verificationType: row.verificationType,
+  const written = await withSystemDbAccessContextIsolated(() => db.insert(backupVerificationsTable).values({
+    id: row.id,
+    orgId: row.orgId,
+    deviceId: row.deviceId,
+    backupJobId: row.backupJobId,
+    snapshotId: row.snapshotId ?? null,
+    verificationType: row.verificationType,
+    status: row.status,
+    startedAt: new Date(row.startedAt),
+    completedAt: row.completedAt ? new Date(row.completedAt) : null,
+    restoreTimeSeconds: row.restoreTimeSeconds ?? null,
+    filesVerified: row.filesVerified,
+    filesFailed: row.filesFailed,
+    sizeBytes: row.sizeBytes ?? null,
+    details: row.details ?? null,
+    createdAt: new Date(row.createdAt)
+  }).onConflictDoUpdate({
+    target: backupVerificationsTable.id,
+    set: {
       status: row.status,
-      startedAt: new Date(row.startedAt),
       completedAt: row.completedAt ? new Date(row.completedAt) : null,
       restoreTimeSeconds: row.restoreTimeSeconds ?? null,
       filesVerified: row.filesVerified,
       filesFailed: row.filesFailed,
       sizeBytes: row.sizeBytes ?? null,
       details: row.details ?? null,
-      createdAt: new Date(row.createdAt)
-    }).onConflictDoUpdate({
-      target: backupVerificationsTable.id,
-      set: {
-        status: row.status,
-        completedAt: row.completedAt ? new Date(row.completedAt) : null,
-        restoreTimeSeconds: row.restoreTimeSeconds ?? null,
-        filesVerified: row.filesVerified,
-        filesFailed: row.filesFailed,
-        sizeBytes: row.sizeBytes ?? null,
-        details: row.details ?? null,
-      },
-      ...(options.onlyWhileOpen ? { setWhere: inArray(backupVerificationsTable.status, ['pending', 'running']) } : {}),
-    }).returning({ id: backupVerificationsTable.id }));
-    return written.length > 0;
+    },
+    ...(options.onlyWhileOpen ? { setWhere: inArray(backupVerificationsTable.status, ['pending', 'running']) } : {}),
+  }).returning({ id: backupVerificationsTable.id }));
+  return written.length > 0;
+}
+
+/** {@link storeVerificationInDb} for a caller that goes on without the row: a failure is reported and answers false. */
+export async function persistVerificationToDb(
+  row: BackupVerification,
+  options: { onlyWhileOpen?: boolean } = {},
+): Promise<boolean> {
+  try {
+    return await storeVerificationInDb(row, options);
   } catch (error) {
     reportBackupDbFallback('[backupVerification] DB verification write failed', error);
     return false;

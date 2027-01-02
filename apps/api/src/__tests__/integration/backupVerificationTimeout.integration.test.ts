@@ -14,6 +14,7 @@ import { backupVerifications, verificationOrgById } from '../../routes/backup/st
 import type { BackupVerification } from '../../routes/backup/types';
 import {
   LEGACY_VERIFICATION_TIMEOUT_REASON,
+  VERIFICATION_RESTART_REASON_CODE,
   VERIFICATION_TIMEOUT_GRACE_MS,
   VERIFICATION_TIMEOUT_REASON_CODE,
   verificationTimeoutReason,
@@ -165,7 +166,8 @@ describe('backup verification timeout (#11813)', () => {
   it.each([
     ['the old literal text only', { reason: LEGACY_VERIFICATION_TIMEOUT_REASON }],
     ['the reason code', { reason: 'Verification timed out after 125 minutes', reasonCode: VERIFICATION_TIMEOUT_REASON_CODE }],
-  ])('applies a late agent result to a timed-out row marked by %s', async (_label, marker) => {
+    ['the code of an agent restart', { reason: 'Run interrupted', reasonCode: VERIFICATION_RESTART_REASON_CODE }],
+  ])('applies a late agent result to an interrupted row marked by %s', async (_label, marker) => {
     const f = await fixture();
     const commandId = randomUUID();
     const id = await insertVerification(f, 'failed', 3 * 60 * 60 * 1000, { commandId, ...marker });

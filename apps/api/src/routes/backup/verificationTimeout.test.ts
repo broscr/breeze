@@ -5,7 +5,6 @@ import {
   LEGACY_VERIFICATION_TIMEOUT_REASON,
   VERIFICATION_TIMEOUT_GRACE_MS,
   VERIFICATION_TIMEOUT_REASON_CODE,
-  isVerificationTimeoutDetails,
   shortestVerificationTimeoutMs,
   verificationBudgetMs,
   verificationCommandType,
@@ -120,24 +119,7 @@ describe('verification timeout reason', () => {
     expect(verificationTimeoutReason(2 * HOUR)).toBe('Verification timed out after 125 minutes');
     expect(verificationTimeoutReason(395 * MIN)).toBe('Verification timed out after 400 minutes');
     expect(verificationTimeoutReason(2 * HOUR)).not.toBe(LEGACY_VERIFICATION_TIMEOUT_REASON);
-  });
-});
-
-describe('isVerificationTimeoutDetails', () => {
-  it('recognises a row written with the reason code, whatever its text says', () => {
-    expect(isVerificationTimeoutDetails({ reasonCode: VERIFICATION_TIMEOUT_REASON_CODE, reason: 'anything' })).toBe(true);
-  });
-
-  it('still recognises rows written before the reason code existed (legacy text)', () => {
+    // Old rows are found by this text, so it never changes.
     expect(LEGACY_VERIFICATION_TIMEOUT_REASON).toBe('Verification timed out after 30 minutes');
-    expect(isVerificationTimeoutDetails({ reason: LEGACY_VERIFICATION_TIMEOUT_REASON, commandId: 'c1' })).toBe(true);
-  });
-
-  it('rejects other failure reasons and malformed details', () => {
-    expect(isVerificationTimeoutDetails({ reason: 'Agent unreachable' })).toBe(false);
-    expect(isVerificationTimeoutDetails({ reasonCode: 'something_else' })).toBe(false);
-    expect(isVerificationTimeoutDetails(null)).toBe(false);
-    expect(isVerificationTimeoutDetails(undefined)).toBe(false);
-    expect(isVerificationTimeoutDetails(['verification_timeout'])).toBe(false);
   });
 });
