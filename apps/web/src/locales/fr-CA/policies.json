@@ -73,7 +73,7 @@
         "automation": "Non appliqué : aucune automatisation n’est exécutée.",
         "event_log": "Non appliqué : aucun réglage de la collecte des journaux d’événements ne s’applique.",
         "software_policy": "Non appliqué : aucune règle d’autorisation ou de blocage de logiciels ne s’applique.",
-        "sensitive_data": "Non appliqué : aucune analyse de données sensibles n’est exécutée.",
+        "sensitive_data": "Non appliqué : aucun paramètre d’analyse ne s’applique. Les analyses s’exécutent seulement à partir des politiques de la page Données sensibles.",
         "peripheral_control": "Non appliqué : les périphériques ne sont pas restreints.",
         "warranty": "Non appliqué : aucune alerte de garantie ne s’applique.",
         "helper": "Non appliqué : Breeze Assist utilise ses valeurs par défaut intégrées.",
@@ -407,7 +407,7 @@
         "optional2": "(optionnel)",
         "httpsS3UsWest002Backblazeb2Com": "https://s3.us-west-002.backblazeb2.com",
         "forMinIOWasabiBackblazeB2Etc": "Pour MinIO, Wasabi, Backblaze B2, etc.",
-        "backupPath": "Chemin de sauvegarde",
+        "backupPath": "Chemin local",
         "localPathExample": "/var/backups/breeze ou D:\\BreezeBackups",
         "localPathAttachedDiskHelp": "Un répertoire dédié sur un disque connecté à l’appareil, accessible uniquement au compte de service de l’agent. Les partages réseau (partages SMB ou NAS, y compris les lecteurs réseau mappés) ne sont pas pris en charge; utilisez une destination S3 pour les copies hors de l’appareil.",
         "backupPaths": "Chemins de sauvegarde",
@@ -436,7 +436,7 @@
         },
         "backupSchedule": "Calendrier de sauvegarde",
         "frequency": "Fréquence",
-        "time": "Temps",
+        "time": "Heure",
         "dayOfWeek": "Jour de la semaine",
         "dayOfMonth": "Jour du mois",
         "retentionPolicy": "Politique de rétention",
@@ -454,7 +454,7 @@
         "snapshotProtection": "Protection des instantanés",
         "legalHoldCoversExistingAndFutureSnapshots": "La détention juridique couvre tous les instantanés existants et futurs des appareils auxquels cette politique s’applique, et fusionne prudemment les politiques de sauvegarde applicables. Les instantanés créés pendant une détention la conservent après sa levée. Chaque nouvel instantané reçoit sa fenêtre d’immuabilité à sa création, et la fenêtre la plus longue l’emporte. La protection des applications est assurée par des tâches de nettoyage Breeze, sauf si le WORM appliqué par le fournisseur est explicitement vérifié.",
         "providerImmutabilityIsConfiguredButTheSelected": "L’immuabilité du fournisseur est configurée, mais la configuration de stockage sélectionnée ne supporte actuellement pas le verrouillage d’objet vérifié.",
-        "retestConfig": "Retester la configuration",
+        "retestConfig": "Tester la connexion maintenant",
         "saveWithApplicationProtection": "Enregistrer avec la protection de l’application",
         "legalHoldReason": "Motif de retenue légale",
         "legalHoldReasonPlaceholder": "Pourquoi ces instantanés sont conservés",
@@ -466,14 +466,14 @@
         "backupWindow": "Fenêtre de sauvegarde",
         "leaveBlankToAllowBackupsAtAny": "Laissez le bouton vide pour permettre les sauvegardes à tout moment de la journée.",
         "startTime": "Heure de début",
-        "endTime": "Fin des temps",
+        "endTime": "Heure de fin",
         "enter": "Alors",
         "connectionTestFailed": "Test de connexion échoué.",
         "configNameIsRequired": "Le nom de configuration est requis",
         "s3BucketNameIsRequired": "Le nom du bucket S3 est requis",
-        "backupPathIsRequired": "Un chemin de sauvegarde est nécessaire",
+        "backupPathIsRequired": "Un chemin local est nécessaire",
         "pleaseSelectOrCreateABackupConfiguration": "Veuillez sélectionner ou créer une configuration de sauvegarde",
-        "providerImmutabilityCannotBeSavedUntilObject": "L’immuabilité du fournisseur ne peut pas être enregistrée tant que le support du verrouillage d’objet n’est pas vérifié. Retestez la configuration ou enregistrez avec la protection de l’application.",
+        "providerImmutabilityCannotBeSavedUntilObject": "L’immuabilité du fournisseur ne peut pas être enregistrée tant que le support du verrouillage d’objet n’est pas vérifié. Lancez « Tester la connexion » ou enregistrez avec la protection de l’application.",
         "file": "fichier",
         "hyperv": "Hyperv",
         "mssql": "MSSQL",
@@ -496,7 +496,7 @@
         "connected": "Connecté",
         "failed2": "Échec",
         "notTestedHere": "Non testé ici",
-        "test": "Tester",
+        "test": "Tester la connexion",
         "off": "désactivé",
         "s3Prefix": "s3Préfixe",
         "excludePatterns": "excludePatterns",
@@ -575,7 +575,7 @@
         "encryptedBadge": "Chiffrée",
         "capabilitySelectConfig": "Sélectionnez une configuration de stockage pour vérifier l’immuabilité imposée par le fournisseur.",
         "capabilityS3Only": "Le WORM imposé par le fournisseur est disponible uniquement pour les configurations reposant sur S3.",
-        "capabilityRunTest": "Exécutez le test pour vérifier que le verrouillage d’objet est activé sur le bucket sélectionné.",
+        "capabilityRunTest": "Lancez « Tester la connexion » pour vérifier que le verrouillage d’objet est activé sur le bucket sélectionné.",
         "capabilityVerifiedOn": "Verrouillage d’objet vérifié le {{date}}.",
         "capabilityUnavailable": "Le verrouillage d’objet n’est pas disponible pour cette configuration.",
         "scheduleDaily": "Chaque jour à {{time}}, dans le fuseau horaire applicable à l’appareil.",
@@ -641,7 +641,8 @@
           "access_denied": "Le stockage a refusé la clé d'accès. Vérifiez la clé, son secret et ses droits sur le bucket.",
           "bucket_not_found": "Le bucket est introuvable. Vérifiez son nom et sa région."
         },
-        "pathCovered": "{{path}} se trouve dans {{outer}} : ses fichiers sont donc lus et envoyés une fois pour chacun des deux chemins. Ne gardez les deux que si {{outer}} en laisse de côté."
+        "pathCovered": "{{path}} se trouve dans {{outer}} : ses fichiers sont donc lus et envoyés une fois pour chacun des deux chemins. Ne gardez les deux que si {{outer}} en laisse de côté.",
+        "timeOutsideWindow": "Les sauvegardes planifiées ne démarrent pas : {{time}} n’est pas dans la fenêtre de sauvegarde de {{start}} à {{end}}. Une sauvegarde doit démarrer avant la fin de la fenêtre. Modifiez l’heure ou la fenêtre."
       },
       "complianceTab": {
         "requiredSoftware": "Logiciels requis",
@@ -695,6 +696,7 @@
         "deploySoftware": "Déployer un logiciel",
         "change": "Changement",
         "selectARemediationScript": "Sélectionnez un script de remédiation...",
+        "scriptRunsOnlyIf": "Le script s’exécute seulement si cet ensemble de règles est réglé à « {{enforce}} » et si une tâche activée (Automatisations → Tâches) exécute déjà ce script. La tâche entière s’exécute alors sur l’appareil. La tâche doit appartenir à l’organisation de l’appareil ou à toutes les organisations. Les flux et les automatisations d’une politique de configuration ne comptent pas.",
         "enforcementLevel": "Niveau d’application",
         "checkIntervalMinutes": "Intervalle de vérification (minutes)",
         "untitledRuleSet": "Ensemble de règles sans titre",
@@ -711,9 +713,10 @@
         "notAvailableYetOnlyReports": "Pas encore disponible, signale seulement.",
         "anyVersion": "N’importe quelle version",
         "ruleValueRequired": "Entrez une valeur. Sans elle, cette règle échoue sur tous les appareils.",
+        "ruleScriptRequired": "Choisissez un script ou choisissez « Aucun ».",
         "ruleVersionRequired": "Entrez une version ou choisissez « N’importe quelle version ».",
         "ruleNumberRequired": "Entrez un nombre. Sans lui, cette règle échoue sur tous les appareils.",
-        "rulesIncomplete": "Il manque une donnée nécessaire à une règle de « {{name}} », qui ne pourrait qu’échouer. Remplissez les champs marqués.",
+        "rulesIncomplete": "Il manque une donnée nécessaire à une règle de « {{name}} ». Remplissez les champs marqués.",
         "ruleSetIncomplete": "Incomplet",
         "ruleCount_one": "{{count}} règle",
         "ruleCount_other": "{{count}} règles"
@@ -870,7 +873,7 @@
         "search": "Rechercher...",
         "select": "Sélectionner...",
         "noneAvailable": "Aucune disponible",
-        "noMatches": "Pas de matchs",
+        "noMatches": "Aucune correspondance",
         "failedToLoadHttp": "Impossible de charger (HTTP {{status}})",
         "partial": "Les {{shown}} premiers éléments sur {{total}} sont ici. La recherche ne porte que sur ceux-ci.",
         "shownOfAll": "Affiche {{shown}} sur {{total}}. Tapez du texte pour chercher parmi tous.",
@@ -942,7 +945,7 @@
         "monitorDeleted": "Moniteur supprimé",
         "recommended": {
           "title": "Moniteurs recommandés",
-          "body": "Breeze fournit des moniteurs intégrés pour le processeur, la mémoire, le disque et la conformité des correctifs. Aucun n'est encore attaché à cette politique.",
+          "body": "Breeze fournit des moniteurs intégrés. Aucun n'est encore attaché à cette politique. Le bouton attache tous ceux-ci : {{names}}.",
           "action": "Attacher tous les moniteurs intégrés"
         },
         "inheritanceTitle": "Moniteurs hérités",
@@ -953,7 +956,8 @@
           "replaceHint": "Seuls les moniteurs de cette politique s'appliquent ; les rattachements parents sont ignorés. Défini par la conversion pour conserver le comportement des règles intégrées."
         },
         "ignoredInherited_one": "{{count}} moniteur hérité est ignoré lors du remplacement :",
-        "ignoredInherited_other": "{{count}} moniteurs hérités sont ignorés lors du remplacement :"
+        "ignoredInherited_other": "{{count}} moniteurs hérités sont ignorés lors du remplacement :",
+        "overrideOwnHint": "Vide : la valeur propre du moniteur, {{value}}. Autorisé : de {{min}} à {{max}}."
       },
       "oneDriveHelperTab": {
         "silentTitle": "Configuration silencieuse du compte",
@@ -972,7 +976,7 @@
         "blockOptOutDescription": "Empêche les utilisateurs de ressortir leurs dossiers connus de OneDrive.",
         "tenantLabel": "Identifiant d’association du locataire",
         "tenantPlaceholder": "GUID du locataire (facultatif, limite KFM à votre locataire)",
-        "tenantHint": "Limite KFM aux comptes de ce locataire. Laissez vide pour tous les autoriser.",
+        "tenantHint": "KFM s’applique aux comptes de ce locataire. Si le champ reste vide, l’agent utilise le locataire de la première bibliothèque activée ci-dessous. Sans ID de locataire ni bibliothèque, aucun dossier n’est déplacé.",
         "restartTitle": "Redémarrer OneDrive après un changement",
         "restartDescription": "Redémarre le client OneDrive après l’application des changements de la politique pour qu’ils prennent effet immédiatement.",
         "libraries": "Bibliothèques SharePoint",
@@ -991,8 +995,11 @@
         "groupName": "Nom du groupe",
         "localGroupPlaceholder": "Nom du groupe local ou AD",
         "entraGroupPlaceholder": "Nom d’affichage du groupe Entra",
-        "graphGroupRequired": "Un groupe Graph requiert un identifiant ou un nom de groupe.",
-        "localGroupRequired": "Un groupe local ou AD requiert un nom de groupe."
+        "graphGroupRequired": "Il manque l’identifiant d’objet du groupe Entra. Breeze ne trouve pas un groupe par son nom.",
+        "localGroupRequired": "Un groupe local ou AD requiert un nom de groupe.",
+        "graphGroupIdInvalid": "Ce n’est pas un identifiant d’objet. Copiez l’identifiant d’objet du groupe depuis Entra, par exemple {{example}}.",
+        "graphGroupNoEffect": "Sans effet : cette bibliothèque n’est montée pour personne, car l’identifiant d’objet du groupe est absent ou non valide. Saisissez l’identifiant d’objet depuis Entra.",
+        "graphGroupNameHint": "Une note pour vous. Les membres sont recherchés par l’identifiant du groupe."
       },
       "pamTab": {
         "captureWindowsUACElevationPrompts": "Capture Windows Prompts d’élévation UAC",
@@ -1022,6 +1029,9 @@
         "saturday": "Samedi",
         "sunday": "Dimanche",
         "failedToLoadUpdateRings": "Impossible de charger les anneaux de mise à jour",
+        "ringUpdateError": "Impossible de modifier l’anneau de mise à jour",
+        "ringCreateError": "Impossible de créer l’anneau de mise à jour",
+        "ringSaveError": "Impossible d’enregistrer l’anneau de mise à jour",
         "patchSettingsSaved": "Paramètres du patch enregistrés",
         "patchSettingsRemoved": "Paramètres de patch supprimés",
         "revertedToInheritedPatchSettings": "Retour aux réglages hérités du patch",
@@ -1032,14 +1042,13 @@
         "newRing": "Nouvel anneau",
         "hold": "Maintenir :",
         "deadline": "Date limite :",
-        "rebootGrace": "Délai avant redémarrage :",
-        "h": "h",
         "patchSources": "Sources des patchs",
         "patchSourcesDescription": "Les mises à jour du système d’exploitation (Windows, macOS, Linux) sont toujours incluses. Activez les mises à jour tierces pour corriger également des applications comme Chrome, Firefox et Zoom.",
         "includeThirdPartySoftwareUpdates": "Inclure des mises à jour logicielles tierces",
         "thirdPartySoftwareUpdatesDescription": "Corrige les applications tierces via winget (Windows) et Homebrew (macOS). Obligatoire pour que les règles d’application ci-dessous et pour que l’approbation automatique par anneau des applications tierces prenne effet — sans celle-ci, les correctifs tiers ne sont jamais installés selon cette politique.",
         "installationSchedule": "Calendrier d’installation",
         "whenApprovedPatchesAreInstalledOnDevices": "Lorsque des correctifs approuvés sont installés sur les appareils.",
+        "scheduleClock": "L’heure est dans le fuseau horaire du site de chaque appareil. Si un site n’a pas de fuseau horaire valide, celui de son organisation compte, puis celui du partenaire, puis UTC.",
         "frequency": "Fréquence",
         "time": "Temps",
         "dayOfWeek": "Jour de la semaine",
@@ -1249,6 +1258,8 @@
         "maxFileSizeMb": "Taille maximale de fichier (Mo)",
         "scanTimeoutMinutes": "Délai d'expiration du balayage (minutes)",
         "scanRunsServerSideDescription": "Breeze envoie ce balayage depuis le serveur — l'appareil n'a pas besoin d'un horaire local.",
+        "scanClockPartner": "Ces heures sont dans le fuseau horaire du partenaire, ou en UTC si le partenaire n’en a défini aucun. Le fuseau horaire du site de l’appareil ne compte pas.",
+        "scanClockUtc": "Ces heures sont en UTC, car cette politique vise toutes les organisations. Les fuseaux horaires du partenaire et du site de l’appareil ne comptent pas.",
         "ruleSets": {
           "title": "Ensembles de règles de détection",
           "description": "Ensembles de règles qu’utilisent les balayages IOC de cette politique.",
@@ -1294,13 +1305,13 @@
         "s": "s",
         "patternId": "pattern-id",
         "schedule": "Calendrier",
-        "manual": "Manuel",
-        "interval": "Intervalle",
-        "cron": "Cron",
-        "intervalMinutes": "Intervalle (minutes)",
-        "cronExpression": "Expression cron",
-        "timezone": "Fuse horaire",
-        "uTC": "UTC",
+        "scheduleStartsNothing": "Les paramètres de données sensibles d’une politique de configuration ne lancent aucune analyse. Les analyses planifiées s’exécutent seulement à partir des politiques de la page Données sensibles.",
+        "openScanPolicies": "Ouvrir les politiques d’analyse",
+        "storedSchedule": "Un calendrier est enregistré ici. Il ne lance aucune analyse.",
+        "storedScheduleInterval_one": "À intervalle de {{count}} minute",
+        "storedScheduleInterval_other": "Toutes les {{count}} minutes",
+        "removeSchedule": "Retirer le calendrier",
+        "scheduleRemovedOnSave": "Le calendrier est retiré à l’enregistrement.",
         "includePaths": "Inclure les chemins",
         "directoriesToIncludeInScanEmptyMeans": "Des annuaires à inclure dans le scan. Vide signifie tout scanner.",
         "includePaths2": "inclueChemins",
@@ -1315,12 +1326,6 @@
         "suppressPatternIDs": "Masquer les ID de motifs",
         "patternIDsToSuppressFromResults": "ID de motifs à masquer dans les résultats.",
         "suppressPatternIds": "suppressPatternIds",
-        "scheduleType": "scheduleType",
-        "interval2": "Intervalle",
-        "intervalMinutes2": "intervalles Minutes",
-        "cron2": "cron",
-        "manual2": "manuel",
-        "timezone2": "Fuseau horaire",
         "enter": "Alors"
       },
       "softwarePolicyTab": {
@@ -1599,11 +1604,6 @@
         "hpCmslTermsChangedSaveAgain": "HP a modifié ses conditions de licence depuis cette acceptation. Enregistrez de nouveau pour accepter à nouveau.",
         "hpCmslInheritanceReplacesTheWholeLink": "Cette stratégie remplace entièrement les paramètres de garantie hérités, sans fusion champ par champ. L'enregistrer avec la collecte sur l'appareil désactivée arrête la collecte de garantie HP sur tous les appareils qu'elle atteint."
       },
-      "legacyFreeze": {
-        "title": "Les nouvelles règles sont créées sous forme de moniteurs",
-        "body": "Les règles existantes restent modifiables ici et seront converties en moniteurs dans la prochaine version.",
-        "link": "Ouvrir l'onglet Moniteurs"
-      },
       "duplicate": {
         "title": "Les appareils de cette politique alerteront deux fois",
         "body": "Ces conditions existent à la fois comme moniteur attaché et comme règle ou surveillance héritée : {{names}}"
@@ -1722,6 +1722,7 @@
     "appliesToStrip": {
       "heading": "S’applique à",
       "unknownState": "Inconnu",
+      "notAppliedReadOnly": "N’est appliquée à aucun appareil.",
       "notAppliedWarning": "Non appliquée à aucun appareil. Cette politique ne s’applique à rien tant que vous n’avez pas choisi où elle s’applique.",
       "notAppliedNeutral": "Pas encore appliquée",
       "inUseCount_one": "Utilisée par l’intermédiaire de {{count}} politique",
@@ -2051,8 +2052,18 @@
       "failedHttp": "{{step}} a échoué (HTTP {{status}})",
       "failedReason": "{{step}} a échoué : {{reason}}"
     },
+    "upload": {
+      "errors": {
+        "chunkAnswer": "Une partie du fichier a été confirmée par une réponse inattendue (bytesReceived attendu); le téléversement ne peut pas continuer",
+        "otherInstance": "Le téléversement ne peut pas continuer : il a été lancé sur une autre instance du serveur API (l’API a redémarré, ou les requêtes sont réparties entre plusieurs réplicas sans affinité de session). Activez les sessions persistantes pour l’API, ou n’exécutez qu’un seul réplica, puis relancez le téléversement.",
+        "noUploadId": "Le serveur n’a renvoyé aucun uploadId pour le téléversement",
+        "stalledResyncs": "Le téléversement n’a pas progressé malgré plusieurs resynchronisations; veuillez réessayer",
+        "stalled": "Le téléversement n’a pas progressé; veuillez réessayer"
+      }
+    },
     "addPackageModal": {
       "failedToCreatePackage": "Impossible de créer un package",
+      "addPackageError": "Impossible d’ajouter le package",
       "missingPackageId": "Identifiant de colis manquant",
       "packageCreatedButAddingTheFirstVersion": "Paquet créé, mais l’ajout de la première version a échoué",
       "addSoftwarePackage": "Ajouter un logiciel",
@@ -2196,6 +2207,11 @@
     },
     "builtinPackageDetail": {
       "website": "Site web",
+      "resolveFirst": "À résoudre : {{step}}",
+      "blurb": {
+        "huntress": "Détection et réponse gérées pour les terminaux : installe automatiquement l’agent le plus récent.",
+        "sentinelone": "Agent EDR autonome déployé à partir du programme d’installation que vous avez téléversé."
+      },
       "checkingSetup": "Vérification de l’installation...",
       "couldnTVerifySetupDeployWillConfirm": "Je n’ai pas pu vérifier la configuration — le déploiement confirmera sur le serveur.",
       "readyToDeploy": "Prêt à être déployé",
@@ -2540,6 +2556,7 @@
       "upToDevices_other": "Jusqu’à {{count}} appareils actuellement",
       "startsWhenWindowOpens": "Choisissez une fenêtre; le déploiement commence à son ouverture.",
       "windowStartNote": "Si la fenêtre est déjà ouverte, le déploiement commence peu après sa création. Il s’exécute pendant la période affichée ici, et non lors des répétitions ultérieures.",
+      "offlineDevicesNote": "Les appareils éteints à ce moment-là installent à leur retour en ligne, jusqu’à 7 jours plus tard.",
       "chooseWindow": "Choisir une fenêtre de maintenance",
       "windowOption": "{{name}} : {{start}} à {{end}}",
       "loadingWindows": "Chargement des fenêtres de maintenance…",
@@ -2632,7 +2649,12 @@
       "serviceName": "Nom du service",
       "serviceNamePlaceholder": "p. ex. ctrld",
       "serviceNameHint": "Nom de service Windows, étiquette launchd macOS ou unité systemd Linux. Vérifié avant et après l’installation.",
-      "serviceNameInvalid": "Saisissez un nom de service sans caractères de contrôle ni « - » initial (256 octets maximum)."
+      "serviceNameInvalid": "Saisissez un nom de service sans caractères de contrôle ni « - » initial (256 octets maximum).",
+      "kinds": {
+        "registry": "Clé/valeur de registre",
+        "file_exists": "Le fichier ou dossier existe",
+        "file_version": "Version du fichier (Windows)"
+      }
     },
     "deviceDrawer": {
       "devicesWith": "Appareils avec {{name}}",
@@ -2678,6 +2700,8 @@
       "reason": "Raison",
       "removeRule": "Supprimer la règle",
       "softwareNameIsRequiredForAllRules": "Le nom du logiciel est requis pour toutes les règles",
+      "nameMissing": "Le nom de la stratégie est requis",
+      "atLeastOneRule": "Au moins une règle logicielle est requise",
       "noSoftwareRulesDefinedClickAddTo": "Aucune règle logicielle définie. Cliquez sur « Ajouter » pour en créer un.",
       "allowUnknownSoftwareNotInTheAllowlist": "Autoriser les logiciels inconnus (non dans la liste des permis)",
       "policySettings": "Paramètres de la politique",
@@ -2775,6 +2799,18 @@
       "requiredVariables": "Variables requises",
       "uninstallCommand": "Commande de désinstallation",
       "managedByBreezeHint": "Géré par Breeze. Ce package ne peut être ni modifié ni supprimé, et aucune nouvelle version ne peut lui être ajoutée ici."
+    },
+    "addToPolicy": {
+      "action": "Ajouter à une politique existante",
+      "title": "Ajouter à une politique logicielle",
+      "meaning": "Choisissez une politique. Elle s’ouvre avec les titres sélectionnés ajoutés, et rien ne change avant son enregistrement.",
+      "search": "Rechercher des politiques",
+      "none": "Aucune politique logicielle ne peut recevoir ces titres. Créez-en plutôt une nouvelle.",
+      "noMatch": "Aucune politique ne correspond à la recherche.",
+      "open": "Ouvrir la politique",
+      "readFailed": "Impossible de charger les politiques logicielles",
+      "added": "Titres ajoutés aux règles ci-dessous : {{formatted}}. Vérifiez-les, puis enregistrez la politique.",
+      "already": "Déjà dans cette politique, non ajoutés de nouveau : {{names}}"
     },
     "softwareInventory": {
       "allowed": "Autorisé",
@@ -3097,7 +3133,18 @@
       "pickOneFromInsertVariable": "— choisissez une variable dans Insérer une variable.",
       "menu": "Menu",
       "undefined": "undefined",
-      "secretUnavailable": "Secret — une version ultérieure la transmettra comme variable d'environnement."
+      "secretUnavailable": "Secret — une version ultérieure la transmettra comme variable d'environnement.",
+      "groups": {
+        "customFields": "Champs personnalisés",
+        "variables": "Variables"
+      },
+      "variables": {
+        "orgName": "Nom de l’organisation",
+        "orgId": "ID de l’organisation",
+        "siteName": "Nom du site",
+        "siteId": "ID du site",
+        "deviceHostname": "Nom d’hôte de l’appareil"
+      }
     },
     "remediateConfirm": {
       "title": "Assainir « {{name}} » ?",
@@ -3344,6 +3391,19 @@
       "deviceNotEligible": "L’appareil ne pouvait plus recevoir d’installation quand son tour est venu : rien ne lui a été envoyé.",
       "movedOrganization": "L’appareil a été déplacé vers une autre organisation : rien ne lui a été envoyé.",
       "requesterInactive": "L’utilisateur qui a créé le déploiement n’est plus actif : rien n’a été envoyé à l’appareil."
+    },
+    "edrReadiness": {
+      "connected": "Intégration connectée",
+      "accountKey": "Clé de compte configurée",
+      "accountKeyMissing": "Ajoutez votre clé de compte Huntress dans Intégrations",
+      "orgsMapped": "Organisations associées",
+      "orgsMappedCount_one": "{{count}} organisation associée",
+      "orgsMappedCount_other": "{{count}} organisations associées",
+      "installerUploaded": "Programme d’installation téléversé",
+      "installerMissing": "Téléverser le programme d’installation",
+      "installerMissingHint": "Téléversez le programme d’installation de SentinelOne (onglet Versions)",
+      "siteToken": "Jeton de site configuré",
+      "siteTokenMissing": "Connectez SentinelOne pour que le jeton de site se synchronise"
     }
   },
   "inventoryFilters": {

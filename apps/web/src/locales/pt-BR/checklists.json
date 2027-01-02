@@ -17,7 +17,11 @@
     "edit": "Editar",
     "save": "Salvar",
     "cancel": "Cancelar",
-    "retry": "Tentar novamente"
+    "retry": "Tentar novamente",
+    "moveUpStep": "Mover para cima: {{step}}",
+    "moveDownStep": "Mover para baixo: {{step}}",
+    "editStep": "Editar: {{step}}",
+    "deleteStep": "Excluir: {{step}}"
   },
   "source": {
     "manual": "Manual",
@@ -52,7 +56,7 @@
   "templates": {
     "title": "Modelos de checklist",
     "subtitle": "Procedimentos reutilizáveis que seus técnicos podem aplicar a qualquer chamado.",
-    "allOrganizations": "Todas as orgs",
+    "allOrganizations": "Todas as organizações",
     "partnerWideHint": "Aplica-se a todas as organizações que você gerencia, agora e no futuro.",
     "thisOrganizationOnly": "Somente esta organização",
     "scope": "Quem pode usar este modelo",

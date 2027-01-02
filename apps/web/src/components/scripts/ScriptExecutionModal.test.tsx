@@ -227,8 +227,8 @@ describe('ScriptExecutionModal device option paging', () => {
       />
     );
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load devices.');
-    expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled();
+    await waitFor(() => expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toContainEqual(expect.stringContaining('Unable to load devices.')));
+    expect(screen.getByRole('button', { name: 'Execute' })).toHaveAttribute('aria-disabled', 'true');
   });
 });
 
@@ -254,8 +254,13 @@ describe('ScriptExecutionModal admission truth', () => {
     expect(screen.queryByText(/completed/i)).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBeGreaterThan(0);
+    // The dialog says it while it is open. Its region goes with it, so then a message says it, once.
+    const said = () => showToastMock.mock.calls.filter(([toast]) => toast.message === 'All selected devices were admitted and queued.');
+    expect(said()).toEqual([]);
+    onClose.mockImplementation(() => expect(said()).toEqual([]));
     await act(async () => { await vi.runOnlyPendingTimersAsync(); });
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(said()).toEqual([[{ type: 'success', message: 'All selected devices were admitted and queued.' }]]);
   });
 
   // #5270 — the 1.5s auto-close timer used to outlive the component. A test
@@ -271,11 +276,15 @@ describe('ScriptExecutionModal admission truth', () => {
     await act(async () => { await Promise.resolve(); });
     expect(vi.getTimerCount()).toBeGreaterThan(0);
 
+    expect(showToastMock).not.toHaveBeenCalled();
     unmount();
     expect(vi.getTimerCount()).toBe(0);
+    // A run that leads to another page takes the dialog along before its time is up: the message says it then.
+    expect(showToastMock.mock.calls).toEqual([[{ type: 'success', message: 'All selected devices were admitted and queued.' }]]);
 
     await act(async () => { await vi.runAllTimersAsync(); });
     expect(onClose).not.toHaveBeenCalled();
+    expect(showToastMock).toHaveBeenCalledTimes(1);
   });
 
   // #5270 — the modal's own close path must cancel it too, so a re-open can't
@@ -294,6 +303,8 @@ describe('ScriptExecutionModal admission truth', () => {
 
     await act(async () => { await vi.runAllTimersAsync(); });
     expect(onClose).toHaveBeenCalledTimes(1);
+    // Who closes it was done with it.
+    expect(showToastMock).not.toHaveBeenCalled();
   });
 
   it('keeps a partial admission open and renders every target with its reason', async () => {
@@ -335,6 +346,8 @@ describe('ScriptExecutionModal admission truth', () => {
     await act(async () => { await Promise.resolve(); });
     expect(screen.getByText('No devices were admitted. Review the reasons below.')).toBeInTheDocument();
     expect(screen.getByText(/You don't have access to this device's site/)).toBeInTheDocument();
+    expect(screen.getByText('Refused')).toBeInTheDocument();
+    expect(screen.queryByText('denied')).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -344,7 +357,8 @@ describe('ScriptExecutionModal admission truth', () => {
 
     await execute();
 
-    await vi.waitFor(() => expect(screen.getByText('network unavailable')).toBeInTheDocument());
+    await vi.waitFor(() => expect(screen.getByTestId('script-execute-error')).toHaveTextContent('Execution failed'));
+    expect(screen.queryByText('network unavailable')).toBeNull();
     expect(screen.queryByText('No devices were admitted. Review the reasons below.')).toBeNull();
   });
 
@@ -696,7 +710,7 @@ describe('ScriptExecutionModal initial values (#4885 Run again)', () => {
 
     // Seeded before any click — proves the selection came from the prop, not
     // from the operator checking a box.
-    expect(screen.getByText('1 device(s) selected')).toBeInTheDocument();
+    expect(screen.getByText('1 device selected')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Execute'));
     fireEvent.click(await screen.findByText('Confirm Execute'));
@@ -819,7 +833,7 @@ describe('ScriptExecutionModal device-org pinning (#7479)', () => {
     renderPinned();
     const reason = await screen.findByTestId('script-execute-blocked-reason');
     expect(reason).toHaveTextContent(/cannot run/i);
-    expect(screen.getByText('Execute').closest('button')).toBeDisabled();
+    expect(screen.getByText('Execute').closest('button')).toHaveAttribute('aria-disabled', 'true');
   });
 });
 
@@ -837,7 +851,7 @@ describe('ScriptExecutionModal device limit (#14910)', () => {
     expect(alert).toHaveAttribute('role', 'alert');
     expect(alert).toHaveTextContent('501 devices are selected');
     expect(alert).toHaveTextContent('limit of 500');
-    expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Execute' })).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
     expect(onExecute).not.toHaveBeenCalled();
 
@@ -863,7 +877,7 @@ describe('a run that the server refused', () => {
     await execute();
     expect(await screen.findByTestId('script-execute-error')).toHaveTextContent('too large');
     const again = screen.getByRole('button', { name: 'Execute' });
-    expect(again).toBeEnabled();
+    expect(again).not.toHaveAttribute('aria-disabled');
     fireEvent.click(again);
     expect(onExecute).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('script-execute-error')).toBeNull();
@@ -883,7 +897,7 @@ describe('a run that the server refused', () => {
     await execute();
     await screen.findByTestId('script-execute-error');
     fireEvent.change(screen.getByLabelText(/^days/), { target: { value: '7' } });
-    expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Execute' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByTestId('script-execute-error')).toBeInTheDocument();
   });
 });
@@ -902,7 +916,7 @@ it('a value that is emptied after the question is checked again before anything 
   fireEvent.change(screen.getByLabelText(/^days/), { target: { value: '7' } });
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
-  expect(screen.getByRole('button', { name: 'Confirm Execute' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Confirm Execute' })).not.toHaveAttribute('aria-disabled');
 
   fireEvent.change(screen.getByLabelText(/^days/), { target: { value: '' } });
   expect(screen.queryByRole('button', { name: 'Confirm Execute' })).toBeNull();

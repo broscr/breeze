@@ -11,6 +11,9 @@ import { SearchBox } from '../shared/filter/SearchBox';
 import { ObjectList, type ListColumn, type ListSource } from '../shared/list';
 import type { ListQueryState, ObjectAction } from '../shared/list/types';
 import { UserLink } from '../remote/UserLink';
+import { EntityLink } from '../shared/EntityLink';
+import { useFullPartnerAccess } from '@/lib/fullPartnerAccess';
+import { usePermissions } from '@/lib/permissions';
 import { permissionActionLabel, permissionResourceLabel } from './permissionLabels';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
@@ -19,6 +22,9 @@ import { useJwtClaims } from '@/lib/authScope';
 import { useFleetOrgOwner } from '@/hooks/useFleetOrgOwner';
 import { ErrorState, StateRegion, type LoadError } from '../shared/states';
 import RoleOwnerScopeField from './RoleOwnerScopeField';
+import { SortedPages } from './useSortedPages';
+import { ListPager } from '../shared/list/ListPager';
+import { SortableTh } from '../shared/SortableTh';
 import { STATUS_CHIP, userStatusChip, userStatusLabel } from './statusChip';
 import { useDiscardGuard } from './useDiscardGuard';
 
@@ -152,7 +158,13 @@ export default function RoleManager({ roles, onEditRole, onDeleteRole, onCloneRo
         id: 'users',
         label: t('roleManager.users'),
         cell: (role) => (
-          <button type="button" aria-haspopup="dialog" onClick={() => onViewUsers(role)} className="whitespace-nowrap text-left text-primary hover:underline">
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-label={t('rowAction', { action: t('roleManager.userCount', { count: role.userCount }), name: role.name })}
+            onClick={() => onViewUsers(role)}
+            className="whitespace-nowrap text-left text-primary hover:underline"
+          >
             {t('roleManager.userCount', { count: role.userCount })}
           </button>
         ),
@@ -176,9 +188,10 @@ export default function RoleManager({ roles, onEditRole, onDeleteRole, onCloneRo
     };
     // A built-in role cannot be edited or deleted, only copied.
     const own = (role: Role) => !role.isSystem;
+    const named = (action: string) => (role: Role) => t('rowAction', { action, name: role.name });
     const all: ObjectAction<Role, never>[] = [];
-    if (onEditRole) all.push({ id: 'edit', label: t('roleManager.edit'), visibleFor: own, appliesTo: () => true, run: on(onEditRole), surfaces: ['row'], primary: true });
-    if (onCloneRole) all.push({ id: 'clone', label: t('roleManager.clone'), appliesTo: () => true, run: on(onCloneRole), surfaces: ['row'], primary: true });
+    if (onEditRole) all.push({ id: 'edit', label: t('roleManager.edit'), visibleFor: own, appliesTo: () => true, run: on(onEditRole), surfaces: ['row'], primary: true, accessibleName: named(t('roleManager.edit')) });
+    if (onCloneRole) all.push({ id: 'clone', label: t('roleManager.clone'), appliesTo: () => true, run: on(onCloneRole), surfaces: ['row'], primary: true, accessibleName: named(t('roleManager.clone')) });
     if (onDeleteRole) {
       all.push({
         id: 'delete',
@@ -703,13 +716,13 @@ export function RoleFormModal({
   }, [ownerOrgId]);
 
   const { requestClose, discardDialog } = useDiscardGuard({
-    dirty:
+    dirty: isOpen && (
       name !== (mode === 'clone' ? '' : role?.name || '') ||
       description !== initialDescription() ||
       permissionKeys(permissions) !== permissionKeys(role?.permissions || []) ||
       parentRoleId !== (role?.parentRoleId || null) ||
       forceMfa !== (role?.forceMfa === true) ||
-      (showOwnerScope && ownerScope !== 'partner'),
+      (showOwnerScope && ownerScope !== 'partner')),
     busy: loading,
     onClose: onCancel,
   });
@@ -1006,6 +1019,22 @@ export function DeleteRoleModal({
   );
 }
 
+/**
+ * A person's name, leading to where the person is listed. The people of an
+ * organization are not in a partner's Users: they are in that organization's
+ * own Users tab, which only a partner member with access to every organization has.
+ */
+function RoleUserName({ role, user }: { role: Role; user: { id: string; name: string; email: string } }) {
+  const jwt = useJwtClaims();
+  const { can } = usePermissions();
+  const fullPartnerAccess = useFullPartnerAccess();
+  const { orgId } = useOrgScope();
+  const inOwnUsers = role.scope !== 'organization' || (jwt.status === 'resolved' && jwt.claims.scope === 'organization');
+  if (inOwnUsers) return <UserLink id={user.id} name={user.name} />;
+  if (!orgId || !fullPartnerAccess || !can('users', 'read')) return <span>{user.name}</span>;
+  return <EntityLink kind="org" id={orgId} name={user.name} hash={`users&users.q=${encodeURIComponent(user.email)}`} testId="user-record-link" />;
+}
+
 // Users List Modal
 type RoleUsersModalProps = {
   isOpen: boolean;
@@ -1078,19 +1107,26 @@ export function RoleUsersModal({
           <div className="py-12 text-center text-sm text-muted-foreground">
             {i18n.t('settings:roleManager.noUsersAreAssignedToThisRole')}</div>
         ) : (
+          <SortedPages rows={users} testId="role-users" inAddress={false}
+            valueOf={{
+              name: (user) => user.name,
+              email: (user) => user.email,
+              status: (user) => userStatusLabel((key) => i18n.t(/* i18n-dynamic */ `settings:${key}`), user.status),
+            }}>
+          {(list) => <>
           <div className="mt-4 overflow-x-auto rounded-md border">
             <table className="min-w-full divide-y">
               <thead className="bg-muted/40">
                 <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="px-4 py-3">{i18n.t('settings:roleManager.name')}</th>
-                  <th className="px-4 py-3">{i18n.t('settings:roleManager.email')}</th>
-                  <th className="px-4 py-3">{i18n.t('settings:roleManager.status')}</th>
+                  <SortableTh {...list.column('name', i18n.t('settings:roleManager.name'))} className="px-4 py-3" />
+                  <SortableTh {...list.column('email', i18n.t('settings:roleManager.email'))} className="px-4 py-3" />
+                  <SortableTh {...list.column('status', i18n.t('settings:roleManager.status'))} className="px-4 py-3" />
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {users.map((user) => (
+                {list.pageRows.map((user) => (
                   <tr key={user.id} className="transition hover:bg-muted/40">
-                    <td className="px-4 py-3 text-sm font-medium"><UserLink id={user.id} name={user.name} /></td>
+                    <td className="px-4 py-3 text-sm font-medium"><RoleUserName role={role} user={user} /></td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">{user.email}</td>
                     <td className="px-4 py-3 text-sm">
                       <span
@@ -1107,6 +1143,9 @@ export function RoleUsersModal({
               </tbody>
             </table>
           </div>
+          {list.pager && <ListPager {...list.pager} />}
+          </>}
+          </SortedPages>
         )}
     </Dialog>
   );

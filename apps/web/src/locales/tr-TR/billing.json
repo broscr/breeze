@@ -250,7 +250,10 @@
         "qty": "Adet",
         "tax": "Vergi",
         "empty": "Henüz hat yok. Aşağıya yinelenen bir satır ekleyin.",
-        "edit": "Düzenle"
+        "edit": "Düzenle",
+        "editNamed": "Düzenle: {{item}}",
+        "removeNamed": "Kaldır: {{item}}",
+        "listName": "Sözleşme satırları"
       },
       "addLine": {
         "integrationHint": "Entegrasyondan ekleme — bir satırı önceden doldurur.",
@@ -318,7 +321,10 @@
       "actions": {
         "createContract": "Sözleşme oluştur",
         "activateContract": "Sözleşmeyi etkinleştir",
-        "activateHint": "Etkinleştirmek için en az bir satır ekleyin."
+        "activateHint": "Etkinleştirmek için en az bir satır ekleyin.",
+        "activateUnsaved": "Bu sözleşmede kaydedilmemiş bir değişiklik var. Sözleşme bu değişiklik olmadan etkinleştirilsin mi?",
+        "activateUnread": "Sözleşme etkinleştirilmedi: son değişiklikten sonra okunamadı. Yeniden deneyin.",
+        "activeUnread": "Bu sözleşme etkin, ancak sayfa onu yeniden okuyamadı."
       },
       "removeLineConfirm": {
         "title": "Satırı kaldır",
@@ -328,6 +334,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "Bu sözleşmede kaydedilmemiş bir değişiklik var. Bu sayfadan çıkıp değişikliği silmek istiyor musunuz?",
       "errors": {
         "missingContractId": "Sözleşme kimliği eksik",
         "notFound": "Sözleşme bulunamadı.",
@@ -345,7 +352,8 @@
     },
     "contractsList": {
       "currencyBanner": {
-        "count": "{{count}} sözleşme, kuruluşunun para biriminden farklı bir para biriminde faturalandırılıyor.",
+        "count_one": "{{count}} sözleşme, kuruluşunun para biriminden farklı bir para biriminde faturalandırılıyor.",
+        "count_other": "{{count}} sözleşme, kuruluşunun para biriminden farklı bir para biriminde faturalandırılıyor.",
         "countPlus": "{{count}}+ sözleşme, kuruluşunun para biriminden farklı bir para biriminde faturalandırılıyor.",
         "review": "İncele"
       },
@@ -536,7 +544,6 @@
         "descriptionPlaceholder": "Bu şablonun isteğe bağlı özeti",
         "scope": "Mülkiyet",
         "allOrganizations": "Tüm kuruluşlar",
-        "partnerWide": "İş ortağı çapında şablon",
         "thisOrgOnly": "Yalnızca bu kuruluş",
         "organization": "Organizasyon",
         "selectOrg": "Bir kuruluş seçin",
@@ -603,6 +610,11 @@
         "version": "Bu metin, {{number}}. sürümün metninden başladı. Kaydetmek ondan yeni bir sürüm oluşturur.",
         "new": "Bu yeni bir metin. Kaydetmek ondan yeni bir sürüm oluşturur.",
         "empty": "Düzenleyicide boş bir metin var. Yeni bir sürüm oluşturmak için buraya yazıp kaydedin."
+      },
+      "reading": {
+        "source": "Bu, {{number}}. sürümün metnidir.",
+        "empty": "Bu şablonda yazılı metin yok.",
+        "showText": "Metni göster"
       },
       "previewExamples": "Bu önizlemedeki adlar, tarihler ve tutarlar örnektir. Teklif kendi değerlerini yazar.",
       "preview": "Önizleme",
@@ -937,6 +949,8 @@
       "expiryBlankHint": "Faturalandırma ayarları → Anlaşmalar bölümündeki varsayılanı kullanmak için boş bırakın.",
       "label": "Etiket (isteğe bağlı)",
       "labelHint": "Yalnızca dahili. Müşteriler şablon adını görür.",
+      "templatesUnpublished_one": "{{count}} şablonun yayınlanmış sürümü yok. Yayınlandığında gönderilebilir.",
+      "templatesUnpublished_other": "{{count}} şablonun yayınlanmış sürümü yok. Yayınlandıklarında gönderilebilirler.",
       "createDraft": "Taslak oluştur ve önizle",
       "creating": "Oluşturuluyor…",
       "preview": {
@@ -1068,6 +1082,7 @@
       "addSection": {
         "captionPlaceholder": "Altyazı (isteğe bağlı)",
         "headingPlaceholder": "Başlık metni",
+        "imageFileLabel": "Görüntü dosyası",
         "imageHelp": "PNG veya JPEG, 5 MB'a kadar.",
         "imageUrlPlaceholder": "https://example.com/photo.png",
         "insertHere": "Bölüm ekle",
@@ -1146,14 +1161,14 @@
         "software": "Yazılım"
       },
       "confirm": {
-        "removeLineMessage": "Bu, \"{{name}}\" ifadesini alıntıdan kaldırır. Bu geri alınamaz.",
+        "removeLineMessage": "Bu, \"{{name}}\" satırını tekliften kaldırır. Birkaç saniye boyunca geri alabilirsiniz.",
         "removeLineTitle": "Satırı kaldır",
-        "removeSectionMessage": "Bu, bu bölümü kaldırır. Bu geri alınamaz.",
+        "removeSectionMessage": "Bu, bu bölümü kaldırır. Birkaç saniye boyunca geri alabilirsiniz.",
         "removeSectionTitle": "Bölümü kaldır",
-        "removeSectionWithLines_one": "Bu, fiyatlandırma tablosunu ve onun {{count}} satır öğesini kaldırır. Bu geri alınamaz.",
-        "removeSectionWithLines_other": "Bu, fiyatlandırma tablosunu ve onun {{count}} satır öğelerini kaldırır. Bu geri alınamaz.",
+        "removeSectionWithLines_one": "Bu, fiyatlandırma tablosunu ve {{count}} satır öğesini kaldırır. Birkaç saniye boyunca geri alabilirsiniz.",
+        "removeSectionWithLines_other": "Bu, fiyatlandırma tablosunu ve {{count}} satır öğesini kaldırır. Birkaç saniye boyunca geri alabilirsiniz.",
         "thisLine": "bu satır",
-        "removeSectionWithLines": "Bu, fiyatlandırma tablosunu ve satırlarını kaldırır. Bu geri alınamaz."
+        "removeSectionWithLines": "Bu, fiyatlandırma tablosunu ve satırlarını kaldırır. Birkaç saniye boyunca geri alabilirsiniz."
       },
       "customer": {
         "confirmLabel": "Alıntıyı taşı",
@@ -1218,7 +1233,8 @@
         "lineAddedListStale": "Satır eklendi ancak liste yenilenemedi. Görmek için sayfayı yeniden yükleyin.",
         "saveExpiry": "Son geçerlilik tarihi kaydedilemedi.",
         "saveIntroNotes": "Giriş notları kaydedilemedi.",
-        "atMostTwoDecimals": "En fazla 2 ondalık basamak kullanın."
+        "atMostTwoDecimals": "En fazla 2 ondalık basamak kullanın.",
+        "lineGone": "Bu satırı bu arada başka biri sildi."
       },
       "image": {
         "alt": "Alıntı görseli",
@@ -1382,7 +1398,7 @@
       "contract": {
         "templateLabel": "Anlaşma şablonu",
         "templatePlaceholder": "Bir şablon seçin…",
-        "noTemplates": "Henüz anlaşma şablonu yok. Sözleşmeler → Anlaşma şablonları altında <templatesLink>bir tane oluşturun</templatesLink>.",
+        "noTemplates": "Henüz anlaşma şablonu yok. Anlaşmalar → Anlaşma şablonları altında <templatesLink>bir tane oluşturun</templatesLink>.",
         "noPublishedVersion": "Bu şablonun henüz yayınlanmış bir sürümü yok. Bir teklife eklemeden önce yayınlayın.",
         "pinnedVersion": "v{{version}}'ye sabitlendi",
         "autoVariablesTitle": "Alıntıdan otomatik olarak doldurulur",
@@ -1491,7 +1507,7 @@
         "paymentNoteNoStripe": "Müşteri kabul ettiğinde çevrimiçi ödeme seçeneğine sahip olmayacaktır. Bir teklif sunmak için <integrationsLink>Ayarlar → Entegrasyonlar</integrationsLink> bölümünden Stripe'yi bağlayın.",
         "paymentWarningDeposit": "Bu teklif bir depozito istiyor ancak müşteriler henüz çevrimiçi ödeme yapamıyor — <integrationsLink>Ayarlar → Entegrasyonlar</integrationsLink> bölümünden Stripe'yi bağlayın, böylece depozito kabul edildiğinde tahsil edilebilir.",
         "recipientRequired": "Gönderilecek en az bir alıcı girin.",
-        "signaturePreviewLabel": "İmza (Ayarlar → Markalama bölümünde ayarlanır):",
+        "signaturePreviewLabel": "İmza (Ayarlar → Ortak → Şirket bölümünde ayarlanır):",
         "subjectLabel": "Konu",
         "subjectPartnerFallback": "Şirketiniz",
         "subjectPlaceholder": "{{partner}} tarafından {{number}} teklifi",
@@ -1601,7 +1617,8 @@
           "newContract": "Bu tekliften oluşturulan yeni taslak",
           "existingContract": "Mevcut sözleşme",
           "done": "Tamam"
-        }
+        },
+        "signerNameHelp": "{{company}} adına kabul eden kişinin adı."
       },
       "declineOnBehalf": {
         "button": "Müşteri adına reddet",
@@ -1616,7 +1633,9 @@
         "error": "Ret kaydedilemedi."
       },
       "staleHint": "Bu teklif yeniden okunana kadar beklemede: müşterisi veya durumu değişmiş ya da zaten gönderilmiş olabilir.",
-      "sentMeanwhile": "Bu teklif zaten gönderiliyor veya gönderildi. Mesaj kapatıldı ve hiçbir şey yeniden gönderilmedi."
+      "sentMeanwhile": "Bu teklif zaten gönderiliyor veya gönderildi. Mesaj kapatıldı ve hiçbir şey yeniden gönderilmedi.",
+      "stoppedSaveFailed": "Bir değişiklik kaydedilemediği için başka işlem yapılmadı. Değişikliği kontrol edip tekrar deneyin.",
+      "stoppedStillSaving": "Değişiklikleriniz hâlâ kaydediliyor, bu yüzden başka işlem yapılmadı. Her şey kaydedildiğinde tekrar deneyin."
     },
     "detail": {
       "addContentInEditor": "Editör'e içerik ekleyin",
@@ -1771,7 +1790,9 @@
         "draftHint_other": "{{count}} taslak etkinleştirilene kadar fatura kesmez. Faturalandırmayı başlatmak için inceleyip etkinleştirin.",
         "ready": "Etkinleştirmeye hazır",
         "unavailable": "Bu teklifin oluşturduğu sözleşmeler yüklenemedi. Tekrar denemek için sayfayı yenileyin."
-      }
+      },
+      "viewInvoiceNumber": "{{number}} numaralı faturayı görüntüle",
+      "viewInvoiceDraft": "Fatura taslağını görüntüle"
     },
     "currency": {
       "actions": {
@@ -1826,7 +1847,11 @@
       "syncedUnknown": "senkronizasyon zamanı bilinmiyor",
       "toBeDiscontinued": "Üretimi durdurulacak",
       "warehouses": "Depolar: {{list}}",
-      "limitReached": "İlk {{shown}} ürün gösteriliyor. Diğerlerini bulmak için aramayı daraltın."
+      "limitReached": "İlk {{shown}} ürün gösteriliyor. Diğerlerini bulmak için aramayı daraltın.",
+      "found_one": "{{count}} ürün bulundu",
+      "found_other": "{{count}} ürün bulundu",
+      "sellPriceNamed": "Satış fiyatı: {{item}}",
+      "importAndAddNamed": "İçe aktar ve ekle: {{item}}"
     },
     "document": {
       "deviceSet": {
@@ -1836,6 +1861,7 @@
       },
       "additionalItems": "Ek öğeler",
       "contract": {
+        "attachedOnPaper": "“{{name}}” belgesi ayrı bir dosya olarak eklenmiştir.",
         "unavailable": "Anlaşma dosyası mevcut değil",
         "versionFooter": "{{name}} — v{{version}}"
       },
@@ -1946,7 +1972,8 @@
       "term": "Dönem",
       "noResults": "Eşleşen ürün yok.",
       "pricingUnread": "Bu ürünün fiyatları okunamadı.",
-      "noPrices": "Pax8 bu ürün için fiyat listelemiyor."
+      "noPrices": "Pax8 bu ürün için fiyat listelemiyor.",
+      "termNamed": "Dönem: {{item}}"
     },
     "recurrence": {
       "one_time": "Tek seferlik",
@@ -2060,7 +2087,8 @@
       "searchCatalog": "Kataloğu ada veya SKU'ya göre arayın",
       "sourceAria": "Satır kaynağı ekle",
       "catalogLoadFailed": "Katalog yüklenemedi, dolayısıyla hiçbir öğe gösterilemiyor.",
-      "retry": "Tekrar deneyin"
+      "retry": "Tekrar deneyin",
+      "addNamed": "Ekle: {{item}}"
     },
     "billTo": {
       "addInSettings": "Kuruluş ayarlarından bir tane ekleyin",
@@ -2176,7 +2204,8 @@
       "skipped_one": "{{count}} satır atlandı: zaman kaydı başka bir faturada faturalandı, silindi veya bu taslakta artık faturalanamaz.",
       "skipped_other": "{{count}} satır atlandı: zaman kayıtları başka bir faturada faturalandı, silindi veya bu taslakta artık faturalanamaz.",
       "summary": "Yenilenen: {{refreshed}} · Zaten güncel: {{unchanged}}"
-    }
+    },
+    "removeNamed": "Kaldır: {{item}}"
   },
   "invoiceActions": {
     "composer": {
@@ -2196,6 +2225,9 @@
       "tooManyRecipients": "En fazla {{max}} adres.",
       "recipientRequired": "En az bir alıcı ekleyin.",
       "noBillingContactHint": "Bu şirketin henüz bir fatura iletişim kişisi yok — <orgLink>bir tane ekleyin</orgLink> veya yukarıya bir adres yazın.",
+      "viewLinkNote": "E-posta, müşterinizin bu faturayı görüntüleyebileceği ve indirebileceği güvenli bir bağlantı içerir — oturum açma gerekmez.",
+      "connectPayments": "Müşterilerin çevrimiçi ödeme de yapabilmesi için <integrationsLink>Ayarlar → Entegrasyonlar</integrationsLink> bölümünden Stripe'ı bağlayın.",
+      "connectPaymentsAsk": "Müşterilerin çevrimiçi ödeme de yapabilmesi için bir yöneticiden Stripe'ı bağlamasını isteyin.",
       "payLinkNote": "E-posta, müşterinizin bu faturayı görüntüleyebileceği, indirebileceği ve ödeyebileceği güvenli bir bağlantı içerir — oturum açma gerekmez.",
       "deviceAppendixUnread": "Bunun için varsayılan ayarınız okunamadı. Fatura tam olarak bu kutunun gösterdiği şekilde gönderilir."
     },
@@ -2204,7 +2236,10 @@
     "copyingPaymentLink": "Kopyalanıyor…",
     "deleteConfirm": {
       "message": "Bu, taslak faturayı kalıcı olarak siler. Bu geri alınamaz.",
-      "title": "Taslak faturayı sil"
+      "title": "Taslak faturayı sil",
+      "contractMessage": "Bu, taslak faturayı kalıcı olarak siler. Taslak bir sözleşmeyi faturalandırır: sözleşmenin fatura dönemi faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Dönemi faturalandırmak için silmek yerine bu taslağı düzeltin. Bu geri alınamaz.",
+      "quoteMessage": "Bu, taslak faturayı kalıcı olarak siler. Taslak, kabul edilmiş bir teklifin faturasının yerini almıştı. O fatura geçersiz olduğundan teklifin satırları \"{{reissue}}\" ile yeniden faturalandırılamaz. Bunları faturalandırmak için silmek yerine bu taslağı düzeltin. Bu geri alınamaz.",
+      "quoteContractMessage": "Bu, taslak faturayı kalıcı olarak siler. Taslak, kabul edilmiş bir teklifin faturasının yerini almıştı. O fatura geçersiz olduğundan teklifin satırları \"{{reissue}}\" ile yeniden faturalandırılamaz. Taslak ayrıca bir sözleşmeyi faturalandırır: sözleşmenin fatura dönemi faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Satırları ve dönemi faturalandırmak için silmek yerine bu taslağı düzeltin. Bu geri alınamaz."
     },
     "deleteDraft": "Taslağı sil",
     "deleteError": "Taslak silinemedi.",
@@ -2256,19 +2291,32 @@
     "staleHint": "Bu fatura yeniden okunana kadar beklemede: zaten düzenlenmiş veya gönderilmiş ya da değişmiş olabilir.",
     "sentMeanwhile": "Bu fatura bu sırada gönderildi. Mesaj kapatıldı ve hiçbir şey yeniden gönderilmedi.",
     "timeChanges": {
-      "title": "Bu taslak oluşturulduktan sonra zaman kayıtları değişti",
-      "intro": "Bu satırlar, zaman çizelgesinin şimdi gösterdiğinden farklı saat faturalıyor. Zaman çizelgesi düzeltildi ya da miktar burada değiştirildi. Zaman çizelgesindeki saatleri alacak satırları işaretleyin.",
+      "title": "Bu taslak oluşturulduktan sonra süreler veya parçalar değişti",
+      "intro": "Bu satırlar, zaman çizelgesinin veya parçanın şimdi gösterdiğinden farklı bir şey faturalıyor: orada sonradan değişiklik yapıldı ya da satır burada düzenlendi. Güncellenecek satırları işaretleyin.",
       "line": "Satır",
       "onInvoice": "Faturada",
-      "onTimesheet": "Zaman çizelgesinde",
+      "onTimesheet": "Şimdi zaman çizelgesinde veya parçada",
       "hours": "{{hours}} sa ({{amount}})",
-      "takeOver": "Zaman çizelgesindeki saatleri kullan",
-      "keep": "Faturadaki saatleri koru",
-      "takenOver_one": "{{count}} satır artık zaman çizelgesindeki saatleri faturalıyor",
-      "takenOver": "{{count}} satır artık zaman çizelgesindeki saatleri faturalıyor",
-      "error": "Saatler alınamadı",
-      "changedAgain": "Bir zaman kaydı yine değişti. Şu anki saatler bunlar.",
-      "notChecked": "Bu taslak oluşturulduktan sonra zaman kayıtlarının değişip değişmediği kontrol edilemedi."
+      "takeOver": "İşaretli satırları güncelle",
+      "keep": "Faturayı olduğu gibi bırak",
+      "takenOver_one": "{{count}} satır güncellendi",
+      "takenOver": "{{count}} satır güncellendi",
+      "error": "Satırlar güncellenemedi",
+      "changedAgain": "Süreler veya parçalar yine değişti. Şimdi neyin farklı olduğunu kontrol edin.",
+      "notChecked": "Bu taslak oluşturulduktan sonra sürelerin veya parçaların değişip değişmediği kontrol edilemedi.",
+      "price": "Fiyat: {{price}}",
+      "notBillable": "Artık faturalanmıyor",
+      "noRate": "Artık saatlik ücreti yok",
+      "gone": "Silindi veya başka bir kuruluşa taşındı",
+      "comesOff": "Güncelleme bu satırı kaldırır.",
+      "mustComeOff": "Güncelleme bu satırı kaldırır. Fatura bu satırla düzenlenemez.",
+      "needsEditor": "Önce faturaları düzenleyebilen birinin bu satırları kaldırması gerekir.",
+      "nothingLeft": "Bu faturada hiçbir şey kalmaz. Bunun yerine taslağı silin."
+    },
+    "refused": {
+      "title": "Fatura düzenlenmedi",
+      "alreadyBilled": "Bu taslaktaki işin bir kısmı başka bir faturada zaten faturalandı ya da bir sözleşme kapsamında. Bu satırları taslaktan kaldırın, ardından yeniden düzenleyin.",
+      "notFound": "Bu taslaktaki işin bir kısmı silindi veya başka bir kuruluşa taşındı. Bu satırları taslaktan kaldırın, ardından yeniden düzenleyin."
     }
   },
   "invoiceDetail": {
@@ -2304,7 +2352,9 @@
       "aria": "Son tarih",
       "display": "Vadesi {{date}}",
       "updateError": "Son tarih güncellenemedi.",
-      "updateSuccess": "Son tarih güncellendi"
+      "updateSuccess": "Son tarih güncellendi",
+      "books": "Yeni tarih {{provider}} uygulamasına gönderilmez. Tarihi {{provider}} içinde de değiştirin.",
+      "updateSuccessBooks": "Son tarih güncellendi. {{provider}} içinde de değiştirin."
     },
     "from": "Gönderen",
     "lines": {
@@ -2419,7 +2469,9 @@
       "reissue": "Yeni taslak olarak yeniden yayınlayın",
       "reissuedSuccess": "Fatura geçersiz kılındı ve taslak olarak yeniden düzenlendi",
       "success": "Fatura geçersiz kılındı",
-      "title": "Geçersiz fatura"
+      "title": "Geçersiz fatura",
+      "quoteDescription": "Bu fatura kabul edilmiş bir tekliften oluşturuldu ve teklif yeniden kabul edilemez. Geçersiz kılma, teklifin satırlarını serbest bırakmaz. Bunları yeniden faturalandırmak için aşağıda \"{{reissue}}\" seçeneğini belirleyin. Bu geri alınamaz.",
+      "quoteContractDescription": "Bu fatura kabul edilmiş bir tekliften oluşturuldu ve teklif yeniden kabul edilemez. Ayrıca bir sözleşmeyi faturalandırır. Geçersiz kılma, içindeki süreleri ve parçaları serbest bırakır, ancak teklifin satırlarını serbest bırakmaz; sözleşmenin fatura dönemi de faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Satırları ve dönemi yeniden faturalandırmak için aşağıda \"{{reissue}}\" seçeneğini belirleyin. Bu geri alınamaz."
     },
     "empty": "Bu faturada henüz satır yok.",
     "addContentInEditor": "Editör'e satır ekleme",
@@ -2477,6 +2529,11 @@
         "fixCustomerHint": "Müşteriyi {{provider}} içinde düzeltin veya bu kuruluşu Breeze içinde o müşteriye bağlayın. Ardından yeniden arayın.",
         "lookAgain": "Yeniden ara"
       }
+    },
+    "reissue": {
+      "replaces": "{{number}} numaralı faturanın yerine geçer",
+      "replacedBy": "Yerine {{number}} numaralı fatura geçti",
+      "replacedByDraft": "Yerine yeni bir taslak geçti"
     }
   },
   "invoiceDocument": {
@@ -2512,7 +2569,60 @@
     },
     "fromContract": "{{name}} sözleşmesinden"
   },
+  "missingRate": {
+    "listLabel": "Saatlik ücreti olmayan zaman kayıtları",
+    "hours": "Saat: {{hours}}",
+    "setRate": "Ücret belirle",
+    "setRateFor": "{{description}} için ücret belirle (yeni sekmede açılır)",
+    "whoCan": "Bu ücretlerin hepsini bir yönetici belirleyebilir. Rolü zaman kayıtlarının faturalamasını yönetmeye izin veren bir teknisyen, onaylanana kadar kendi kayıtlarının ücretini belirleyebilir."
+  },
+  "leftOutWork": {
+    "older_one": "{{count}} zaman kaydı seçilen dönemden daha eski. Faturalandırmak için kaydın tarihlerine ait bir fatura oluşturun.",
+    "older_other": "{{count}} zaman kaydı seçilen dönemden daha eski. Faturalandırmak için kayıtların tarihlerine ait bir fatura oluşturun.",
+    "waiting_one": "{{count}} zaman kaydı müşterinin onayını bekliyor.",
+    "waiting_other": "{{count}} zaman kaydı müşterinin onayını bekliyor.",
+    "running_one": "{{count}} zamanlayıcı hâlâ çalışıyor.",
+    "running_other": "{{count}} zamanlayıcı hâlâ çalışıyor.",
+    "notListed_one": "{{count}} zaman kaydı daha var, burada listelenmiyor.",
+    "notListed_other": "{{count}} zaman kaydı daha var, burada listelenmiyor.",
+    "open": "Aç",
+    "openFor": "{{description}} kaydını aç (yeni sekmede açılır)",
+    "draftMade": "Taslak oluşturuldu. Aşağıdaki iş taslakta yer almıyor ve hâlâ faturalanmadı.",
+    "nothingMade": "Hiçbir şey faturalandırılamadı. Aşağıdaki iş henüz faturalandırılamaz."
+  },
+  "workOnDraft": {
+    "title": "Bu iş zaten bir taslakta",
+    "one": "Bu iş zaten {{date}} tarihli bir taslakta. Açmak ister misiniz?",
+    "several_one": "Bu iş zaten {{count}} taslakta. Açmak ister misiniz?",
+    "several_other": "Bu iş zaten {{count}} taslakta. Birini açmak ister misiniz?",
+    "hiddenOnly_one": "Bu iş zaten açamayacağınız {{count}} taslakta.",
+    "hiddenOnly_other": "Bu iş zaten açamayacağınız {{count}} taslakta.",
+    "hiddenToo_one": "Bu işi içeren {{count}} taslak daha var, ancak onu açamazsınız.",
+    "hiddenToo_other": "Bu işi içeren {{count}} taslak daha var, ancak onları açamazsınız.",
+    "partTitle": "Bu işin bir kısmı zaten bir taslakta",
+    "partOne": "{{date}} tarihli bir taslak, {{total}} kalemden {{shared}} tanesini zaten içeriyor; geri kalanı hiçbir taslakta değil. Açmak ister misiniz?",
+    "partSeveral_one": "{{count}} taslak, {{total}} kalemden {{shared}} tanesini zaten içeriyor; geri kalanı hiçbir taslakta değil. Açmak ister misiniz?",
+    "partSeveral_other": "{{count}} taslak, {{total}} kalemden {{shared}} tanesini zaten içeriyor; geri kalanı hiçbir taslakta değil. Birini açmak ister misiniz?",
+    "partHiddenOnly_one": "Açamayacağınız {{count}} taslak, {{total}} kalemden {{shared}} tanesini zaten içeriyor; geri kalanı hiçbir taslakta değil.",
+    "partHiddenOnly_other": "Açamayacağınız {{count}} taslak, {{total}} kalemden {{shared}} tanesini zaten içeriyor; geri kalanı hiçbir taslakta değil.",
+    "issuedOnce": "Aynı işi içeren yalnızca bir taslak faturaya dönüştürülebilir.",
+    "makeAnother": "Bir tane daha oluştur",
+    "open": "Taslağı aç",
+    "listLabel": "Bu işi içeren taslaklar",
+    "notMade": "Fatura oluşturulmadı: bu iş zaten bir taslakta."
+  },
+  "ticketInvoices": {
+    "heading": "Bu biletin işini içeren faturalar:",
+    "failed": "Bu biletin faturaları yüklenemedi."
+  },
   "invoicesPage": {
+    "leftOut": {
+      "title_one": "{{count}} zaman kaydı taslakta yok",
+      "title_other": "{{count}} zaman kaydı taslakta yok",
+      "explanation": "Taslak oluşturuldu, ancak bu işin saatlik ücreti olmadığı için taslakta yer almıyor ve hâlâ faturalanmadı. Önce bir ücret belirleyin. Ardından taslağı silip yeniden oluşturun veya taslağı faturaya dönüştürüp kalanı ikinci bir fatura olarak oluşturun.",
+      "notAssembled": "Aşağıdaki zaman kayıtlarının saatlik ücreti olmadığı için faturaya eklenmedi. Bir ücret belirleyin, ardından faturayı yeniden oluşturun.",
+      "openDraft": "Taslağı aç"
+    },
     "accessDenied": "Faturaları görüntüleme izniniz yok.",
     "bulk": {
       "deleteDrafts": "Taslakları sil",
@@ -2534,20 +2644,41 @@
     },
     "bulkDelete": {
       "message": "Seçilen {{count}} fatura(lar) silinsin mi? Yalnızca TASLAK faturalar silinecektir; bu geri alınamaz.",
-      "title": "Taslak faturaları sil"
+      "title": "Taslak faturaları sil",
+      "contractNote": "Bu taslaklar bir sözleşmeyle ilgili: {{names}}. Bunlardan biri sözleşmenin fatura dönemini faturalandırdıysa, onu silmek bu dönemi serbest bırakmaz: dönem faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Dönemi faturalandırmak için o taslağı silmek yerine düzeltin.",
+      "contractUnknown": "Bu taslaklardan birinin bir sözleşmeyi faturalandırıp faturalandırmadığı denetlenemedi. Öyleyse, silme işleminden sonra sözleşmenin fatura dönemi faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz.",
+      "quoteNote": "Bu taslaklar, kabul edilmiş bir teklifin faturasının yerini aldı: {{names}}. O fatura geçersiz olduğundan teklifin satırları \"{{reissue}}\" ile yeniden faturalandırılamaz. Bunları faturalandırmak için o taslağı silmek yerine düzeltin.",
+      "quoteUnknown": "Bu taslaklardan birinin kabul edilmiş bir teklifin faturasının yerini alıp almadığı denetlenemedi. Öyleyse, silme işleminden sonra teklifin satırları \"{{reissue}}\" ile yeniden faturalandırılamaz."
     },
     "bulkIssue": {
       "title": "Seçilen faturalar düzenlensin mi?",
       "message_one": "{{count}} fatura seçili. Taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Bundan sonra yalnızca geçersiz kılınabilir. Bu işlem faturayı e-postayla göndermez; ancak otomatik ödeme kullanan müşteri yaklaşan tahsilatın bildirimini alır. Taslak olmayan veya düzenlenemeyen fatura atlanır.",
       "message_other": "{{count}} fatura seçili. Her taslak, fatura numarasını alır ve son ödeme tarihi dışında artık değiştirilemez. Bundan sonra yalnızca geçersiz kılınabilirler. Bu işlem faturaları e-postayla göndermez; ancak otomatik ödeme kullanan müşteriler yaklaşan tahsilatın bildirimini alır. Taslak olmayan veya düzenlenemeyen faturalar atlanır.",
-      "confirm": "Faturaları kes"
+      "confirm": "Faturaları kes",
+      "notIssuedNamed": "Düzenlenmedi: {{names}}",
+      "hours": {
+        "title_one": "{{count}} taslağın süreleri veya parçaları, taslak oluşturulduktan sonra değişti",
+        "title_other": "{{count}} taslağın süreleri veya parçaları, taslaklar oluşturulduktan sonra değişti",
+        "intro": "Her taslak için neyin faturalanacağını seçin. Seçim yapılmayan taslak dışarıda bırakılır ve taslak olarak kalır.",
+        "forAll": "Tümü için:",
+        "choiceFor": "{{name}} için seçim",
+        "leaveOut": "Dışarıda bırak, şimdi düzenleme",
+        "tickHint": "İşaretli satırlar güncellenir. Diğerleri faturada olduğu gibi kalır.",
+        "checking": "Bu taslaklar oluşturulduktan sonra sürelerin veya parçaların değişip değişmediği kontrol ediliyor…",
+        "leftOut_one": "{{count}} taslak dışarıda bırakılıyor ve düzenlenmiyor.",
+        "leftOut_other": "{{count}} taslak dışarıda bırakılıyor ve düzenlenmiyor.",
+        "notChecked": "Bu taslaklar oluşturulduktan sonra sürelerin veya parçaların değişip değişmediği kontrol edilemedi. Bu kontrol yapılmadan hiçbir şey düzenlenemez.",
+        "takenNotIssued": "Bu taslaklar güncellendi, ancak düzenlenemedi: {{names}}",
+        "leftOutNamed": "Süreler veya parçalar değiştiği için dışarıda bırakıldı ve düzenlenmedi: {{names}}"
+      }
     },
     "bulkVoid": {
       "contractNote": "Bir sözleşmenin fatura dönemi faturalanmış olarak kalır. Yeniden faturalandırmak için faturayı açın ve orada \"{{reissue}}\" ile geçersiz kılın.",
       "description": "İptal etme, faturalanan işi serbest bırakır, böylece yeniden faturalandırılabilir. Bu geri alınamaz.",
       "reason": "Sebep",
       "submit": "Faturaların geçersiz olması",
-      "title": "Faturaların geçersiz olması"
+      "title": "Faturaların geçersiz olması",
+      "quoteNote": "Bir teklifin satırları serbest bırakılmaz. Yeniden faturalandırmak için faturayı açın ve orada \"{{reissue}}\" ile geçersiz kılın."
     },
     "deposit": {
       "paid": "Depozito ödendi",
@@ -2555,7 +2686,7 @@
     },
     "dialog": {
       "allBlockedByCurrency": "Bu aralıktaki tüm faturalanmamış iş başka bir para biriminde fiyatlandırılmış, bu nedenle hiçbir şey oluşturulamadı. Bunun yerine o para biriminde bir taslak oluşturun:",
-      "allSites": "Tüm siteler",
+      "noSite": "Site yok",
       "assemble": "Birleştirin",
       "assembleError": "Bu aralık için fatura oluşturulamadı.",
       "assembleFromWork": "İşten toplanma",
@@ -2572,7 +2703,7 @@
       "description": "Faturalandırılmamış çalışmaları bir taslakta birleştirin veya boş bir fatura başlatın.",
       "from": "Gönderen",
       "selectOrganization": "Bir kuruluş seçin…",
-      "siteOptional": "Sitesi (isteğe bağlı)",
+      "siteOnInvoice": "Faturadaki site",
       "sourceAria": "Fatura kaynağı",
       "title": "Yeni fatura",
       "to": "Kime",
@@ -2589,7 +2720,8 @@
       "loadSites": "Siteler yüklenemedi."
     },
     "filters": {
-      "searchPlaceholder": "Numarayı veya kuruluşu arayın"
+      "searchPlaceholder": "Numarayı veya kuruluşu arayın",
+      "issuedNotSent": "Verildi, gönderilmedi"
     },
     "newInvoice": "Yeni fatura",
     "stats": {
@@ -2802,8 +2934,13 @@
   "billingConnectionsTab": {
     "accounting": {
       "title": "Muhasebe",
-      "description": "Stripe, QuickBooks ve Xero bağlantıları Entegrasyonlar altında yönetilir.",
+      "description": "QuickBooks ve Xero bağlantıları Entegrasyonlar altında yönetilir.",
       "cta": "Muhasebe bağlantılarını yönet →"
+    },
+    "payments": {
+      "title": "Çevrimiçi ödemeler",
+      "description": "Stripe, faturalar için kart ödemelerini ve teklifler için ön ödemeleri alır. Bağlantı Entegrasyonlar altında kurulur.",
+      "cta": "Stripe bağlantısını aç →"
     },
     "catalog": {
       "title": "Katalog ve distribütörler",
@@ -2926,7 +3063,8 @@
     "restoreTitle": "Faturalandırma profili geri yüklensin mi?",
     "restoreConfirm": "“{{name}}” yeniden seçilebilir.",
     "restoreUsedBy_one": "{{count}} kuruluş hâlâ bu profile atanmış ve ücretlerine geri dönecek:",
-    "restoreUsedBy_other": "{{count}} kuruluş hâlâ bu profile atanmış ve ücretlerine geri dönecek:"
+    "restoreUsedBy_other": "{{count}} kuruluş hâlâ bu profile atanmış ve ücretlerine geri dönecek:",
+    "restoreNamed": "Geri yükle: {{name}}"
   },
   "autopay": {
     "chargeConfirmTitle": "Otomatik ödemeyi onayla",
@@ -3179,12 +3317,18 @@
     "invalidAttestation": "Her iki beyanı da işaretleyin veya hiçbirini işaretlemeyin.",
     "listUnread": "Liste okunamadı.",
     "listStale": "Liste yeniden okunamadı. Aşağıdaki durumlar eski olabilir.",
+    "sendUnknown": "Yanıt gelmedi; bu yüzden isteğin şu kuruluşlara gönderilip gönderilmediği bilinmiyor: {{names}}. Yeniden göndermeden önce listedeki durumu kontrol edin.",
     "sendNowConfirm": {
       "title": "İstekler şimdi gönderilsin mi?",
       "message_one": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:",
-      "message_other": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:"
+      "message_other": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:",
+      "linkEnds": "Daha önce gönderilen bağlantılar artık çalışmaz."
     },
-    "selectFirst": "En az bir kuruluş seçin."
+    "selectFirst": "En az bir kuruluş seçin.",
+    "stripePermission": {
+      "write": "{{resource}} (yazma)",
+      "read": "{{resource}} (okuma)"
+    }
   },
   "reminders": {
     "title": "Ödeme hatırlatmaları",
@@ -3213,5 +3357,9 @@
     "loadFailed": "Hatırlatma ayarları yüklenemedi",
     "retry": "Yeniden dene",
     "loading": "Ödeme ayarları yükleniyor…"
+  },
+  "draftRemovals": {
+    "stillShown": "Az önce kaldırdığınız öğe bu belgede hâlâ görünüyor.",
+    "showWithout": "Kaldırılan olmadan göster"
   }
 }

@@ -78,6 +78,12 @@
     "back": "Voltar aos fluxos",
     "trigger": "Gatilho",
     "inputs": "Entradas",
+    "inputType": {
+      "string": "Texto",
+      "number": "Número",
+      "boolean": "Sim ou não",
+      "uuid": "Identificador"
+    },
     "steps": "Etapas",
     "version": "Revisão {{version}}",
     "quietPeriod": "Período de silêncio: {{duration}}",
@@ -316,7 +322,7 @@
     "title": "Execução do fluxo",
     "object": "execução do fluxo",
     "awaitingApproval": "Esta execução está em pausa até que alguém aprove uma etapa.",
-    "openApprovals": "Abrir aprovações",
+    "openApprovals": "Abrir Aprovações de ações",
     "openRequest": "Abrir a solicitação",
     "openRequestOfItem": "Abrir a solicitação de {{step}}, elemento {{index}}",
     "cancel": {
@@ -390,6 +396,11 @@
       "output": "Saída",
       "records": {
         "script": "Script executado:",
+        "result": {
+          "label": "Resultado:",
+          "withScript": "Esta etapa informa apenas que o script foi enviado. Como ele terminou está no script.",
+          "open": "Ver todas as execuções deste script"
+        },
         "devices": {
           "all": "Dispositivos:",
           "sent": "Enviado para:",
@@ -927,6 +938,7 @@
     "notFormShaped": "O formulário não consegue mostrar tudo o que há neste documento, então ele fica somente leitura aqui. Edite o documento.",
     "openDocument": "Abrir o documento",
     "validateFailed": "Não foi possível verificar o documento: {{message}}",
+    "validateNoReason": "o servidor não informou o motivo",
     "conflict": "Outra pessoa salvou este fluxo enquanto você o editava. Suas alterações continuam aqui. Recarregue para obter a versão mais recente; recarregar descarta suas alterações.",
     "reload": "Recarregar",
     "saveInvalid": "O fluxo não foi salvo porque o documento tem erros. Corrija os problemas listados e salve novamente.",

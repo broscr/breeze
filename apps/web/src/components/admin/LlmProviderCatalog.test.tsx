@@ -1,4 +1,5 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
@@ -9,6 +10,8 @@ vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(..
 // Deliberately NOT mocking runAction: these tests exercise the real
 // no-silent-mutations wrapper so failure toasts carry the API's `error` text.
 import LlmProviderCatalog from './LlmProviderCatalog';
+import { CHIP_TONE } from '../shared/chipTones';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 function jsonRes(body: unknown, status = 200) {
   return {
@@ -76,6 +79,38 @@ beforeEach(() => {
 });
 
 describe('LlmProviderCatalog', () => {
+  it('draws a card for each provider on a phone, with its name, state, revisions and buttons', async () => {
+    mockApi([{ ...draftEntry, status: 'listed' }]);
+    render(<LlmProviderCatalog />);
+    const toggle = await screen.findByTestId('llm-catalog-card-entry-1-toggle');
+    const cards = within(screen.getByTestId('responsive-table-cards'));
+    for (const text of ['OpenRouter', 'openrouter', 'Listed']) expect(cards.getByText(text)).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(cards.getByRole('button', { name: 'Run verification: claude-sonnet-4-6' })).toBeInTheDocument();
+    fireEvent.click(cards.getByRole('button', { name: 'Delist: OpenRouter' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('OpenRouter');
+  });
+
+  it('says in words on a card why List and Activate are off', async () => {
+    mockApi([draftEntry]);
+    render(<LlmProviderCatalog />);
+    fireEvent.click(await screen.findByTestId('llm-catalog-card-entry-1-toggle'));
+    const cards = within(screen.getByTestId('responsive-table-cards'));
+    for (const id of ['llm-catalog-card-entry-1-list', 'llm-catalog-card-revision-rev-1-activate']) {
+      const button = screen.getByTestId(id);
+      expect(button).toBeDisabled();
+      expect(cards.getByText(button.getAttribute('title')!)).toBeVisible();
+      expect(button).toHaveAttribute('aria-describedby', cards.getByText(button.getAttribute('title')!).id);
+    }
+  });
+
+  // A fixed blue is another blue than every other main button in the dark theme.
+  it('paints its main button as the other pages do', async () => {
+    mockApi([]);
+    render(<LlmProviderCatalog />);
+    expect(screen.getByTestId('llm-catalog-add-entry')).toHaveClass('bg-primary', 'text-primary-foreground', 'hover:bg-primary/90');
+  });
+
   // An expanded provider with no revisions said "No catalog entries yet." —
   // the page-level empty state — directly under a list showing that entry.
   it('says the provider has no revisions, not that the catalog is empty', async () => {
@@ -97,10 +132,26 @@ describe('LlmProviderCatalog', () => {
   it('renders catalog entries with slug, name, and status', async () => {
     mockApi([draftEntry]);
     render(<LlmProviderCatalog />);
-    await screen.findByText('OpenRouter');
-    expect(screen.getByText('openrouter')).toBeTruthy();
+    await screen.findAllByText('OpenRouter');
+    expect(within(screen.getByTestId('llm-catalog-row-entry-1')).getByText('openrouter')).toBeTruthy();
     expect(screen.getByTestId('llm-catalog-row-entry-1-status').textContent).toBe('Draft');
     expect(screen.getByTestId('llm-catalog-total').textContent).toBe('1');
+  });
+
+  // A light patch of a fixed colour stays light on the dark page.
+  it('paints its badges in the tones of the theme', async () => {
+    const [revision] = draftEntry.revisions;
+    const verified = { ...revision, verifiedModels: ['claude-sonnet-4-6'] };
+    mockApi([
+      { ...draftEntry, status: 'listed', activeRevisionId: 'rev-1', revisions: [verified] },
+      { ...draftEntry, entryId: 'entry-2', slug: 'other', name: 'Other', status: 'delisted' },
+    ]);
+    render(<LlmProviderCatalog />);
+    expect(await screen.findByTestId('llm-catalog-row-entry-1-status')).toHaveClass('border', CHIP_TONE.success);
+    expect(screen.getByTestId('llm-catalog-row-entry-2-status')).toHaveClass('border', CHIP_TONE.danger);
+    fireEvent.click(screen.getByTestId('llm-catalog-row-entry-1-toggle'));
+    expect(await screen.findByTestId('llm-catalog-revision-rev-1-claude-sonnet-4-6-verified-badge')).toHaveClass('border', CHIP_TONE.success);
+    expect(screen.getByTestId('llm-catalog-revision-rev-1-active-badge')).toHaveClass('border', CHIP_TONE.info);
   });
 
   it('offers every non-retired registry model in the revision model map (W01 #7599)', async () => {
@@ -181,6 +232,18 @@ describe('LlmProviderCatalog', () => {
       }
     });
 
+    it('each filled field still shows its name', async () => {
+      await openForm();
+      for (const [field, name] of [
+        ['providermodel', 'Provider model id'], ['input', 'Input'], ['output', 'Output'], ['cacheread', 'Cache read'], ['cachewrite', 'Cache write'],
+      ] as const) {
+        if (field !== 'providermodel') type(`${MODEL}-${field}`, '300');
+        const control = screen.getByTestId(`${MODEL}-${field}`);
+        expect(within(control.closest('label') ?? control).getByText(name)).toBeVisible();
+        expect(control).toHaveAccessibleName(name);
+      }
+    });
+
     it('an empty price is refused at its field and nothing is saved', async () => {
       await openForm();
       type(`${MODEL}-input`, '300');
@@ -232,8 +295,11 @@ describe('LlmProviderCatalog', () => {
       type(`${MODEL}-output`, '1500');
       type(`${MODEL}-cacheread`, '0');
       type(`${MODEL}-cachewrite`, '0');
+      expect(leavingAsks()).toBe(true);
       fireEvent.click(screen.getByTestId('llm-catalog-revision-submit'));
       await waitFor(() => expect(posted()).toBeDefined());
+      await waitFor(() => expect(screen.queryByTestId('llm-catalog-revision-baseurl')).toBeNull());
+      expect(leavingAsks()).toBe(false);
       expect(JSON.parse(String((posted()![1] as RequestInit).body)).modelMap).toEqual({
         'vendor-new-model': {
           providerModel: 'vendor/new', inputCentsPerM: 300, outputCentsPerM: 1500, cacheReadCentsPerM: 0, cacheWriteCentsPerM: 0,
@@ -265,7 +331,7 @@ describe('LlmProviderCatalog', () => {
 
     fireEvent.click(screen.getByTestId('llm-catalog-entry-submit'));
 
-    await screen.findByText('LiteLLM');
+    await screen.findAllByText('LiteLLM');
     const call = fetchWithAuth.mock.calls.find(([url, opts]) => url === '/admin/llm-provider-catalog' && (opts as RequestInit)?.method === 'POST');
     expect(call).toBeTruthy();
     const body = JSON.parse((call![1] as RequestInit).body as string);
@@ -295,13 +361,35 @@ describe('LlmProviderCatalog', () => {
   it('expands a row to show its revisions and disables activate until every mapped model is verified', async () => {
     mockApi([draftEntry]);
     render(<LlmProviderCatalog />);
-    await screen.findByText('OpenRouter');
+    await screen.findAllByText('OpenRouter');
 
     fireEvent.click(screen.getByTestId('llm-catalog-row-entry-1-toggle'));
 
     await screen.findByTestId('llm-catalog-revision-rev-1');
     const activateBtn = screen.getByTestId('llm-catalog-revision-rev-1-activate') as HTMLButtonElement;
     expect(activateBtn.disabled).toBe(true);
+  });
+
+  it('names each button with what it is about (two revisions of one address and model too)', async () => {
+    const [first] = draftEntry.revisions;
+    mockApi([
+      { ...draftEntry, revisions: [first, { ...first, revisionId: 'rev-2', revision: 2 }, { ...first, revisionId: 'rev-3', revision: 3, baseUrl: 'https://llm.example.com', modelMap: { 'vendor-new-model': first!.modelMap['claude-sonnet-4-6'] } }] },
+      { ...draftEntry, entryId: 'entry-2', slug: 'litellm', name: 'LiteLLM', status: 'listed', revisions: [] },
+    ]);
+    render(<LlmProviderCatalog />);
+    fireEvent.click(await screen.findByTestId('llm-catalog-row-entry-1-toggle'));
+    await screen.findByTestId('llm-catalog-revision-rev-1');
+    for (const [name, id] of [
+      ['List: OpenRouter', 'row-entry-1-list'],
+      ['Delist: OpenRouter', 'row-entry-1-delist'],
+      ['Delist: LiteLLM', 'row-entry-2-delist'],
+      ['Activate: https://openrouter.ai/api/anthropic (Revision 1)', 'revision-rev-1-activate'],
+      ['Activate: https://openrouter.ai/api/anthropic (Revision 2)', 'revision-rev-2-activate'],
+      ['Activate: https://llm.example.com', 'revision-rev-3-activate'],
+      ['Run verification: claude-sonnet-4-6 (Revision 1)', 'revision-rev-1-claude-sonnet-4-6-verify'],
+      ['Run verification: claude-sonnet-4-6 (Revision 2)', 'revision-rev-2-claude-sonnet-4-6-verify'],
+      ['Run verification: vendor-new-model', 'revision-rev-3-vendor-new-model-verify'],
+    ]) expect(within(screen.getByTestId('responsive-table-desktop')).getByRole('button', { name })).toBe(screen.getByTestId(`llm-catalog-${id}`));
   });
 
   it('enables activate once the mapped model shows a passing verification', async () => {
@@ -314,7 +402,7 @@ describe('LlmProviderCatalog', () => {
     };
     mockApi([verifiedEntry]);
     render(<LlmProviderCatalog />);
-    await screen.findByText('OpenRouter');
+    await screen.findAllByText('OpenRouter');
     fireEvent.click(screen.getByTestId('llm-catalog-row-entry-1-toggle'));
 
     await screen.findByTestId('llm-catalog-revision-rev-1');
@@ -327,7 +415,7 @@ describe('LlmProviderCatalog', () => {
       'POST /admin/llm-provider-catalog/revisions/rev-1/verify': () => jsonRes({ passed: true, steps: [], harnessVersion: 'v1' }),
     });
     render(<LlmProviderCatalog />);
-    await screen.findByText('OpenRouter');
+    await screen.findAllByText('OpenRouter');
     fireEvent.click(screen.getByTestId('llm-catalog-row-entry-1-toggle'));
     await screen.findByTestId('llm-catalog-revision-rev-1');
 
@@ -340,6 +428,7 @@ describe('LlmProviderCatalog', () => {
 
     await screen.findByTestId('llm-catalog-verify-result');
     expect(screen.getByTestId('llm-catalog-verify-result').textContent).toBe('Passed');
+    expect(screen.getByTestId('llm-catalog-verify-result')).toHaveClass('border', CHIP_TONE.success);
     // The key must never linger in the input once the request completes.
     expect((screen.getByTestId('llm-catalog-verify-apikey') as HTMLInputElement).value).toBe('');
 
@@ -361,7 +450,7 @@ describe('LlmProviderCatalog', () => {
       }),
     });
     render(<LlmProviderCatalog />);
-    await screen.findByText('OpenRouter');
+    await screen.findAllByText('OpenRouter');
     fireEvent.click(screen.getByTestId('llm-catalog-row-entry-1-toggle'));
     await screen.findByTestId('llm-catalog-revision-rev-1');
 
@@ -370,10 +459,80 @@ describe('LlmProviderCatalog', () => {
     fireEvent.change(keyInput, { target: { value: 'sk-transient-test-key' } });
     fireEvent.click(screen.getByTestId('llm-catalog-verify-submit'));
 
-    await screen.findByTestId('llm-catalog-verify-result');
+    expect(await screen.findByTestId('llm-catalog-verify-result')).toHaveClass('border', CHIP_TONE.danger);
     expect(screen.getByText('HTTP 405 Method Not Allowed')).toBeTruthy();
     expect(screen.getByText('DNS resolution')).toBeTruthy();
     expect(screen.getByText('HTTP request')).toBeTruthy();
+  });
+
+  describe('a verification with the keyboard and a screen reader', () => {
+    const VERIFY = 'POST /admin/llm-provider-catalog/revisions/rev-1/verify';
+    const openForm = async (written: () => Response | Promise<Response>) => {
+      mockApi([draftEntry], { [VERIFY]: written as () => Response });
+      render(<LlmProviderCatalog />);
+      await screen.findAllByText('OpenRouter');
+      fireEvent.click(screen.getByTestId('llm-catalog-row-entry-1-toggle'));
+      const user = userEvent.setup();
+      act(() => screen.getByTestId('llm-catalog-revision-rev-1-claude-sonnet-4-6-verify').focus());
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.getByTestId('llm-catalog-verify-apikey')).toHaveFocus());
+      await user.keyboard('test-key');
+      const run = screen.getByTestId('llm-catalog-verify-submit');
+      for (let i = 0; i < 3 && document.activeElement !== run; i += 1) await user.tab();
+      expect(run).toHaveFocus();
+      return { user, run, form: within(screen.getByTestId('llm-catalog-verify-modal')) };
+    };
+    const verifyCalls = () => fetchWithAuth.mock.calls.filter(([url]) => String(url).endsWith('/verify'));
+
+    it('reads a passed result once, in a region that was there before', async () => {
+      const { user, form } = await openForm(() => jsonRes({ passed: true, steps: [{ name: 'DNS resolution', ok: true }] }));
+      const region = form.getByRole('status');
+      expect(region).toBeEmptyDOMElement();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(region).toHaveTextContent('Passed'));
+      expect(within(region).getByRole('listitem')).toHaveTextContent('DNS resolution: Passed');
+      expect(form.getByRole('alert')).toBeEmptyDOMElement();
+    });
+
+    it('reads a failed result once as an alert, and says in words which step failed', async () => {
+      const { user, form } = await openForm(() => jsonRes({
+        passed: false,
+        steps: [{ name: 'DNS resolution', ok: true }, { name: 'HTTP request', ok: false, detail: 'HTTP 405' }],
+      }));
+      const region = form.getByRole('alert');
+      expect(region).toBeEmptyDOMElement();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(region).toHaveTextContent('Failed'));
+      const [dns, http] = within(region).getAllByRole('listitem');
+      expect(dns).toHaveTextContent('DNS resolution: Passed');
+      expect(http).toHaveTextContent('HTTP request: Failed');
+      expect(form.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('keeps the focus on the button while the check runs and after it, and a second press sends nothing', async () => {
+      let answer!: (response: Response) => void;
+      const { user, run } = await openForm(() => new Promise<Response>((resolve) => { answer = resolve; }));
+      await user.keyboard('{Enter}');
+      expect(run).toHaveFocus();
+      expect(run).toHaveAttribute('aria-disabled', 'true');
+      await user.keyboard('{Enter}');
+      expect(verifyCalls()).toHaveLength(1);
+      await act(async () => answer(jsonRes({ passed: true, steps: [] })));
+      expect(run).toHaveFocus();
+      // The key is gone by now: there is nothing to send.
+      await user.keyboard('{Enter}');
+      expect(verifyCalls()).toHaveLength(1);
+    });
+
+    it('a refused request is one alert, and the focus stays on the button for the next try', async () => {
+      const { user, run, form } = await openForm(() => jsonRes({ error: 'Refused' }, 422));
+      await user.keyboard('{Enter}');
+      await form.findByText('Refused');
+      expect(form.getAllByRole('alert').filter((one) => one.textContent?.includes('Refused'))).toHaveLength(1);
+      expect(run).toHaveFocus();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(verifyCalls()).toHaveLength(2));
+    });
   });
 
   describe('the List button mirrors the activation gate', () => {
@@ -390,7 +549,7 @@ describe('LlmProviderCatalog', () => {
     it('disables List when the entry has no active revision at all', async () => {
       mockApi([draftEntry]);
       render(<LlmProviderCatalog />);
-      await screen.findByText('OpenRouter');
+      await screen.findAllByText('OpenRouter');
 
       const listBtn = screen.getByTestId('llm-catalog-row-entry-1-list') as HTMLButtonElement;
       expect(listBtn.disabled).toBe(true);
@@ -399,7 +558,7 @@ describe('LlmProviderCatalog', () => {
     it('disables List when the active revision has an unverified mapped model', async () => {
       mockApi([withActiveRevision([])]);
       render(<LlmProviderCatalog />);
-      await screen.findByText('OpenRouter');
+      await screen.findAllByText('OpenRouter');
 
       const listBtn = screen.getByTestId('llm-catalog-row-entry-1-list') as HTMLButtonElement;
       expect(listBtn.disabled).toBe(true);
@@ -413,7 +572,7 @@ describe('LlmProviderCatalog', () => {
     it('enables List once every model on the active revision is verified', async () => {
       mockApi([withActiveRevision(['claude-sonnet-4-6'])]);
       render(<LlmProviderCatalog />);
-      await screen.findByText('OpenRouter');
+      await screen.findAllByText('OpenRouter');
 
       const listBtn = screen.getByTestId('llm-catalog-row-entry-1-list') as HTMLButtonElement;
       expect(listBtn.disabled).toBe(false);
@@ -426,7 +585,7 @@ describe('LlmProviderCatalog', () => {
       'PATCH /admin/llm-provider-catalog/entry-1/status': () => jsonRes({ success: true }),
     });
     render(<LlmProviderCatalog />);
-    await screen.findByText('OpenRouter');
+    await screen.findAllByText('OpenRouter');
 
     mockApi([{ ...draftEntry, status: 'delisted' }], {
       'PATCH /admin/llm-provider-catalog/entry-1/status': () => jsonRes({ success: true }),

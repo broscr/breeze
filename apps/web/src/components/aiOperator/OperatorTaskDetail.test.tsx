@@ -222,28 +222,28 @@ describe('OperatorTaskDetail approve-in-Approvals link (#10134)', () => {
   it('links the next action to the approval card', async () => {
     fetchMock.mockResolvedValueOnce(json({ data: buildTask({ nextAction: 'approve_in_inbox', plan: [planRow({})] as never }) }));
     render(<OperatorTaskDetail taskId="task-1" />);
-    const link = await screen.findByRole('link', { name: 'Approve in Approvals' });
+    const link = await screen.findByRole('link', { name: 'Approve in Action approvals' });
     expect(link).toHaveAttribute('href', `/approvals#intent-${INTENT}`);
   });
 
   it('links to the Approvals page when the payload carries no pending intent id', async () => {
     fetchMock.mockResolvedValueOnce(json({ data: buildTask({ nextAction: 'approve_in_inbox', plan: [planRow({ intentId: null })] as never }) }));
     render(<OperatorTaskDetail taskId="task-1" />);
-    const link = await screen.findByRole('link', { name: 'Approve in Approvals' });
+    const link = await screen.findByRole('link', { name: 'Approve in Action approvals' });
     expect(link).toHaveAttribute('href', '/approvals');
   });
 
   it('ignores superseded plan revisions when picking the intent', async () => {
     fetchMock.mockResolvedValueOnce(json({ data: buildTask({ nextAction: 'approve_in_inbox', plan: [planRow({ state: 'superseded', intentId: 'old' }), planRow({ id: 'p2', planRevision: 2 })] as never }) }));
     render(<OperatorTaskDetail taskId="task-1" />);
-    const link = await screen.findByRole('link', { name: 'Approve in Approvals' });
+    const link = await screen.findByRole('link', { name: 'Approve in Action approvals' });
     expect(link).toHaveAttribute('href', `/approvals#intent-${INTENT}`);
   });
 
   it('uses the wait dependency intent for single-operation approvals (no plan)', async () => {
     fetchMock.mockResolvedValueOnce(json({ data: buildTask({ nextAction: 'approve_in_inbox', waitDependency: { kind: 'intent', id: INTENT }, plan: [] }) }));
     render(<OperatorTaskDetail taskId="task-1" />);
-    const link = await screen.findByRole('link', { name: 'Approve in Approvals' });
+    const link = await screen.findByRole('link', { name: 'Approve in Action approvals' });
     expect(link).toHaveAttribute('href', `/approvals#intent-${INTENT}`);
   });
 
@@ -577,6 +577,7 @@ describe('OperatorTaskDetail live updates', () => {
 
 describe('OperatorTaskDetail organization', () => {
   it('names and links the organization of the task, and never shows its id', async () => {
+    viewerPermissions = [{ resource: 'organizations', action: 'read' }];
     useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Acme' }] as never, organizationsLoaded: true });
     fetchMock.mockResolvedValueOnce(json({ data: buildTask() }));
     const { unmount } = render(<OperatorTaskDetail taskId="task-1" />);

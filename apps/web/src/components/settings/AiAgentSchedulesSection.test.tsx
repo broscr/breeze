@@ -28,7 +28,9 @@ vi.mock('../shared/Toast', () => ({
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
+import { i18n, loadLocale } from '@/lib/i18n';
 import AiAgentSchedulesSection, {
+  describeNextRun,
   nextCronOccurrence,
   parseFiveFieldCron,
 } from './AiAgentSchedulesSection';
@@ -664,6 +666,22 @@ describe('AiAgentSchedulesSection', () => {
     effective: { enabled: true, sweepKinds: [], actMode: false },
   };
 
+  it('does not speak of sweeps, which a patch agent cannot have', async () => {
+    mockList([]);
+    const { rerender } = render(<AiAgentSchedulesSection {...patchProps} />);
+    expect(await screen.findByTestId('ai-agent-schedules-empty')).toHaveTextContent('No schedules yet.');
+    expect(screen.getByTestId('ai-agent-schedules')).not.toHaveTextContent(/sweep/i);
+
+    rerender(<AiAgentSchedulesSection {...patchProps} agentOwnerScope="organization" />);
+    expect(await screen.findByTestId('ai-agent-schedules-partner-only')).not.toHaveTextContent(/sweep/i);
+  });
+
+  it('says that the schedules could not be read, without naming a kind', async () => {
+    fetchWithAuth.mockResolvedValue(json({ error: 'x' }, false, 500));
+    render(<AiAgentSchedulesSection {...patchProps} />);
+    expect(await screen.findByTestId('ai-agent-schedules-failed')).toHaveTextContent('Could not load the schedules.');
+  });
+
   it('offers only patch for a patch agent and defaults to the 02:00 daily cron', async () => {
     mockList([]);
     render(<AiAgentSchedulesSection {...patchProps} />);
@@ -810,6 +828,18 @@ describe('nextCronOccurrence / parseFiveFieldCron', () => {
 });
 
 describe('AiAgentSchedulesSection next-run preview', () => {
+  it('writes the date in the language of the page', async () => {
+    const at = () => describeNextRun('0 6 1 12 *', 'UTC', new Date('2026-09-02T00:00:00Z'));
+    expect(at()).toEqual({ kind: 'at', at: expect.stringContaining('Dec 1, 2026') });
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      expect(at()).toEqual({ kind: 'at', at: '01.12.2026, 06:00' });
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
   it('shows a next run beside the stored cron', async () => {
     mockList([BASELINE]);
     render(<AiAgentSchedulesSection {...partnerProps} />);
@@ -951,7 +981,7 @@ describe('AiAgentSchedulesSection unsaved-work reporting (#4187 UI critique roun
 // ---------------------------------------------------------------------------
 
 describe('AiAgentSchedulesSection empty state vs. open create editor (#4187 UI critique 3)', () => {
-  it('does not render "No sweep schedules yet" above an already-open create editor', async () => {
+  it('does not render "No schedules yet" above an already-open create editor', async () => {
     mockList([]);
     render(<AiAgentSchedulesSection {...partnerProps} />);
 
@@ -1022,6 +1052,20 @@ describe('AiAgentSchedulesSection timezone picker (#4187 UI critique 3)', () => 
     } finally {
       Intl.DateTimeFormat.prototype.resolvedOptions = originalResolvedOptions;
     }
+  });
+
+  it('shows a zone that is stored under its former name once, as the name of today', async () => {
+    mockList([{ ...BASELINE, timezone: 'Asia/Calcutta' }]);
+    render(<AiAgentSchedulesSection {...partnerProps} />);
+
+    fireEvent.click(await screen.findByTestId('ai-agent-schedule-edit-s-1'));
+    const select = screen.getByTestId('ai-agent-schedule-timezone');
+    expect(select).toHaveValue('Asia/Kolkata');
+    const offered = [...select.querySelectorAll('option')].map((option) => option.value);
+    expect(offered).not.toContain('Asia/Calcutta');
+    expect(offered.filter((zone) => zone === 'Asia/Kolkata')).toHaveLength(1);
+    // The region keeps its place in the list.
+    expect(select.querySelector('optgroup')).not.toHaveAttribute('label', 'Asia');
   });
 
   it('groups the timezone options into <optgroup>s by region', async () => {
@@ -1182,20 +1226,14 @@ describe('AiAgentSchedulesSection act mode (#4442 W04)', () => {
     expect(note.textContent?.toLowerCase()).toContain('restart');
   });
 
-  it('disables the Act mode toggle with an explanatory description when the caller cannot manage partner-wide policies', async () => {
+  it('offers no baseline to change to a person who may not change what holds for all organizations', async () => {
     currentUser = { canManagePartnerWide: false };
     mockList([BASELINE]);
     render(<AiAgentSchedulesSection {...partnerProps} />);
 
-    fireEvent.click(await screen.findByTestId('ai-agent-schedule-edit-s-1'));
-    const toggle = screen.getByTestId('ai-agent-schedule-act-mode');
-    expect(toggle).toBeDisabled();
-
-    const describedBy = toggle.getAttribute('aria-describedby');
-    expect(describedBy).toBeTruthy();
-    const hint = screen.getByTestId('ai-agent-schedule-act-mode-disabled-hint');
-    expect(hint.id).toBe(describedBy);
-    expect(hint.textContent).toBeTruthy();
+    await screen.findByTestId('ai-agent-schedules-list');
+    expect(screen.queryByTestId('ai-agent-schedule-edit-s-1')).toBeNull();
+    expect(screen.queryByTestId('ai-agent-schedule-add')).toBeNull();
   });
 
   it('leaves the Act mode toggle enabled when canManagePartnerWide is absent (pre-field session)', async () => {

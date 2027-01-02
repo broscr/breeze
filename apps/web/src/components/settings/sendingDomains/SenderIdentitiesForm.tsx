@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   senderDisplayNameSchema,
@@ -13,13 +13,14 @@ import {
   fromAddressFor,
   sendableDomains,
 } from './domainView';
+import { ignoreHeldEnter, useOwnWork } from './useOwnWork';
 import '@/lib/i18n';
 
 export interface SenderIdentitiesFormProps {
   domains: SendingDomainDto[];
   identities: SenderIdentityDto[];
-  /** From GET /ticket-config — drives the §8.5 no-inbound warning. */
-  inbound: { configured: boolean; address: string | null };
+  /** From GET /ticket-config — drives the §8.5 no-inbound warning. `enabled` is absent until a read succeeded. */
+  inbound: { configured: boolean; address: string | null; enabled?: boolean };
   busy: boolean;
   onSave: (input: {
     stream: PartnerMailStreamValue;
@@ -46,6 +47,8 @@ const STREAM_MAIL_SUFFIX: Record<PartnerMailStreamValue, string> = {
 /** A complete address, deliberately looser than the RFC and identical to what the route's zod `.email()` accepts in practice. */
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
+type TextField = 'localpart' | 'displayname' | 'replyto';
+
 interface StreamRowProps extends Pick<SenderIdentitiesFormProps, 'busy' | 'inbound' | 'onSave' | 'onClear'> {
   stream: PartnerMailStreamValue;
   targets: SendingDomainDto[];
@@ -58,40 +61,85 @@ function StreamRow({ stream, targets, existing, inbound, busy, onSave, onClear }
   const [localPart, setLocalPart] = useState(existing?.localPart ?? SUGGESTED_LOCAL_PARTS[stream]);
   const [displayName, setDisplayName] = useState(existing?.displayName ?? '');
   const [replyTo, setReplyTo] = useState(existing?.replyTo ?? '');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ field: TextField; message: string } | null>(null);
+
+  // A saved identity re-seeds the fields with the server's normalised values.
+  // Not by a new `key`: that would take the focused button along.
+  const savedAt = existing?.updatedAt ?? null;
+  const [seededFrom, setSeededFrom] = useState(savedAt);
+  if (seededFrom !== savedAt) {
+    setSeededFrom(savedAt);
+    setSendingDomainId(existing?.sendingDomainId ?? targets[0]!.id);
+    setLocalPart(existing?.localPart ?? SUGGESTED_LOCAL_PARTS[stream]);
+    setDisplayName(existing?.displayName ?? '');
+    setReplyTo(existing?.replyTo ?? '');
+    setError(null);
+  }
+
+  // Only the row that was pressed keeps its controls focusable.
+  const { working, start, state, fieldState } = useOwnWork(busy);
+  const clearing = useRef(false);
+  useEffect(() => {
+    if (!busy) clearing.current = false;
+  }, [busy]);
+
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const mayClear = existing !== undefined;
+  // "Use the standard sender" goes once it has worked; Save takes its focus.
+  useLayoutEffect(() => {
+    if (!mayClear && clearing.current && document.activeElement === document.body) saveRef.current?.focus();
+  }, [mayClear]);
+
+  const inputs = useRef<Partial<Record<TextField, HTMLInputElement | null>>>({});
+  const refuse = (field: TextField, message: string) => {
+    setError({ field, message });
+    inputs.current[field]?.focus();
+  };
+  const errorId = `sending-identity-${stream}-error`;
+  const invalidProps = (field: TextField) => ({
+    ref: (el: HTMLInputElement | null) => { inputs.current[field] = el; },
+    'aria-invalid': error?.field === field || undefined,
+    'aria-describedby': error?.field === field ? errorId : undefined,
+  });
+  const errorOf = (field: TextField) => error?.field === field && (
+    <p id={errorId} role="alert" className="mt-1 text-xs text-destructive" data-testid={errorId}>{error.message}</p>
+  );
 
   // The From address is COMPOSED here: the partner never types a full address
   // (spec §4.4). A saved identity carries its own `fromAddress` from the API,
   // but this preview has to follow the local part and domain being EDITED.
   const preview = fromAddressFor({ localPart, sendingDomainId }, targets);
 
+  // Ticket mail sets Reply-To to the Breeze address only while email-to-ticket is on.
   const repliesSuffix =
-    stream === 'support'
+    stream === 'support' && !(inbound.configured && inbound.enabled === false)
       ? (inbound.configured ? 'repliesSupport' : 'repliesSupportNoInbound')
       : stream === 'billing'
         ? 'repliesBilling'
         : 'repliesGeneral';
 
   const save = () => {
+    if (busy) return;
     const parsedLocal = senderLocalPartSchema.safeParse(localPart);
     if (!parsedLocal.success) {
       const reserved = parsedLocal.error.issues.some((issue) => issue.message === 'local_part_reserved');
-      setError(t(/* i18n-dynamic */ reserved
+      refuse('localpart', t(/* i18n-dynamic */ reserved
         ? 'partnerSendingDomains.identityLocalPartReserved'
         : 'partnerSendingDomains.identityLocalPartInvalid'));
       return;
     }
     const trimmedName = displayName.trim();
     if (trimmedName.length > 0 && !senderDisplayNameSchema.safeParse(trimmedName).success) {
-      setError(t('partnerSendingDomains.identityDisplayNameInvalid'));
+      refuse('displayname', t('partnerSendingDomains.identityDisplayNameInvalid'));
       return;
     }
     const trimmedReplyTo = replyTo.trim();
     if (trimmedReplyTo.length > 0 && !EMAIL_RE.test(trimmedReplyTo)) {
-      setError(t('partnerSendingDomains.identityReplyToInvalid'));
+      refuse('replyto', t('partnerSendingDomains.identityReplyToInvalid'));
       return;
     }
     setError(null);
+    start();
     void onSave({
       stream,
       sendingDomainId,
@@ -99,6 +147,13 @@ function StreamRow({ stream, targets, existing, inbound, busy, onSave, onClear }
       displayName: trimmedName.length > 0 ? trimmedName : null,
       replyTo: trimmedReplyTo.length > 0 ? trimmedReplyTo : null,
     });
+  };
+
+  const clear = () => {
+    if (busy) return;
+    start();
+    clearing.current = true;
+    void onClear(stream);
   };
 
   return (
@@ -118,12 +173,14 @@ function StreamRow({ stream, targets, existing, inbound, busy, onSave, onClear }
           <input
             id={`sending-identity-${stream}-localpart`}
             type="text"
+            {...invalidProps('localpart')}
             value={localPart}
-            disabled={busy}
+            {...fieldState}
             onChange={(e) => { setLocalPart(e.target.value); if (error) setError(null); }}
-            className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
+            className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm read-only:bg-muted"
             data-testid={`sending-identity-${stream}-localpart`}
           />
+          {errorOf('localpart')}
         </div>
         <div>
           <label className="text-xs font-medium" htmlFor={`sending-identity-${stream}-domain`}>
@@ -132,9 +189,10 @@ function StreamRow({ stream, targets, existing, inbound, busy, onSave, onClear }
           <select
             id={`sending-identity-${stream}-domain`}
             value={sendingDomainId}
-            disabled={busy}
-            onChange={(e) => setSendingDomainId(e.target.value)}
-            className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
+            {...state}
+            // A select cannot be read-only.
+            onChange={(e) => { if (!working) setSendingDomainId(e.target.value); }}
+            className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm aria-disabled:cursor-not-allowed aria-disabled:bg-muted"
             data-testid={`sending-identity-${stream}-domain`}
           >
             {targets.map((d) => (
@@ -149,13 +207,15 @@ function StreamRow({ stream, targets, existing, inbound, busy, onSave, onClear }
           <input
             id={`sending-identity-${stream}-displayname`}
             type="text"
+            {...invalidProps('displayname')}
             value={displayName}
-            disabled={busy}
+            {...fieldState}
             onChange={(e) => { setDisplayName(e.target.value); if (error) setError(null); }}
             placeholder={t('partnerSendingDomains.identityDisplayNamePlaceholder')}
-            className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
+            className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm read-only:bg-muted"
             data-testid={`sending-identity-${stream}-displayname`}
           />
+          {errorOf('displayname')}
         </div>
         <div>
           <label className="text-xs font-medium" htmlFor={`sending-identity-${stream}-replyto`}>
@@ -164,12 +224,14 @@ function StreamRow({ stream, targets, existing, inbound, busy, onSave, onClear }
           <input
             id={`sending-identity-${stream}-replyto`}
             type="text"
+            {...invalidProps('replyto')}
             value={replyTo}
-            disabled={busy}
+            {...fieldState}
             onChange={(e) => { setReplyTo(e.target.value); if (error) setError(null); }}
-            className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
+            className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm read-only:bg-muted"
             data-testid={`sending-identity-${stream}-replyto`}
           />
+          {errorOf('replyto')}
         </div>
       </div>
 
@@ -183,18 +245,13 @@ function StreamRow({ stream, targets, existing, inbound, busy, onSave, onClear }
         {t(/* i18n-dynamic */ `partnerSendingDomains.${repliesSuffix}`, { inbound: inbound.address ?? '' })}
       </p>
 
-      {error && (
-        <p className="mt-1.5 text-xs text-destructive" data-testid={`sending-identity-${stream}-error`}>
-          {error}
-        </p>
-      )}
-
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+      <div className="mt-2 flex flex-wrap items-center gap-2" onKeyDown={ignoreHeldEnter}>
         <button
+          ref={saveRef}
           type="button"
-          disabled={busy}
+          {...state}
           onClick={save}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-testid={`sending-identity-${stream}-save`}
         >
           {t('common:actions.save')}
@@ -202,9 +259,9 @@ function StreamRow({ stream, targets, existing, inbound, busy, onSave, onClear }
         {existing && (
           <button
             type="button"
-            disabled={busy}
-            onClick={() => void onClear(stream)}
-            className="rounded-md border px-2.5 py-1.5 text-sm disabled:opacity-50"
+            {...state}
+            onClick={clear}
+            className="rounded-md border px-2.5 py-1.5 text-sm disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             data-testid={`sending-identity-${stream}-clear`}
           >
             {t('partnerSendingDomains.identityClear')}
@@ -243,9 +300,7 @@ export default function SenderIdentitiesForm({
             const existing = identities.find((i) => i.stream === stream);
             return (
               <StreamRow
-                // Remount when the saved identity changes so the inputs re-seed
-                // from the server's normalised values after a save.
-                key={`${stream}-${existing?.updatedAt ?? 'none'}`}
+                key={stream}
                 stream={stream}
                 targets={targets}
                 existing={existing}

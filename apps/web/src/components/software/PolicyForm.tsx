@@ -10,7 +10,7 @@ import { fetchWithAuth } from "../../stores/auth";
 import { useRead } from "../shared/states";
 import { readPolicyCoverage } from "./policyCoverageReads";
 const softwareRuleSchema = z.object({
-  name: z.string().min(1, "Software name is required").max(500),
+  name: z.string().min(1, { error: () => i18n.t("policies:software.policyForm.softwareNameIsRequiredForAllRules") }).max(500),
   vendor: z.string().max(200).optional().or(z.literal("")),
   // Blocklist only: uninstall the title wherever this list finds it (keep removing).
   autoRemove: z.boolean().optional(),
@@ -26,9 +26,11 @@ const softwareRuleSchema = z.object({
   // Hidden pass-through (no UI): a name taken from inventory is matched
   // literally. Kept in the schema so a load and save does not strip it.
   literalName: z.boolean().optional(),
+  // Form only (not sent): a title that was put in from the inventory (#15264).
+  addedTitle: z.boolean().optional(),
 });
 const policyFormSchema = z.object({
-  name: z.string().min(1, "Policy name is required").max(200),
+  name: z.string().min(1, { error: () => i18n.t("policies:software.policyForm.nameMissing") }).max(200),
   description: z.string().max(4000).optional().or(z.literal("")),
   mode: z.enum(["allowlist", "blocklist", "audit"]),
   // Ownership axis (#2126, mirrors config policies #1724): 'partner' =
@@ -38,7 +40,7 @@ const policyFormSchema = z.object({
   ownerScope: z.enum(["organization", "partner"]).optional(),
   software: z
     .array(softwareRuleSchema)
-    .min(1, "At least one software rule is required"),
+    .min(1, { error: () => i18n.t("policies:software.policyForm.atLeastOneRule") }),
   allowUnknown: z.boolean().optional(),
   enforceMode: z.boolean(),
   autoUninstall: z.boolean().optional(),
@@ -340,16 +342,21 @@ export default function PolicyForm({
             className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             {...register("mode", {
               onChange: (event: { target: { value: string } }) => {
+                const rules = getValues("software") ?? [];
                 if (event.target.value === "allowlist") {
+                  // Otherwise a title added from the inventory would be required on every device.
+                  rules.forEach((rule, i) => {
+                    if (rule?.addedTitle) setValue(`software.${i}.permittedOnly`, true);
+                  });
                   setPermittedCleared(false);
                   return;
                 }
                 // "Permitted, not required" only exists on allowlist rules.
-                const rules = getValues("software") ?? [];
                 let cleared = false;
                 rules.forEach((rule, i) => {
                   if (rule?.permittedOnly) {
-                    cleared = true;
+                    // An added title gets it back with the mode.
+                    if (!rule.addedTitle) cleared = true;
                     setValue(`software.${i}.permittedOnly`, false);
                   }
                 });

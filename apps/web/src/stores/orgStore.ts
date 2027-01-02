@@ -1,7 +1,9 @@
+import { i18n } from '@/lib/i18n';
 import type { ResolvedEnrollmentDefaults } from '@breeze/shared';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { fetchWithAuth, registerOrgIdProvider } from './auth';
+import { isRefused } from '../lib/refusedRead';
 import { isGlobalScopeRoute } from '../lib/routeScope';
 import { orgScopeChanged } from '../lib/orgScopeStamp';
 import { fetchAllOrganizations } from '../lib/fetchAllOrganizations';
@@ -239,7 +241,7 @@ export const useOrgStore = create<OrgState>()(
         try {
           const response = await fetchWithAuth('/orgs/partners');
           if (!response.ok) {
-            throw new Error('Failed to fetch partners');
+            throw new Error(i18n.t('common:listReadErrors.partners'));
           }
           const data = await response.json();
           const partners = Array.isArray(data?.data)
@@ -277,7 +279,7 @@ export const useOrgStore = create<OrgState>()(
           }
         } catch (error) {
           set({
-            error: error instanceof Error ? error.message : 'Failed to fetch partners',
+            error: error instanceof Error ? error.message : i18n.t('common:listReadErrors.partners'),
             isLoading: false
           });
         }
@@ -300,7 +302,7 @@ export const useOrgStore = create<OrgState>()(
             );
             if (!response.ok) {
               denied = response.status === 403;
-              throw new Error('Failed to fetch organizations');
+              throw new Error(i18n.t('common:listReadErrors.organizations'));
             }
             return response.json();
           });
@@ -333,7 +335,7 @@ export const useOrgStore = create<OrgState>()(
           }
         } catch (error) {
           set({
-            error: error instanceof Error ? error.message : 'Failed to fetch organizations',
+            error: error instanceof Error ? error.message : i18n.t('common:listReadErrors.organizations'),
             organizationsFailure: denied ? 'denied' : 'failed',
             isLoading: false
           });
@@ -349,6 +351,9 @@ export const useOrgStore = create<OrgState>()(
 
         set({ isLoading: true, error: null });
         try {
+          // The route asks for sites:read: without it the same outcome as a refusal, without asking.
+          const refused = isRefused('sites', 'read');
+          if (refused && await refused) throw new Error(i18n.t('common:listReadErrors.sites'));
           // `includeEnrollmentDefaults=1` opts this ONE caller into the extra
           // org⋈partner settings read (#2776). It is opt-in because that read
           // takes a second pooled connection while this request holds the
@@ -368,7 +373,7 @@ export const useOrgStore = create<OrgState>()(
               `/orgs/sites?organizationId=${currentOrgId}${defaultsParam}&page=${page}&limit=${limit}`,
             );
             if (!response.ok) {
-              throw new Error('Failed to fetch sites');
+              throw new Error(i18n.t('common:listReadErrors.sites'));
             }
             const body = await response.json();
             if (page === 1) {
@@ -392,7 +397,7 @@ export const useOrgStore = create<OrgState>()(
           });
         } catch (error) {
           set({
-            error: error instanceof Error ? error.message : 'Failed to fetch sites',
+            error: error instanceof Error ? error.message : i18n.t('common:listReadErrors.sites'),
             isLoading: false
           });
         }

@@ -48,9 +48,11 @@ type Loaded = { filters: string } & (
 // `aria-disabled`, never `disabled`: the pressed button keeps the focus while its page is read.
 const pagerButton = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 const rowId = (row: FleetTimeRow) => row.deviceId;
-/** What the newest answer says of a device; `asked`: the number of its request. */
-type Known = { asked: number; orgId: string; status: string };
-/** How many devices are asked about at a time. */
+/** What the newest answer says of a device; `asked`: the number of its request; `reported`: it has data about its clock. */
+type Known = { asked: number; orgId: string; status: string; reported?: boolean };
+/** How many devices one request can name. */
+const IDS_AT_ONCE = 100;
+/** How many requests go out at a time where each names one device. */
 const CHECKS_AT_ONCE = 5;
 export default function FleetTimeSyncReport() {
   usePageHistory();
@@ -63,10 +65,11 @@ export default function FleetTimeSyncReport() {
     [loading, setLoading] = useState(true),
     [error, setError] = useState(false);
   const [sites, setSites] = useState<Array<{ id: string; name: string; orgId?: string | null }>>([]),
-    [siteError, setSiteError] = useState(false);
-  const [refresh, setRefresh] = useState(0),
-    // Reads the same list again and keeps its rows and ticks meanwhile.
-    [reread, setReread] = useState(0),
+    [siteError, setSiteError] = useState(false),
+    // Counts the reads after one that failed.
+    [siteReads, setSiteReads] = useState(0);
+  // Counts the reads of the same list again, which keep its rows and ticks meanwhile.
+  const [reread, setReread] = useState(0),
     [exporting, setExporting] = useState(false),
     [exportError, setExportError] = useState(false);
   const [from, setFrom] = useState(''),
@@ -78,8 +81,8 @@ export default function FleetTimeSyncReport() {
   // All but the search, the order and the page. While only those change, the rows stay until the
   // answer is here, so that the column or the button that was used keeps the focus.
   const filters = useMemo(
-    () => `${refresh}|${state.view}|${fleetQuery({ ...state, q: '', sort: '', page: 1 }, currentOrgId).toString()}`,
-    [state, currentOrgId, refresh],
+    () => `${state.view}|${fleetQuery({ ...state, q: '', sort: '', page: 1 }, currentOrgId).toString()}`,
+    [state, currentOrgId],
   );
   const org = currentOrgId || state.orgId;
   const opens = useOpensRecords();
@@ -97,7 +100,7 @@ export default function FleetTimeSyncReport() {
     setKnown(next);
   };
   const learnRows = (rows: FleetTimeRow[], asked: number) =>
-    learn(rows.map((row) => ({ id: row.deviceId, asked, orgId: row.orgId, status: row.status })));
+    learn(rows.map((row) => ({ id: row.deviceId, asked, orgId: row.orgId, status: row.status, reported: row.view.state === 'reported' })));
   const isSelectable = useCallback(
     (row: FleetTimeRow): true | { reason: string } => {
       const now = known.get(row.deviceId) ?? row;
@@ -107,11 +110,10 @@ export default function FleetTimeSyncReport() {
     },
     [t, known],
   );
-  // Ticks survive paging and sorting; other filters or another organization show other devices,
-  // and a refresh can take a ticked device off the list.
+  // Ticks survive paging, sorting and Refresh; other filters or another organization show other devices.
   const resetKey = useMemo(
-    () => `${refresh}|${fleetQuery({ ...state, sort: '', page: 1 }, currentOrgId).toString()}`,
-    [state, currentOrgId, refresh],
+    () => fleetQuery({ ...state, sort: '', page: 1 }, currentOrgId).toString(),
+    [state, currentOrgId],
   );
   const selection = useListSelection<FleetTimeRow>({ getRowId: rowId, isSelectable, resetKey });
   // For answers that come later than the render that asked.
@@ -125,13 +127,20 @@ export default function FleetTimeSyncReport() {
   const targets = [...selection.tickedRows().values()]
     .map(({ row }): TimeSyncTarget => ({ deviceId: row.deviceId, name: deviceDisplayLabel(row.displayName, row.hostname), orgId: row.orgId }))
     .filter(mayReceive);
-  /** Unticks the devices that are now known to be removed or in another organization. */
+  /** Unticks the devices that are now known to be removed, in another organization or without data about their clock. */
   const untickChanged = () => {
     const { tickedRows, untickRows } = now.current.selection;
     untickRows([...tickedRows().values()].flatMap(({ row }) => {
       const device = knownNow.current.get(row.deviceId);
-      return device && (device.orgId !== row.orgId || device.status === 'decommissioned') ? [row] : [];
+      return device && (device.orgId !== row.orgId || device.status === 'decommissioned' || device.reported === false) ? [row] : [];
     }));
+  };
+  // Refresh and Retry look for every ticked device, until an answer came: one on another page can have left the list too.
+  const checkTicked = useRef(false);
+  const refreshList = () => {
+    checkTicked.current = true;
+    setReread((n) => n + 1);
+    if (siteError) setSiteReads((n) => n + 1);
   };
   const here = useRef(true);
   useEffect(() => {
@@ -139,6 +148,8 @@ export default function FleetTimeSyncReport() {
     return () => { here.current = false; };
   }, []);
   const [checks, setChecks] = useState(0);
+  // The server refused to be asked about several devices: not tried again while the page is open.
+  const oneByOne = useRef(false);
   /**
    * Ticked devices that are not on their page any more: on another page they keep the tick. Asks with
    * the filters of the list. One of which that cannot be learned is unticked: it can be anywhere.
@@ -147,30 +158,46 @@ export default function FleetTimeSyncReport() {
     const key = now.current.resetKey;
     const current = () => here.current && now.current.resetKey === key;
     let failed = false;
-    const check = async (row: FleetTimeRow) => {
+    /** False: an older server, which takes one device only. */
+    const check = async (group: FleetTimeRow[]): Promise<boolean> => {
       const params = new URLSearchParams(listQuery);
       for (const name of ['page', 'sort', 'sortDir']) params.delete(name);
-      params.set('limit', '1');
-      params.set('deviceId', row.deviceId);
+      params.set('limit', String(group.length > 1 ? IDS_AT_ONCE : 1));
+      params.set(group.length > 1 ? 'deviceIds' : 'deviceId', group.map(rowId).join(','));
       const asked = nextDeviceRead();
-      let found: FleetTimeRow | undefined;
+      let found: FleetTimeRow[] = [];
+      let answered = true;
       try {
         const response = await fetchWithAuth(`/time-status?${params}`);
+        if (group.length > 1 && response.status === 400) return false;
         if (!response.ok) throw new Error('check failed');
-        found = ((await response.json()) as FleetTimeResult).data.find((other) => other.deviceId === row.deviceId);
+        const ids = new Set(group.map(rowId));
+        found = ((await response.json()) as FleetTimeResult).data.filter((row) => ids.has(rowId(row)));
       } catch {
-        failed = true;
+        answered = false;
       }
-      if (!current()) return;
-      if (found) {
-        learnRows([found], asked);
+      if (!current()) return true;
+      if (found.length > 0) {
+        learnRows(found, asked);
         untickChanged();
-      } else now.current.selection.untickRows([row]);
+      }
+      const inList = new Set(found.map(rowId));
+      // One that a newer answer told about keeps its tick: that this one misses it is out of date.
+      const unknown = group.filter((row) => !inList.has(rowId(row)) && (knownNow.current.get(rowId(row))?.asked ?? 0) <= asked);
+      if (!answered && unknown.length > 0) failed = true;
+      now.current.selection.untickRows(unknown);
+      return true;
     };
     setChecks((n) => n + 1);
     try {
-      for (let start = 0; start < rows.length && current(); start += CHECKS_AT_ONCE)
-        await Promise.all(rows.slice(start, start + CHECKS_AT_ONCE).map(check));
+      // Each once: the server refuses a request that names a device twice.
+      let rest = [...new Map(rows.map((row) => [rowId(row), row])).values()];
+      while (rest.length > 0 && !oneByOne.current && current()) {
+        if (await check(rest.slice(0, IDS_AT_ONCE))) rest = rest.slice(IDS_AT_ONCE);
+        else oneByOne.current = true;
+      }
+      for (let start = 0; start < rest.length && current(); start += CHECKS_AT_ONCE)
+        await Promise.all(rest.slice(start, start + CHECKS_AT_ONCE).map((row) => check([row])));
     } finally {
       setChecks((n) => n - 1);
     }
@@ -233,9 +260,13 @@ export default function FleetTimeSyncReport() {
         if (next.view === 'list') {
           learnRows(next.result.data, asked);
           untickChanged();
-          if (before?.view === 'list') {
+          const { selection: ticks } = now.current;
+          const looked = checkTicked.current ? [...ticks.tickedRows().values()].map(({ row }) => row)
+            : before?.view === 'list' ? before.result.data : [];
+          checkTicked.current = false;
+          if (looked.length > 0) {
             const still = new Set(next.result.data.map(rowId));
-            const gone = before.result.data.filter((row) => !still.has(rowId(row)) && now.current.selection.isSelected(rowId(row)));
+            const gone = looked.filter((row) => !still.has(rowId(row)) && ticks.isSelected(rowId(row)));
             if (gone.length > 0) void checkGone(gone, query);
           }
         }
@@ -288,7 +319,7 @@ export default function FleetTimeSyncReport() {
       active = false;
       controller.abort();
     };
-  }, [org, refresh]);
+  }, [org, siteReads]);
   const rangeDays =
     (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) /
       86_400_000 +
@@ -463,7 +494,7 @@ export default function FleetTimeSyncReport() {
           type="button"
           className="rounded border border-border px-3 py-2 text-sm"
           data-testid="time-refresh"
-          onClick={() => setRefresh((n) => n + 1)}
+          onClick={refreshList}
         >
           {t('timeFleet.refresh')}
         </button>
@@ -564,7 +595,7 @@ export default function FleetTimeSyncReport() {
           <button
             type="button"
             data-testid="time-retry"
-            onClick={() => setRefresh((n) => n + 1)}
+            onClick={refreshList}
           >
             {t('timeFleet.retry')}
           </button>

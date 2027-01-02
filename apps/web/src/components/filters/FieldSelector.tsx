@@ -2,7 +2,9 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
 import type { FilterFieldDefinition, FilterFieldCategory } from '@breeze/shared';
 import { useClickOutside } from '../../hooks/useClickOutside';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { useTranslation } from 'react-i18next';
+import { i18n } from '@/lib/i18n';
 
 interface FieldSelectorProps {
   value: string;
@@ -10,20 +12,6 @@ interface FieldSelectorProps {
   fields: FilterFieldDefinition[];
   className?: string;
 }
-
-/** Headings for the device catalog's categories, for definitions that carry no `categoryLabel`. */
-const CATEGORY_LABELS: Record<FilterFieldCategory, string> = {
-  core: 'Device',
-  os: 'Operating System',
-  hardware: 'Hardware',
-  network: 'Network',
-  metrics: 'Metrics',
-  software: 'Software',
-  hierarchy: 'Hierarchy',
-  custom: 'Custom Fields',
-  computed: 'Computed',
-  patches: 'Patches'
-};
 
 const CATEGORY_ORDER: FilterFieldCategory[] = [
   'core',
@@ -54,7 +42,8 @@ export function groupFieldsByCategory(fields: readonly FilterFieldDefinition[]):
 
 /** A category's heading: the one its fields carry, else the device catalog's. */
 export function fieldCategoryHeading(category: string, members: readonly FilterFieldDefinition[]): string {
-  return members.find((f) => f.categoryLabel)?.categoryLabel ?? (isDeviceCategory(category) ? CATEGORY_LABELS[category] : category);
+  return members.find((f) => f.categoryLabel)?.categoryLabel
+    ?? (isDeviceCategory(category) ? i18n.t(/* i18n-dynamic */ `common:filters.categories.${category}`) : category);
 }
 
 export function FieldSelector({
@@ -68,6 +57,7 @@ export function FieldSelector({
   const [searchQuery, setSearchQuery] = useState('');
   const dropdownRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const selectedField = useMemo(() => {
     return fields.find(f => f.key === value);
@@ -82,7 +72,8 @@ export function FieldSelector({
       : fields;
 
     return groupFieldsByCategory(filtered);
-  }, [fields, searchQuery]);
+    // The names follow the language.
+  }, [fields, searchQuery, t]);
 
   // Close dropdown when clicking outside (shared hook).
   useClickOutside(isOpen, dropdownRef, () => {
@@ -90,11 +81,12 @@ export function FieldSelector({
     setSearchQuery('');
   });
 
-  // Focus search input when dropdown opens
+  // Focus search input when dropdown opens. A list that opens under the foot of the window is brought into view.
   useEffect(() => {
-    if (isOpen && inputRef.current) {
-      inputRef.current.focus();
-    }
+    if (!isOpen) return;
+    inputRef.current?.focus({ preventScroll: true });
+    const list = listRef.current;
+    if (list && list.getBoundingClientRect().bottom > window.innerHeight) scrollWithinNearest(list);
   }, [isOpen]);
 
   const handleSelect = (fieldKey: string) => {
@@ -116,7 +108,7 @@ export function FieldSelector({
       </button>
 
       {isOpen && (
-        <div className="absolute top-full left-0 z-50 mt-1 w-72 rounded-md border bg-popover shadow-lg">
+        <div ref={listRef} className="absolute top-full left-0 z-50 mt-1 w-72 max-w-[calc(100vw-6rem)] rounded-md border bg-popover shadow-lg">
           <div className="p-2 border-b">
             <div className="relative">
               <Search className="absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -126,6 +118,7 @@ export function FieldSelector({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t('filters.searchFields')}
+                aria-label={t('filters.searchFields')}
                 className="h-8 w-full rounded-md border bg-background pl-8 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               />
             </div>

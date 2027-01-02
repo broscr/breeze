@@ -2,7 +2,7 @@ import type { PermissionAction, PermissionResource } from '@breeze/shared';
 import type { Organization } from '@/components/settings/organizationTypes';
 import type { ServiceManagementMode } from '@/stores/orgStore';
 import { isArchiveLifecycleOrg } from '@/lib/archiveLifecycle';
-import { orgConfigPolicies } from '@/lib/orgLinks';
+import { orgConfigPolicies, overdueInvoicesHash } from '@/lib/orgLinks';
 
 /* ----------------------------------------------------------------------------
  * Wire contract of GET /orgs/account-readiness (W01). Mirrors the spec's
@@ -118,7 +118,7 @@ export type AccountChipKey =
   | 'overdueInvoices'
   | 'invitation';
 export type ChipKey = SetupChipKey | AccountChipKey;
-export type RepairTarget = 'sites' | 'devices' | 'policies' | 'contacts' | 'settings' | 'billing' | 'backup';
+export type RepairTarget = 'sites' | 'devices' | 'policies' | 'contacts' | 'billing' | 'overdueInvoices' | 'billingSettings' | 'backup';
 
 export interface ReadinessChip {
   key: ChipKey;
@@ -148,9 +148,9 @@ export const REPAIR_TARGETS: Record<ChipKey, RepairTarget> = {
   contactEmail: 'contacts',
   contactPhone: 'contacts',
   billingContact: 'contacts',
-  billingAddress: 'settings',
+  billingAddress: 'billingSettings',
   noActiveContract: 'billing',
-  overdueInvoices: 'billing',
+  overdueInvoices: 'overdueInvoices',
   invitation: 'contacts',
   noBackup: 'backup',
 };
@@ -165,8 +165,10 @@ export function repairHref(target: RepairTarget, orgId: string): string {
       return `/organizations/${orgId}#contacts`;
     case 'billing':
       return `/organizations/${orgId}#billing`;
-    case 'settings':
-      return `/settings/organizations/${orgId}`;
+    case 'overdueInvoices':
+      return `/organizations/${orgId}${overdueInvoicesHash()}`;
+    case 'billingSettings':
+      return `/settings/organizations/${orgId}#billing`;
     case 'policies':
       return orgConfigPolicies(orgId) ?? '/configuration-policies';
     // Backup reads the header's organization: the chip switches to this one first.
@@ -346,11 +348,11 @@ export const PSA_PROVIDER_NAMES: Record<string, string> = {
   zendesk: 'Zendesk',
 };
 
-/** Where a connector is repaired — the /integrations hub tab hashes (IntegrationsPage.tsx) and the PSA page. */
+/** Where a connector is repaired — the /integrations hub tab hashes (IntegrationsPage.tsx). */
 export const CONNECTOR_SETTINGS_HREF: Record<ConnectorSystem, string> = {
   quickbooks: '/integrations#quickbooks',
   xero: '/integrations#xero',
-  psa: '/integrations/psa',
+  psa: '/integrations#psa',
   pax8: '/integrations#pax8',
   huntress: '/integrations#huntress',
   sentinelone: '/integrations#sentinelone',

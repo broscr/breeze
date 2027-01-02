@@ -55,15 +55,15 @@ describe('SnapshotPanels', () => {
       />,
     );
     // Assert the whole rendered line: `getByText(/2/)` alone would also match
-    // the "2" inside "2.0 KB" and prove nothing about the count.
-    expect(screen.getByTestId('filesystem-cleanup-candidates-tile')).toHaveTextContent('2 · 2.0 KB');
+    // the "2" inside "2.00 KB" and prove nothing about the count.
+    expect(screen.getByTestId('filesystem-cleanup-candidates-tile')).toHaveTextContent('2 · 2.00 KB');
   });
 
   it('renders tempAccumulation, which the old tab collected and never showed', () => {
     render(<SnapshotPanels snapshot={snapshot()} thresholdEvents={events} />);
     const panel = screen.getByTestId('filesystem-temp-accumulation');
     expect(within(panel).getByText('Browser cache')).toBeInTheDocument();
-    expect(within(panel).getByText('2.0 MB')).toBeInTheDocument();
+    expect(within(panel).getByText('2.00 MB')).toBeInTheDocument();
   });
 
   it('shows the temp-accumulation empty state when the agent reported none', () => {
@@ -75,7 +75,7 @@ describe('SnapshotPanels', () => {
     render(<SnapshotPanels snapshot={snapshot()} thresholdEvents={events} />);
     const dirs = screen.getByTestId('filesystem-largest-directories');
     const directory = within(dirs).getByTestId('filesystem-largest-directory-0');
-    expect(within(directory).getByText('≥4.0 MB')).toBeInTheDocument();
+    expect(within(directory).getByText('≥4.00 MB')).toBeInTheDocument();
   });
 
   it('renders the threshold triggers and their empty state', () => {
@@ -109,5 +109,22 @@ describe('SnapshotPanels', () => {
     const banner = screen.getByRole('status');
     expect(banner.className).toMatch(/dark:text-amber-\d{3}/);
     expect(banner.className).toMatch(/dark:bg-amber-\d{3}/);
+  });
+
+  it('gives every path that can be cut short its full text as a title', () => {
+    const path = 'C:\\Users\\example\\AppData\\Local\\Packages\\Example\\LocalCache\\archive.dat';
+    render(
+      <SnapshotPanels
+        snapshot={snapshot({
+          scanPath: path,
+          topLargestFiles: [{ path, sizeBytes: 2 }],
+          topLargestDirectories: [{ path, sizeBytes: 2 }],
+        })}
+        thresholdEvents={[{ ...events[0]!, path }]}
+      />,
+    );
+    const shown = screen.getAllByText(path);
+    expect(shown).toHaveLength(4);
+    for (const element of shown) expect(element).toHaveAttribute('title', path);
   });
 });

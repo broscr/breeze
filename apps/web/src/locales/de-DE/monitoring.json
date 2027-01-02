@@ -50,7 +50,7 @@
       "deleteConfirm": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt.",
       "deleteConfirm_one": "{{formatted}} Monitor löschen? Die zugehörige Alarmregel und Reaktionsautomatisierung werden ebenfalls entfernt.",
       "deleteConfirm_other": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt.",
-      "disableTitle_one": "Diesen Monitor deaktivieren?",
+      "disableTitle_one": "Monitor {{name}} deaktivieren?",
       "disableTitle_other": "{{formatted}} Monitore deaktivieren?",
       "disableMessage": "Ein deaktivierter Monitor löst keine Alarme aus, bis er wieder aktiviert wird.",
       "attached_one": "{{formatted}} davon ist an Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",
@@ -62,10 +62,14 @@
     "builtInHint": "Von Breeze bereitgestellt. Schwellenwerte bearbeiten, deaktivieren oder löschen – er kommt nicht zurück.",
     "recommended": {
       "title": "Empfohlen",
-      "description": "Integrierte Monitore an eine Konfigurationsrichtlinie anhängen."
+      "description": "Integrierte Monitore an eine Konfigurationsrichtlinie anhängen.",
+      "notAttachedFor": "Nicht angehängt für: {{names}}",
+      "notAttachedForMore_one": "Nicht angehängt für: {{names}} und {{formatted}} weitere Organisation",
+      "notAttachedForMore_other": "Nicht angehängt für: {{names}} und {{formatted}} weitere Organisationen"
     },
     "attachedOne_one": "Er ist an {{formatted}} Konfigurationsrichtlinie angehängt: Seine Alarme enden auf den Geräten dieser Richtlinie.",
     "attachedOne_other": "Er ist an {{formatted}} Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",
+    "attachedUnknown": "Es konnte nicht geprüft werden, an wie viele Konfigurationsrichtlinien er angehängt ist: Seine Alarme enden auf den Geräten jeder dieser Richtlinien.",
     "readOnly": "Sie haben keine Berechtigung, Monitore zu ändern.",
     "attachedOne": "Er ist an {{formatted}} Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien."
   },
@@ -238,6 +242,7 @@
       "site": "Standort",
       "noSite": "Kein Standort",
       "sitesFailed": "Standorte konnten nicht geladen werden.",
+      "noSiteToTest": "Sie haben in dieser Organisation keinen Standort, daher gibt es keine Warnung zu testen.",
       "manage": "Zustellung verwalten",
       "draft": "Die Vorschau verwendet die aktuellen Editorwerte.",
       "skipped": "Übersprungen {{name}}: {{reason}}",
@@ -283,8 +288,7 @@
     },
     "load": {
       "notFound": "Dieser Monitor wurde nicht gefunden. Möglicherweise wurde er gelöscht.",
-      "noAccess": "Sie haben keinen Zugriff auf diesen Monitor.",
-      "reloadFailed": "Der Monitor konnte nicht erneut geladen werden. Ihre Änderungen sind weiterhin im Formular."
+      "noAccess": "Sie haben keinen Zugriff auf diesen Monitor."
     },
     "pickers": {
       "scriptsFailed": "Die Skripte konnten nicht geladen werden.",
@@ -502,7 +506,10 @@
       "loadPolicies": "Konfigurationsrichtlinien konnten nicht geladen werden."
     },
     "partnerWideGroups": "Alle Org. (partnerweit)",
-    "organizationGroups": "Organisationsgruppen"
+    "organizationGroups": "Organisationsgruppen",
+    "inactiveOption": "{{name}} ({{owner}}, inaktiv)",
+    "inactivePolicy": "Diese Konfigurationsrichtlinie ist inaktiv. Bis sie aktiv ist, wird nichts überwacht.",
+    "openPolicy": "Konfigurationsrichtlinie öffnen"
   },
   "policyTab": {
     "title": "Monitore",
@@ -590,7 +597,7 @@
     "title": "Geräte",
     "count": "Geräte ({{formatted}})",
     "countAtLeast": "Geräte ({{formatted}} oder mehr)",
-    "limit": "Diese Liste ist möglicherweise nicht vollständig: Sie enthält höchstens {{formatted}} Geräte, und der Monitor kann mehr abdecken. Die Zahlen hier gelten nur für die aufgeführten Geräte.",
+    "limit": "Diese Liste ist möglicherweise nicht vollständig: Für einen Monitor werden höchstens {{formatted}} Geräte geprüft, und es gibt weitere, die er abdecken kann. Die Zahlen hier gelten nur für die aufgeführten Geräte.",
     "unavailable": "Entfernt oder nicht verfügbar",
     "unavailableTitle": "Entfernt oder nicht verfügbar ({{formatted}})",
     "unavailableHint": "Der Monitor hat für diese Geräte noch einen Zustand. Auf ihnen kann keine Aktion ausgeführt werden.",
@@ -601,6 +608,7 @@
       "source": "Quellrichtlinie"
     },
     "empty": "Diesem Monitor sind noch keine Geräte zugeordnet.",
+    "noneOfFirst": "Keines der ersten {{formatted}} Geräte wird von diesem Monitor abgedeckt. Es gibt weitere Geräte, die nicht geprüft wurden.",
     "openPolicy": "Richtlinie öffnen",
     "errors": {
       "fetch": "Geräte konnten nicht geladen werden"
@@ -609,7 +617,7 @@
   "activity": {
     "title": "Aktivität",
     "columns": {
-      "state": "Status",
+      "state": "Monitorstatus",
       "openSince": "Offen seit",
       "episodesInWindow": "Episoden im Zeitfenster",
       "escalated": "Eskaliert",
@@ -656,6 +664,12 @@
         "failed": "Fehlgeschlagen",
         "skippedPaused": "Übersprungen (Reaktionen pausiert)",
         "skippedNoResponse": "Übersprungen (keine Reaktion konfiguriert)"
+      },
+      "columns": {
+        "startedAt": "Beginn",
+        "endReason": "Ende",
+        "response": "Reaktion",
+        "alert": "Alarm"
       }
     }
   },

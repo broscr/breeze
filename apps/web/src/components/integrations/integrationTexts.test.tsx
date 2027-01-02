@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 // code may be left between the translated words.
 const fetchWithAuth = vi.fn();
 vi.mock("../../stores/auth", () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
   registerOrgIdProvider: vi.fn(),
   resolveApiOrigin: vi.fn(() => "https://breeze.example.com"),
@@ -47,7 +48,6 @@ describe("integration cards in German", () => {
   it.each([
     ["Microsoft 365", M365Integration, "Verbindung konnte nicht geladen werden (500): Boom"],
     ["Google Workspace", GoogleWorkspaceIntegration, "Verbindung konnte nicht geladen werden (500): Boom"],
-    ["Pax8", Pax8Integration, "Pax8-Integration konnte nicht geladen werden (500): Boom"],
   ])("%s says in the reader's language that it could not be read", async (_name, Card, text) => {
     fetchWithAuth.mockImplementation(async () => res({ error: "Boom" }, 500));
     render(<Card />);
@@ -55,8 +55,9 @@ describe("integration cards in German", () => {
   });
 
   it.each([
-    ["Huntress", HuntressIntegration, "Huntress-Integration konnte nicht geladen werden (500)"],
-    ["SentinelOne", SecurityIntegration, "SentinelOne-Integration konnte nicht geladen werden (500)"],
+    ["Huntress", HuntressIntegration, "Die Huntress-Integration konnte nicht geladen werden"],
+    ["SentinelOne", SecurityIntegration, "Die SentinelOne-Integration konnte nicht geladen werden"],
+    ["Pax8", Pax8Integration, "Die Pax8-Integration konnte nicht geladen werden"],
   ])("%s names the failed read when the server gives no reason", async (_name, Card, text) => {
     fetchWithAuth.mockImplementation(async () => res({}, 500));
     render(<Card />);

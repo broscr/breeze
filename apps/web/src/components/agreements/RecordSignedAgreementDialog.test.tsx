@@ -30,6 +30,7 @@ vi.mock('../../lib/api/agreementRequests', async (importOriginal) => {
 });
 
 import RecordSignedAgreementDialog from './RecordSignedAgreementDialog';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const resp = (payload: unknown, status = 200) =>
   ({ ok: status < 400, status, statusText: status < 400 ? 'OK' : 'Error', json: async () => payload }) as unknown as Response;
@@ -113,6 +114,75 @@ describe('RecordSignedAgreementDialog', () => {
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(onRecorded).not.toHaveBeenCalled();
     expect(requestsApi.recordSignedAgreement).toHaveBeenCalledTimes(1);
+  });
+
+  describe.each([
+    ['Cancel', () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); }],
+    ['Escape', () => { fireEvent.keyDown(document.querySelector('[role="dialog"]')!, { key: 'Escape' }); }],
+    ['a click beside the window', () => { fireEvent.click(document.querySelector('.dialog-backdrop')!); }],
+  ] as [string, () => void][])('closing with %s', (_way, close) => {
+    it('asks before the typed reference goes, and closes after "yes"', async () => {
+      const onClose = vi.fn();
+      renderDialog({ onClose });
+      fireEvent.change(await screen.findByTestId('agreements-record-reference'), { target: { value: 'PO 4471' } });
+      close();
+      const yes = await screen.findByTestId('settings-discard-confirm');
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByTestId('agreements-record-reference')).toHaveValue('PO 4471');
+      fireEvent.click(yes);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks nothing when nothing was filled in, also with a fixed contract', async () => {
+      contractsApi.getContract.mockResolvedValue(resp({ data: { contract: { id: 'c-1', orgId: 'org-1', name: 'Managed' } } }));
+      const onClose = vi.fn();
+      renderDialog({ onClose, lockedContractId: 'c-1' });
+      await screen.findByRole('option', { name: 'Managed' });
+      close();
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    });
+  });
+
+  it.each([
+    ['the signer', 'agreements-record-signer-name', 'Dana Buyer'],
+    ['the date', 'agreements-record-signed-at', '2026-01-02'],
+    ['the method', 'agreements-record-method', 'email'],
+  ])('asks before a change of %s goes', async (_field, testId, value) => {
+    const onClose = vi.fn();
+    renderDialog({ onClose });
+    fireEvent.change(await screen.findByTestId(testId), { target: { value } });
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing about a method that was set back to the one the form opened with', async () => {
+    const onClose = vi.fn();
+    renderDialog({ onClose });
+    const method = (await screen.findByTestId('agreements-record-method')) as HTMLSelectElement;
+    const first = method.value;
+    fireEvent.change(method, { target: { value: 'email' } });
+    fireEvent.change(method, { target: { value: first } });
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  });
+
+  it('holds the page while it is open only: the text stays in it until it opens again', async () => {
+    const props = { onClose: vi.fn(), lockedOrgId: 'org-1', onRecorded: vi.fn(), onResultUnknown: vi.fn() };
+    const { rerender } = render(<RecordSignedAgreementDialog open {...props} />);
+    fireEvent.change(await screen.findByTestId('agreements-record-reference'), { target: { value: 'PO 4471' } });
+    expect(leavingAsks()).toBe(true);
+    rerender(<RecordSignedAgreementDialog open={false} {...props} />);
+    expect(leavingAsks()).toBe(false);
+  });
+
+  it('asks before an attached signed copy goes', async () => {
+    renderDialog();
+    fireEvent.change(await screen.findByTestId('agreements-record-file'), { target: { files: [new File(['%PDF'], 'msa.pdf', { type: 'application/pdf' })] } });
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
   });
 
   it('offers every contract of the organization, not only the first page (F1)', async () => {
@@ -324,5 +394,41 @@ describe('RecordSignedAgreementDialog', () => {
     expect(await screen.findByRole('option', { name: 'Globex MSA' })).toBeInTheDocument();
     expect(picker).toBeEnabled();
     expect(picker).not.toHaveTextContent(/loading/i);
+  });
+
+  describe('a template whose newest version is a draft', () => {
+    const version = (versionNumber: number, status: string, declaredVariables: unknown[] = []) =>
+      ({ id: `v-${versionNumber}`, templateId: 't-1', versionNumber, status, declaredVariables });
+    const list = (...templates: unknown[]) => templatesApi.listContractTemplates.mockResolvedValue(resp({ data: templates }));
+    const offered = () => Array.from(screen.getByTestId<HTMLSelectElement>('agreements-record-template').options).map((o) => o.text).slice(1);
+
+    it('is recorded with its published version: its number, its variables and its id', async () => {
+      list({
+        ...TEMPLATE,
+        latestVersion: version(5, 'draft', [{ name: 'custom.new', kind: 'manual', label: 'Of the draft' }]),
+        latestPublishedVersion: version(4, 'published', [{ name: 'custom.po', kind: 'manual', label: 'Purchase order' }]),
+      });
+      renderDialog();
+      await pickTemplate();
+      expect(offered()).toEqual(['MSA — v4']);
+      fill();
+      expect(screen.queryByLabelText('Of the draft')).toBeNull();
+      fireEvent.change(screen.getByLabelText('Purchase order'), { target: { value: '4471' } });
+      fireEvent.click(screen.getByTestId('agreements-record-submit'));
+      await waitFor(() => expect(requestsApi.recordSignedAgreement).toHaveBeenCalledWith(expect.objectContaining({
+        templateVersionId: 'v-4', variableValues: { 'custom.po': '4471' },
+      })));
+    });
+
+    it('is not offered when nothing is published, or when an older server does not say', async () => {
+      list(
+        { ...TEMPLATE, id: 't-2', name: 'NDA', latestVersion: version(2, 'draft'), latestPublishedVersion: null },
+        { ...TEMPLATE, id: 't-3', name: 'DPA', latestVersion: version(2, 'draft') },
+        TEMPLATE,
+      );
+      renderDialog();
+      await pickTemplate();
+      expect(offered()).toEqual(['MSA — v3']);
+    });
   });
 });

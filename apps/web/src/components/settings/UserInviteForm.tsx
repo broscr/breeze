@@ -43,6 +43,8 @@ export type RoleOption = {
   id: string;
   name: string;
   scope: string;
+  /** What the role is for, in the words of whoever wrote it. */
+  description?: string | null;
 };
 
 type UserInviteFormProps = {
@@ -93,7 +95,7 @@ export default function UserInviteForm({
     handleSubmit,
     watch,
     setValue,
-    formState: { errors, isDirty, isSubmitting }
+    formState: { errors, isDirty, isSubmitting, submitCount }
   } = useForm<InviteFormValues>({
     resolver: zodResolver(inviteSchema),
     defaultValues: {
@@ -121,6 +123,8 @@ export default function UserInviteForm({
   const resolvedSubmitLabel = submitLabel ?? t('userInviteForm.actions.sendInvite');
   const orgAccessValue = watch('orgAccess');
   const orgIdsValue = watch('orgIds');
+  const roleIdValue = watch('roleId');
+  const roleDescription = roles.find(role => role.id === roleIdValue)?.description?.trim();
   const siteAccessValue = watch('siteAccess');
   const siteIdsValue = watch('siteIds');
   const showOrgSettings = showOrgAccess && orgAccessValue !== undefined;
@@ -129,6 +133,14 @@ export default function UserInviteForm({
     () => (orgIdsValue ?? '').split(',').map(s => s.trim()).filter(Boolean),
     [orgIdsValue]
   );
+
+  /** Ties the reason to its field; `hint` is the text that is there without one. */
+  const refusal = (field: 'name' | 'email' | 'roleId', hint?: string) => ({
+    'aria-invalid': errors[field] ? true : undefined,
+    'aria-describedby': [errors[field] && `invite-${field}-error`, hint].filter(Boolean).join(' ') || undefined,
+  });
+  const reason = (field: 'name' | 'email' | 'roleId') =>
+    errors[field] && <p id={`invite-${field}-error`} role="alert" className="text-sm text-destructive">{errors[field].message}</p>;
 
   return (
     <>
@@ -147,9 +159,17 @@ export default function UserInviteForm({
           <p className="text-sm text-muted-foreground">{resolvedDescription}</p>
         </div>
 
+        {/* noValidate: the browser would name its own reason first, and only for the address. */}
         <form
+          noValidate
           onSubmit={handleSubmit(async values => {
             await onSubmit?.(values);
+          }, refused => {
+            // The two choices are no registered fields, so the form library moves no focus to them.
+            const names = Object.keys(refused);
+            if (names.length !== 1) return;
+            if (names[0] === 'orgIds') document.getElementById('invite-org-search')?.focus();
+            if (names[0] === 'siteIds') document.getElementById('invite-site-search')?.focus();
           })}
           className="mt-6 space-y-5"
         >
@@ -165,11 +185,10 @@ export default function UserInviteForm({
                 autoComplete="name"
                 placeholder={t('userInviteForm.placeholders.name')}
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                {...refusal('name')}
                 {...register('name')}
               />
-              {errors.name && (
-                <p className="text-sm text-destructive">{errors.name.message}</p>
-              )}
+              {reason('name')}
             </div>
 
             <div className="space-y-2">
@@ -183,11 +202,10 @@ export default function UserInviteForm({
                 autoComplete="email"
                 placeholder={t('userInviteForm.placeholders.email')}
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                {...refusal('email')}
                 {...register('email')}
               />
-              {errors.email && (
-                <p className="text-sm text-destructive">{errors.email.message}</p>
-              )}
+              {reason('email')}
             </div>
           </div>
 
@@ -195,22 +213,37 @@ export default function UserInviteForm({
             <label htmlFor="invite-role" className="text-sm font-medium">
               {t('userInviteForm.fields.role')}
             </label>
-            <select
-              id="invite-role"
-              data-testid="invite-role-select"
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              {...register('roleId')}
-            >
-              <option value="" disabled>
-                {t('userInviteForm.placeholders.role')}
-              </option>
-              {roles.map(role => (
-                <option key={role.id} value={role.id}>
-                  {role.name}
+            <div>
+              <select
+                id="invite-role"
+                data-testid="invite-role-select"
+                {...refusal('roleId', roleDescription ? 'invite-role-description' : undefined)}
+                className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                {...register('roleId')}
+              >
+                <option value="" disabled>
+                  {t('userInviteForm.placeholders.role')}
                 </option>
-              ))}
-            </select>
-            {errors.roleId && <p className="text-sm text-destructive">{errors.roleId.message}</p>}
+                {roles.map(role => (
+                  <option key={role.id} value={role.id}>
+                    {role.name}
+                  </option>
+                ))}
+              </select>
+              {/* In the page before its text, so that a screen reader reads each change. */}
+              <div aria-live="polite" data-testid="invite-role-description-live">
+                {roleDescription && (
+                  <p
+                    id="invite-role-description"
+                    data-testid="invite-role-description"
+                    className="mt-2 break-words text-xs text-muted-foreground"
+                  >
+                    {roleDescription}
+                  </p>
+                )}
+              </div>
+            </div>
+            {reason('roleId')}
           </div>
 
           {showOrgSettings && (
@@ -228,6 +261,7 @@ export default function UserInviteForm({
                 }
               }}
               orgIdsError={errors.orgIds?.message}
+              refusals={submitCount}
             />
           )}
 
@@ -248,6 +282,7 @@ export default function UserInviteForm({
                 }
               }}
               siteIdsError={errors.siteIds?.message}
+              refusals={submitCount}
             />
           )}
 

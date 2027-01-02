@@ -5,31 +5,6 @@
     "hoursAgo": "{{count}}h",
     "daysAgo": "{{count}}d"
   },
-  "alertCorrelationView": {
-    "tryAgain": "Réessayer",
-    "alertCorrelation": "Corrélation d’alerte",
-    "visualizeRelatedAlertsAndConfirmRootCause": "Visualisez les alertes associées et confirmez les chaînes de causes profondes.",
-    "bulkAcknowledge": "Accusé de réception en bloc",
-    "alertSelection": "Sélection d’alerte",
-    "autoLoadFromContext": "Chargement automatique à partir du contexte",
-    "correlationSummary": "Résumé des corrélations",
-    "relatedAlerts": "Alertes connexes",
-    "rootCauseConfidence": "Confiance en cause profonde",
-    "lastUpdate": "Dernière mise à jour",
-    "correlationDiagram": "Diagramme de corrélation",
-    "rootCauseAlert": "Alerte cause profonde",
-    "confidence": "% de confiance",
-    "noCorrelationsFoundForThisAlert": "Aucune corrélation trouvée pour cette alerte.",
-    "correlationList": "Liste de corrélation",
-    "relatedAlert": "Alerte connexe",
-    "type": "Type",
-    "confidence2": "Confiance",
-    "noCorrelationsFound": "Aucune corrélation trouvée.",
-    "timelineView": "Vue chronologique",
-    "noTimelineEventsAvailable": "Aucun événement de la chronologie disponible.",
-    "noAlertSelected": "Aucune alerte sélectionnée",
-    "confidenceValue": "{{confidence}} % confiance"
-  },
   "alertDetailPage": {
     "externalTickets": "Tickets externes",
     "externalTicketsFailedToLoad": "Impossible de charger les tickets externes.",
@@ -82,6 +57,8 @@
     },
     "createPsaTicket": "Créer un ticket PSA",
     "psaTicketRequested": "Ticket PSA demandé",
+    "psaTicketExists": "Cette alerte a déjà un ticket PSA : {{number}}.",
+    "psaTicketNotRequested": "Aucun nouveau ticket PSA n’a été demandé. État de la demande précédente pour cette alerte : {{state}}.",
     "failedToCreatePsaTicket": "Impossible de demander le ticket PSA",
     "lifecycleLine": {
       "text": "{{rearm}} · temps de récupération {{minutes}} min ({{source}})",
@@ -230,6 +207,7 @@
     "resolveAlert": "Résoudre : {{title}}",
     "suppressAlert": "Masquer : {{title}}",
     "createTicketFor": "Créer un ticket : {{title}}",
+    "createPsaTicketFor": "Créer un ticket PSA : {{title}}",
     "dismissAlert": "Ignorer : {{title}}",
     "severityLabel": {
       "critical": "Critique",
@@ -470,7 +448,7 @@
     "feedbackFailed": "Échec de l'enregistrement du retour",
     "feedbackBy": "Avis donné par {{name}}",
     "hideNoise": "Masquer le bruit signalé par l'IA",
-    "suggestionPending": "L'IA a suggéré une action — à consulter dans Approbations",
+    "suggestionPending": "L'IA a suggéré une action — à consulter dans Approbations d'actions",
     "none": "Aucun verdict de l'IA pour le moment"
   },
   "alertsPage": {
@@ -531,7 +509,8 @@
     "bulkConfirmQuestion_other": "{{action}} {{count}} alertes ?",
     "subtitle": "Surveillez les alertes sur tous vos appareils. Les seuils se définissent dans <monitors>Moniteurs</monitors> ; déployez-les chez les clients avec <policies>Politiques de configuration</policies>.",
     "failedToFetchSummary": "Le nombre d’alertes n’a pas pu être lu.",
-    "dismissedAlertsAreHiddenWarranty": "Les alertes ignorées quittent la liste et ne peuvent pas être réactivées. Pour les voir, filtrez par statut. L’expiration de la garantie n’alerte plus pour la même date de fin ; les autres alertes peuvent réapparaître comme nouvelles si leur condition se reproduit."
+    "dismissedAlertsAreHiddenWarranty": "Les alertes ignorées quittent la liste et ne peuvent pas être réactivées. Pour les voir, filtrez par statut. L’expiration de la garantie n’alerte plus pour la même date de fin ; les autres alertes peuvent réapparaître comme nouvelles si leur condition se reproduit.",
+    "noDevicesAskAdministrator": "Aucun appareil que vous pouvez voir pour le moment. Demandez à un administrateur d’en ajouter un."
   },
   "alertsSummary": {
     "vsYesterday": "contre hier :",
@@ -566,6 +545,7 @@
     "loading": "Chargement des réglages de livraison…",
     "loadFailed": "Impossible de charger les réglages de livraison.",
     "refreshFailed": "Impossible de relire les paramètres de livraison. L’affichage n’est peut-être plus à jour.",
+    "permissionMissing": "Vous pouvez lire ceci, mais pas le modifier. Pour modifier la livraison des alertes, il faut l’autorisation d’écriture des alertes (alerts:write).",
     "discardTitle": "Abandonner vos modifications de ce canal ?",
     "discardMessage": "Ce que vous avez saisi n’est pas enregistré.",
     "discardConfirm": "Abandonner les modifications",
@@ -590,6 +570,7 @@
     "routing": {
       "everythingElse": "Tout le reste",
       "everythingElseHint": "Capte toute alerte qu'aucune ligne au-dessus ne couvre. Videz ses canaux pour « boîte de réception seulement ».",
+      "defaultNotShown": "Seules les personnes dont l’accès n’est pas limité à certains sites voient où vont ces alertes.",
       "inboxOnly": "Boîte de réception seulement",
       "deletedChannel": "Canal supprimé",
       "noLiveChannels": "Aucun canal existant",
@@ -610,6 +591,7 @@
       "editDefault": "Modifier « Tout le reste »",
       "priority": "Priorité (la plus basse s'exécute en premier)",
       "leaveEmptyForAll": "Laisser vide pour tout faire correspondre",
+      "siteMissing": "Choisissez au moins un de vos sites.",
       "defaultSaved": "Ligne « Tout le reste » enregistrée",
       "failedToSaveDefault": "Échec de l'enregistrement de la ligne « Tout le reste »",
       "deleteConfirm": "Supprimer la règle de routage « {{name}} » ?",
@@ -628,6 +610,7 @@
       "occurrenceLimit": "Une politique peut envoyer au maximum 50 notifications.",
       "new": "Nouvelle politique d'escalade",
       "edit": "Modifier la politique d'escalade",
+      "view": "Voir la politique d'escalade",
       "emptyTitle": "Aucune politique d'escalade pour l'instant",
       "emptyDescription": "Une politique envoie des notifications de relance tant qu'une alerte reste non acquittée.",
       "steps": "Étapes",
@@ -655,7 +638,14 @@
       "timesRange": "Saisissez un nombre entier de 1 à 10 répétitions.",
       "targetRequired": "Sélectionnez au moins un canal ou un utilisateur par étape.",
       "usersMissing": "La liste des utilisateurs n’a pas encore été lue.",
-      "stepsInvalid": "Corrigez les étapes qui portent un message en rouge : {{steps}}."
+      "stepsInvalid": "Corrigez les étapes qui portent un message en rouge : {{steps}}.",
+      "deletedChannelSteps_one": "Canal supprimé à l'étape {{steps}}",
+      "deletedChannelSteps_other": "Canal supprimé aux étapes {{steps}}"
+    },
+    "actions": {
+      "editNamed": "Modifier : {{name}}",
+      "deleteNamed": "Supprimer : {{name}}",
+      "viewNamed": "Afficher : {{name}}"
     }
   },
   "correlatedAlertGroups": {
@@ -820,6 +810,7 @@
     "unknown": "Inconnu"
   },
   "createTicketFromAlertDialog": {
+    "addAlertToExistingTicket": "Ajouter l’alerte à un ticket existant",
     "createTicketFromAlert": "Créer un ticket depuis l’alerte",
     "close": "Fermer",
     "couldnTCheckForExistingTicketsOn": "Impossible de vérifier s’il y avait des tickets existants sur cette alerte — un doublon pourrait déjà être ouvert.",
@@ -830,7 +821,18 @@
     "ticketCreated": "Ticket créé",
     "openTicketWarning": "Cette alerte a déjà ouvert le ticket {{ticket}}. En créer un autre est autorisé mais peut dupliquer le travail.",
     "creating": "Création…",
-    "createTicket": "Créer un ticket"
+    "createTicket": "Créer un ticket",
+    "target": "Où va le travail",
+    "targetNew": "Créer un nouveau ticket",
+    "targetExisting": "Ajouter à un ticket existant",
+    "ticketsLoading": "Chargement de l’organisation de l’alerte…",
+    "ticketsFailed": "Impossible de charger l’organisation de l’alerte ; ses tickets ne peuvent donc pas être recherchés.",
+    "addToTicket": "Ajouter au ticket",
+    "adding": "Ajout…",
+    "added": "Alerte ajoutée au ticket {{ticket}}",
+    "addFailed": "Impossible d’ajouter l’alerte au ticket.",
+    "alreadyLinked": "L’alerte est déjà liée à ce ticket.",
+    "chooseTicket": "Ticket auquel l’alerte est ajoutée"
   },
   "notificationChannelForm": {
     "channelName": "Nom de la chaîne",
@@ -841,6 +843,8 @@
     "channelTypeLocked": "Le type d’un canal ne peut pas être modifié. Créez plutôt un nouveau canal.",
     "emailConfiguration": "Configuration des e-mails",
     "addRecipient": "Ajouter le destinataire",
+    "recipientNumber": "Destinataire {{number}}",
+    "phoneNumber": "Numéro de téléphone {{number}}",
     "emailExampleCom": "email@example.com",
     "slackConfiguration": "Configuration de Slack",
     "webhookUrl": "URL du webhook",
@@ -963,7 +967,11 @@
       "phoneFormat": "Le numéro de téléphone doit être au format E.164 (par exemple +1234567890)",
       "allPhoneFormat": "Tous les numéros de téléphone SMS doivent utiliser le format E.164 (par exemple +1234567890)",
       "fromPhoneFormat": "Le numéro du nom doit être au format E.164 (par exemple +1234567890)"
-    }
+    },
+    "headerNumber": "En-tête {{number}}",
+    "headerKeyNumber": "En-tête {{number}} : clé",
+    "headerValueNumber": "En-tête {{number}} : valeur",
+    "removeNamed": "Retirer : {{name}}"
   },
   "notificationChannelList": {
     "notificationChannels": "Canaux de notification",
@@ -979,8 +987,8 @@
     "sms": "SMS",
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "Aucun canal de notification trouvé. Essayez d’ajuster votre recherche ou vos filtres.",
-    "noChannelsYet": "Aucun canal de notification pour l’instant. Créez-en un pour envoyer des alertes par e-mail, Slack, Teams ou un webhook.",
-    "partnerWideChannelReceivesAlertsFromEvery": "Canal à l’échelle des partenaires — reçoit des alertes de chaque organisation",
+    "noChannelsYet": "Aucun canal de notification pour l’instant. Créez-en un pour l’e-mail, Slack, Teams ou un webhook, puis sélectionnez-le dans une règle de routage.",
+    "partnerWideChannelReceivesAlertsFromEvery": "Canal à l’échelle du partenaire : chaque organisation peut l’utiliser. Il transmet des alertes dès qu’il est sélectionné dans une règle de routage ou dans la ligne « Tout le reste ».",
     "testing": "Test...",
     "test": "Tester",
     "editChannel": "Modifier le canal",
@@ -1016,7 +1024,13 @@
       "sms": "SMS",
       "pushover": "Pushover"
     },
-    "typeLabel": "Type"
+    "typeLabel": "Type",
+    "testNamed": "Tester : {{name}}",
+    "testingNamed": "Test en cours : {{name}}",
+    "editNamed": "Modifier : {{name}}",
+    "deleteNamed": "Supprimer : {{name}}",
+    "noAlertsYet": "Ne reçoit encore aucune alerte, sauf d’un moniteur qui le désigne lui-même : aucune ligne de routage active ne le sélectionne. Les notifications dans Breeze arrivent quand même.",
+    "goToRouting": "Aller au routage"
   },
   "notificationChannelsPage": {
     "loadingNotificationChannels": "Chargement des canaux de notification...",
@@ -1048,7 +1062,7 @@
     "name": "Nom",
     "eGCriticalToPagerduty": "par exemple : Critique à PagerDuty",
     "priorityLowerHigher": "Priorité (plus bas = plus haut)",
-    "matchSeverities": "Sévérités des matchs",
+    "matchSeverities": "Sévérités correspondantes",
     "leaveEmptyToMatchAllSeverities": "Laissez vide pour correspondre à toutes les sévérités.",
     "routeToChannels": "Itinéraire vers les canaux",
     "noChannelsConfiguredYet": "Aucun canal configuré pour l’instant.",
@@ -1078,7 +1092,13 @@
     "deleteEmptiesRoutingRules_other": "Laisse {{count}} règles de routage sans canal : {{names}}",
     "deleteReducesRoutingRules_one": "Également retiré de {{count}} règle de routage : {{names}}",
     "deleteReducesRoutingRules_other": "Également retiré de {{count}} règles de routage : {{names}}",
-    "deleteRoutingImpactFailed": "Impossible de vérifier quelles règles de routage utilisent ce canal. Le supprimer peut laisser certaines règles sans canal.",
+    "deleteHiddenRules_one": "{{count}} règle de routage que vous ne pouvez pas voir perd ce canal.",
+    "deleteHiddenRules_other": "{{count}} règles de routage que vous ne pouvez pas voir perdent ce canal.",
+    "deleteStopsPolicies_one": "{{count}} politique d'escalade n'envoie plus de notifications par ce canal : {{names}}",
+    "deleteStopsPolicies_other": "{{count}} politiques d'escalade n'envoient plus de notifications par ce canal : {{names}}",
+    "deleteHiddenPolicies_one": "Également utilisé dans {{count}} politique d'escalade que vous ne pouvez pas voir.",
+    "deleteHiddenPolicies_other": "Également utilisé dans {{count}} politiques d'escalade que vous ne pouvez pas voir.",
+    "deleteRoutingImpactFailed": "Impossible de vérifier quelles règles de routage et politiques d'escalade utilisent ce canal. Le supprimer peut en laisser certaines sans canal.",
     "editRoutingRule": "Modifier la règle de routage",
     "newRoutingRule": "Nouvelle règle de routage",
     "saveRule": "Enregistrer la règle",
@@ -1147,5 +1167,14 @@
       "source_retired": "Le moniteur ne s'applique plus à cet appareil.",
       "expired": "L’alerte a expiré."
     }
+  },
+  "monitorCoverage": {
+    "noneTitle": "Aucun moniteur ne surveille encore ces appareils",
+    "noneDescription": "Une alerte apparaît seulement lorsqu’un moniteur trouve un problème. Joignez un moniteur pour commencer la surveillance.",
+    "noneAskAdministrator": "Une alerte apparaît seulement lorsqu’un moniteur trouve un problème. Demandez à un administrateur de configurer les moniteurs.",
+    "someTitle_one": "{{without}} organisation sur {{total}} n’a aucun moniteur",
+    "someTitle_other": "{{without}} organisations sur {{total}} n’ont aucun moniteur",
+    "someDescription": "Aucune alerte active. Les appareils qu’aucun moniteur ne surveille n’en déclenchent pas.",
+    "unknown": "Nous ne savons pas si un moniteur surveille tous ces appareils."
   }
 }

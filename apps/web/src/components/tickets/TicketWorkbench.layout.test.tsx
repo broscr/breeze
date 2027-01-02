@@ -295,11 +295,10 @@ describe('TicketWorkbench focus layout — below 1024px', () => {
     mockApi(makeTicket());
     render(<TicketWorkbench ticketId="tk-1" />);
     const root = await screen.findByTestId('ticket-workbench');
-    expect(root.className).toContain('max-sm:overflow-y-auto');
-    expect(screen.getByTestId('ticket-workbench-tabs').className).toContain('max-sm:sticky');
+    expect(root).toHaveClass('overflow-y-auto');
+    expect(screen.getByTestId('ticket-workbench-tabs')).toHaveClass('sticky', 'top-0');
     const zone = screen.getByTestId('ticket-composer-zone');
-    expect(zone.className).toContain('max-sm:sticky');
-    expect(zone.className).toContain('max-sm:bottom-0');
+    expect(zone).toHaveClass('sticky', 'bottom-0');
   });
 
   it('phone width: a linked message lands clear of the pinned tab bar and composer (#14081)', async () => {
@@ -314,6 +313,20 @@ describe('TicketWorkbench focus layout — below 1024px', () => {
     // scrollWithinNearest aims inside the scroller's scroll-padding.
     await waitFor(() => expect(root.style.scrollPaddingTop).toBe('41px'));
     expect(root.style.scrollPaddingBottom).toBe('118px');
+  });
+
+  it('phone width: with a panel open the composer is not pinned, so it takes nothing of the place to aim at', async () => {
+    const heights: Record<string, number> = { 'ticket-workbench-tabs': 41, 'ticket-composer-zone': 118 };
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return heights[this.dataset.testid ?? ''] ?? 0;
+    });
+    mockApi(makeTicket());
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const root = await screen.findByTestId('ticket-workbench');
+    await waitFor(() => expect(root.style.scrollPaddingBottom).toBe('118px'));
+    fireEvent.change(screen.getByTestId('ticket-workbench-status'), { target: { value: 'pending' } });
+    expect(root.style.scrollPaddingBottom).toBe('0px');
+    expect(root.style.scrollPaddingTop).toBe('41px');
   });
 
   it('phone width: Status and Priority size to their value, so a label never truncates mid-word (#14081)', async () => {
@@ -507,7 +520,7 @@ describe('TicketWorkbench focus layout — 1024px and up', () => {
     mockApi(makeTicket());
     render(<TicketWorkbench ticketId="tk-1" />);
     const line = await screen.findByTestId('ticket-composer-recipient');
-    expect(line).toHaveTextContent('Reply to Pat Smith · via email');
+    expect(line).toHaveTextContent('Pat Smith gets a notice by email. It does not contain your text.');
     expect(line).toHaveAttribute('title', 'pat@example.com');
   });
 

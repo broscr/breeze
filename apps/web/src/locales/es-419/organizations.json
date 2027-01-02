@@ -145,9 +145,7 @@
     },
     "archived": {
       "banner": "Esta organización está archivada y es de solo lectura. Restáurela para realizar cambios.",
-      "restored": "Se restauró {{orgName}}.",
-      "restoreNotKnown": "No llegó ninguna respuesta, así que no se sabe si se restauró {{orgName}}. El registro se está leyendo de nuevo.",
-      "restoreError": "No se pudo restaurar esta organización."
+      "bannerReadOnly": "Esta organización está archivada y es de solo lectura."
     },
     "lifecycle": {
       "inaccessible": "Esta organización está {{status}}, por lo que sus datos en vivo no están disponibles. Aún puede verla en la lista de organizaciones.",
@@ -427,6 +425,7 @@
         "unpublished": "Sin publicar",
         "published": "Publicada el {{date}}",
         "publicUrl": "Página pública",
+        "urlAfterPublish": "Funciona después de publicar",
         "copy": "Copiar enlace",
         "copied": "Enlace copiado",
         "copyFailed": "No se pudo copiar el enlace.",
@@ -531,6 +530,7 @@
       },
       "content": {
         "introLabel": "Introducción",
+        "introCount": "{{used}} de {{max}} caracteres, formato incluido",
         "contactLabel": "Correo electrónico de contacto de seguridad",
         "contactInvalid": "Introduzca una dirección de correo electrónico válida.",
         "websiteLabel": "Sitio web",
@@ -769,8 +769,8 @@
       "billingAddress": "Dirección de facturación",
       "overdueInvoices_one": "{{count}} factura vencida",
       "overdueInvoices_other": "{{count}} facturas vencidas",
-      "invitation_one": "{{count}} invitación sin aceptar",
-      "invitation_other": "{{count}} invitaciones sin aceptar",
+      "invitation_one": "{{count}} invitación sin aceptar · abrir contactos",
+      "invitation_other": "{{count}} invitaciones sin aceptar · abrir contactos",
       "complete": "Completo",
       "notApplicable": "No aplica",
       "unavailable": "No disponible",
@@ -783,7 +783,8 @@
       "devices": "Abrir la pestaña Dispositivos de {{orgName}}",
       "policies": "Abrir las políticas de configuración de {{orgName}}",
       "contacts": "Abrir la pestaña Contactos de {{orgName}}",
-      "settings": "Abrir la configuración de {{orgName}}",
+      "overdueInvoices": "Abrir las facturas vencidas de {{orgName}}",
+      "billingSettings": "Abrir la configuración de facturación de {{orgName}}",
       "billing": "Abrir la pestaña Facturación de {{orgName}}",
       "backup": "Abrir el respaldo de {{orgName}}"
     },
@@ -825,8 +826,6 @@
       "devices_other": "{{count}} dispositivos",
       "sites_one": "{{count}} sitio",
       "sites_other": "{{count}} sitios",
-      "archivedBadge": "Archivada",
-      "archivingBadge": "Archivando…",
       "keptIndefinitely": "Se conserva indefinidamente",
       "purgeToday": "Se elimina hoy",
       "purgeCountdown_one": "Se elimina en {{count}} día",
@@ -857,6 +856,7 @@
       "recreateRequiredNote": "Antes de que esté completamente utilizable de nuevo: {{items}}",
       "suspendedNote": "Estaba suspendida antes de archivarse, así que se restauró como suspendida — resuelva eso antes de que la organización reanude el acceso normal.",
       "erasureWithdrawnNote": "Se había confirmado la eliminación permanente de esta organización y aún no había comenzado. Se retiró y no se eliminó nada. Si todavía se desea, debe solicitarse de nuevo.",
+      "notKnown": "No llegó ninguna respuesta, así que no se sabe si se restauró {{name}}. Se está leyendo su estado actual.",
       "errors": {
         "restore": "No se pudo restaurar la organización",
         "mfaRequired": "Restaurar organizaciones requiere autenticación multifactor. Active la MFA en la configuración de seguridad de su perfil y vuelva a intentarlo.",

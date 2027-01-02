@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { TicketRoutingTestResult } from '@breeze/shared';
@@ -9,6 +9,8 @@ import { loginPathWithNext } from '../../lib/authScope';
 import type { OrgOption } from './TicketRoutingRuleDrawer';
 import type { RoutingLookups } from './useTicketRoutingLookups';
 import { ROUTING_PRIORITIES, ROUTING_SOURCES } from './ticketRoutingModel';
+import MissingFieldsHint from '../shared/MissingFieldsHint';
+import { UserLink } from '../remote/UserLink';
 
 const inputClass =
   'h-9 w-full rounded-md border bg-background px-2 py-1.5 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring';
@@ -39,12 +41,15 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
   const [result, setResult] = useState<TicketRoutingTestResult | null>(null);
 
   const effectiveOrgId = orgId || defaultOrgId || orgs[0]?.id || '';
-  const canRun = !running && subject.trim().length > 0 && effectiveOrgId.length > 0;
+  const missing = [...(effectiveOrgId ? [] : [t('ticketRouting.test.org')]), ...(subject.trim() ? [] : [t('ticketRouting.test.subject')])];
+  const canRun = !running && missing.length === 0;
 
   const run = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canRun) return;
     setRunning(true);
+    // Gone first: a result that reads the same as the last one is new to a screen reader.
+    setResult(null);
     try {
       const body: Record<string, unknown> = {
         orgId: effectiveOrgId,
@@ -61,7 +66,6 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
       });
       setResult(out.data);
     } catch (err) {
-      setResult(null);
       if (!(err instanceof ActionError)) handleActionError(err, t('ticketRouting.test.failed'));
     } finally {
       setRunning(false);
@@ -70,9 +74,12 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
 
   const userName = (id: string) => {
     const u = lookups.users.find((x) => x.id === id);
-    return u ? u.name || u.email : id;
+    if (u) return u.name || u.email;
+    if (lookups.usersState === 'loading') return t('common:states.loading');
+    return lookups.usersState === 'read' ? id : t('ticketRouting.drawer.userNotRead');
   };
-  const appliedLines: string[] = [];
+  const appliedLines: Array<{ key: string; text: ReactNode }> = [];
+  const line = (key: string, label: string, value: ReactNode) => appliedLines.push({ key, text: <>{label}: {value}</> });
   // A rule can still set a category that was switched off since.
   const categoryName = (id: string) => {
     const category = lookups.categoryState(id);
@@ -80,20 +87,14 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
   };
   if (result) {
     const a = result.applied;
-    if (a.assigneeId) appliedLines.push(`${t('ticketRouting.drawer.setAssignee')}: ${userName(a.assigneeId)}`);
-    if (a.priority)
-      appliedLines.push(
-        `${t('ticketRouting.drawer.setPriority')}: ${t(/* i18n-dynamic */ `ticketRouting.priorities.${a.priority}`)}`,
-      );
-    if (a.categoryId)
-      appliedLines.push(
-        `${t('ticketRouting.drawer.setCategory')}: ${categoryName(a.categoryId)}`,
-      );
-    if (a.statusId)
-      appliedLines.push(
-        `${t('ticketRouting.drawer.setStatus')}: ${lookups.statuses.find((s) => s.id === a.statusId)?.name ?? a.statusId}`,
-      );
-    if (a.tags?.length) appliedLines.push(`${t('ticketRouting.drawer.addTags')}: ${a.tags.join(', ')}`);
+    if (a.assigneeId) {
+      const known = lookups.users.some((x) => x.id === a.assigneeId);
+      line('assignee', t('ticketRouting.drawer.setAssignee'), <UserLink id={known ? a.assigneeId : null} name={userName(a.assigneeId)} />);
+    }
+    if (a.priority) line('priority', t('ticketRouting.drawer.setPriority'), t(/* i18n-dynamic */ `ticketRouting.priorities.${a.priority}`));
+    if (a.categoryId) line('category', t('ticketRouting.drawer.setCategory'), categoryName(a.categoryId));
+    if (a.statusId) line('status', t('ticketRouting.drawer.setStatus'), lookups.statuses.find((s) => s.id === a.statusId)?.name ?? a.statusId);
+    if (a.tags?.length) line('tags', t('ticketRouting.drawer.addTags'), a.tags.join(', '));
   }
 
   return (
@@ -203,30 +204,37 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
             ))}
           </select>
         </div>
-        <div className="sm:col-span-2">
+        <div className="space-y-2 sm:col-span-2">
+          <MissingFieldsHint id="routing-test-missing" fields={missing} />
           <button
             type="submit"
             data-testid="routing-test-run"
-            disabled={!canRun}
-            className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-60"
+            aria-disabled={!canRun}
+            aria-describedby={missing.length > 0 ? 'routing-test-missing' : undefined}
+            className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             {running ? t('ticketRouting.test.running') : t('ticketRouting.test.run')}
           </button>
         </div>
       </form>
 
-      {result && (
-        <div data-testid="routing-test-result" className="space-y-2 rounded-md bg-muted/50 p-3 text-sm">
-          <p className="font-medium">
+      {/* Both regions are always there, so a screen reader says what appears in them:
+          the result, and apart from it what could not be applied. A test that failed is said by the toast. */}
+      <div
+        data-testid={result ? 'routing-test-result' : undefined}
+        className={result ? 'space-y-2 rounded-md bg-muted/50 p-3 text-sm' : 'sr-only'}
+      >
+        <div role="status" className="space-y-2">
+          {result && <p className="font-medium">
             {result.ruleName ? t('ticketRouting.test.matched', { name: result.ruleName }) : t('ticketRouting.test.noMatch')}
-          </p>
-          {result.ruleName && (
+          </p>}
+          {result?.ruleName && (
             <div data-testid="routing-test-applied">
               <p className="text-xs font-medium text-muted-foreground">{t('ticketRouting.test.applied')}</p>
               {appliedLines.length > 0 ? (
                 <ul className="list-disc pl-5">
                   {appliedLines.map((l) => (
-                    <li key={l}>{l}</li>
+                    <li key={l.key}>{l.text}</li>
                   ))}
                 </ul>
               ) : (
@@ -234,7 +242,9 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
               )}
             </div>
           )}
-          {result.skipped.length > 0 && (
+        </div>
+        <div role="alert">
+          {result && result.skipped.length > 0 && (
             <div data-testid="routing-test-skipped">
               <p className="text-xs font-medium text-muted-foreground">{t('ticketRouting.test.skipped')}</p>
               <ul className="list-disc pl-5">
@@ -249,7 +259,7 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
             </div>
           )}
         </div>
-      )}
+      </div>
     </section>
   );
 }

@@ -7,6 +7,7 @@ import { runAction, ActionError } from '../../../lib/runAction';
 import { showToast } from '../../shared/Toast';
 import { acceptQuoteOnBehalf, uploadQuoteAcceptanceEvidence, QUOTE_ACCEPTANCE_EVIDENCE_MAX_BYTES } from '../../../lib/api/quotes';
 import { Dialog } from '../../shared/Dialog';
+import { useDiscardGuard } from '../../settings/useDiscardGuard';
 import { type Quote, type QuoteLine, formatMoney } from './quoteTypes';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -92,11 +93,13 @@ export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, reci
   const { t } = useTranslation('billing');
   const [method, setMethod] = useState<QuoteAcceptOnBehalfMethod>('verbal');
   const [reference, setReference] = useState('');
-  // Prefilled from the quote's bill-to name — the company the proposal is
-  // addressed to. Deliberately NOT derived from recipients[0]: a mailbox prefix
-  // ("ap", "accounts") is not a person, and this field is evidence.
+  // Starts empty: the quote knows the company it is addressed to and a mailbox
+  // prefix ("ap", "accounts"), and neither is the person who agreed. This field
+  // is evidence, so somebody types the name; the company stands below as a hint.
   const [signerName, setSignerName] = useState('');
   const [signerEmail, setSignerEmail] = useState('');
+  // The address the dialog filled in itself when it opened.
+  const [openedEmail, setOpenedEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
   // #6633 — optional file attached alongside the acceptance (e.g. the signed
   // PO or document). Uploaded in a second step AFTER the accept succeeds, so
@@ -118,20 +121,30 @@ export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, reci
   // Reset to the quote's own values each time the dialog opens, so a cancelled
   // attempt doesn't leave last time's reference sitting in the field. Only then:
   // a read of the quote behind the open dialog must not take what was typed.
-  const initial = useRef({ signerName: '', signerEmail: '' });
-  initial.current = { signerName: quote.billToName ?? '', signerEmail: recipients[0] ?? '' };
+  const initialEmail = useRef('');
+  initialEmail.current = recipients[0] ?? '';
   useEffect(() => {
     if (!open) return;
     setMethod('verbal');
     setReference('');
-    setSignerName(initial.current.signerName);
-    setSignerEmail(initial.current.signerEmail);
+    setSignerName('');
+    setSignerEmail(initialEmail.current);
+    setOpenedEmail(initialEmail.current);
     setSubmitting(false);
     setEvidenceFile(null);
     setEvidenceError(null);
     setOverlapNotice(null);
   }, [open]);
 
+  const { requestClose, discardDialog, release } = useDiscardGuard({
+    // Behind the notice the acceptance is recorded: nothing is left to lose.
+    dirty: open && !overlapNotice && (method !== 'verbal' || reference !== '' || signerName !== ''
+      || signerEmail !== openedEmail || evidenceFile !== null),
+    busy: submitting,
+    onClose,
+  });
+
+  const company = quote.billToName?.trim() ?? '';
   const currency = quote.currencyCode ?? 'USD';
   const invoiceAmount = formatMoney(quote.dueOnAcceptanceTotal ?? quote.oneTimeTotal, currency);
   const hasRecurring = lines.some((l) => l.recurrence !== 'one_time');
@@ -223,6 +236,7 @@ export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, reci
           }
         }
       }
+      release();
       const existing = accepted?.overlappingContracts ?? [];
       if (existing.length > 0) {
         setOverlapNotice({ newContractIds: accepted?.contractIds ?? [], existing });
@@ -235,7 +249,7 @@ export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, reci
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, ready, quote.id, method, reference, signerName, signerEmail, evidenceFile, refused, onAccepted, onDocumentDone, autoEmail, hasRecipients, t]);
+  }, [submitting, ready, quote.id, method, reference, signerName, signerEmail, evidenceFile, refused, onAccepted, onDocumentDone, release, autoEmail, hasRecipients, t]);
 
   if (overlapNotice) {
     // The accept already happened: every way out of this view must run
@@ -288,9 +302,10 @@ export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, reci
   }
 
   return (
+    <>
     <Dialog
       open={open}
-      onClose={() => { if (!submitting) onClose(); }}
+      onClose={requestClose}
       title={t('quotes.actions.acceptOnBehalf.title')}
       labelledBy="quote-accept-on-behalf-title"
       maxWidth="md"
@@ -351,8 +366,14 @@ export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, reci
             onChange={(e) => setSignerName(e.target.value)}
             disabled={submitting}
             data-testid="accept-on-behalf-signer-name"
+            aria-describedby={company ? 'accept-on-behalf-signer-name-help' : undefined}
             className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
           />
+          {company && (
+            <span id="accept-on-behalf-signer-name-help" className="mt-1 block text-xs text-muted-foreground">
+              {t('quotes.actions.acceptOnBehalf.signerNameHelp', { company })}
+            </span>
+          )}
         </label>
 
         <label className="block">
@@ -437,7 +458,7 @@ export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, reci
       <div className="mt-6 flex justify-end gap-3">
         <button
           type="button"
-          onClick={onClose}
+          onClick={requestClose}
           disabled={submitting}
           className="rounded-md border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
         >
@@ -454,5 +475,7 @@ export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, reci
         </button>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

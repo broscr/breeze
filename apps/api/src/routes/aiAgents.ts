@@ -67,6 +67,7 @@ import { enqueueImpactRollupForOrgs } from '../jobs/aiAgentImpactRollup';
 import { loadImpactSummary } from '../services/aiAgents/impactQuery';
 import { loadMeasuredImpact } from '../services/aiAgents/impactMeasured';
 import { loadHelpdeskImpact } from '../services/aiAgents/impactHelpdesk';
+import { loadImpactSpend } from '../services/aiAgents/impactSpend';
 import { lastCompleteUtcDay, shiftUtcDay } from '../services/aiAgents/impactRollup';
 import {
   ImpactPartnerNotFoundError,
@@ -228,6 +229,8 @@ function mapRow(row: AiAgentRow): AiAgentDto {
     // the LIST route computes them (it overwrites these from `loadLastRuns`);
     // everywhere else the honest answer is "not computed here", and `null` is
     // what the type promises rather than a silently missing field.
+    lastRunId: null,
+    lastRunOrgId: null,
     lastRunAt: null,
     lastRunStatus: null,
     lastRunFindingsToReview: null,
@@ -377,7 +380,9 @@ export function mapError(c: Context, err: unknown) {
  * Predicated on `auth.orgCondition` as well as RLS, the same "defended twice"
  * posture `listAgents` documents: `ai_agent_runs.org_id` is NOT NULL, so a
  * partner-wide agent's runs belong to many orgs and what comes back here is
- * the latest run the CALLER may see, never the latest run that exists.
+ * the latest run the CALLER may see, never the latest run that exists. Both
+ * conditions are those of `GET /runs` and `GET /runs/:runId`, so the run named
+ * here (`lastRunId`) is always one that the caller may open.
  */
 async function loadLastRuns(
   auth: AuthContextForRuns,
@@ -387,6 +392,8 @@ async function loadLastRuns(
   const rows = await db
     .selectDistinctOn([aiAgentRuns.agentId], {
       agentId: aiAgentRuns.agentId,
+      id: aiAgentRuns.id,
+      orgId: aiAgentRuns.orgId,
       status: aiAgentRuns.status,
       // `lastRunStatus` alone understates the agent the same way `runVerdict`
       // understates a run: a sweep that found six problems and was allowed to
@@ -409,6 +416,8 @@ async function loadLastRuns(
     rows.map((row) => [
       row.agentId,
       {
+        lastRunId: row.id,
+        lastRunOrgId: row.orgId,
         lastRunAt: row.queuedAt.toISOString(),
         lastRunStatus: row.status,
         // `?? 0` for the same reason as `mapRunListItem`'s: a last run that
@@ -421,10 +430,12 @@ async function loadLastRuns(
   );
 }
 
-/** What `loadLastRuns` projects per agent — the three `lastRun*` fields
+/** What `loadLastRuns` projects per agent — the `lastRun*` fields
  *  `AiAgentDto` declares, kept together so the list mapper cannot answer one
  *  of them and forget another. */
 type LastRunProjection = {
+  lastRunId: string;
+  lastRunOrgId: string;
   lastRunAt: string;
   lastRunStatus: AiAgentRunStatus;
   lastRunFindingsToReview: number;
@@ -556,6 +567,8 @@ aiAgentsRoutes.get(
           // A partner-wide row IS the baseline, so it is always effective by
           // definition; an org row is effective only if its own kind has one.
           hasPartnerBaseline: row.partnerId !== null || partnerBaselineKinds.has(row.kind),
+          lastRunId: last?.lastRunId ?? null,
+          lastRunOrgId: last?.lastRunOrgId ?? null,
           lastRunAt: last?.lastRunAt ?? null,
           lastRunStatus: last?.lastRunStatus ?? null,
           lastRunFindingsToReview: last?.lastRunFindingsToReview ?? null,
@@ -2139,6 +2152,37 @@ aiAgentsRoutes.get(
     }
 
     const data = await loadHelpdeskImpact(auth, query);
+    return c.json({ data });
+  },
+);
+
+/**
+ * `GET /ai/agents/impact/spend?window=7|30|90[&orgId]` (#16113) — agent spend
+ * by kind of work, and what that work produced. Same gate and org rules as
+ * `/impact/helpdesk`; a site-restricted caller gets it omitted (not a 403)
+ * inside `loadImpactSpend`.
+ */
+aiAgentsRoutes.get(
+  '/impact/spend',
+  scopes,
+  requireAiRead,
+  zValidator('query', impactMeasuredQuerySchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const query = c.req.valid('query');
+
+    if (query.orgId !== undefined) {
+      if (!auth.canAccessOrg(query.orgId)) {
+        return c.json({ error: 'Access to this organization denied' }, 403);
+      }
+    } else if (auth.scope === 'system') {
+      return c.json({
+        error: 'org_id_required',
+        message: 'A system-scoped impact query must name one organization.',
+      }, 400);
+    }
+
+    const data = await loadImpactSpend(auth, query);
     return c.json({ data });
   },
 );

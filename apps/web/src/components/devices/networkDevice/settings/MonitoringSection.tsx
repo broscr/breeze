@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { DiscoveredAsset } from '@/components/networkAssets/assetTypes';
+import PermissionFieldset, { useMayChange } from '@/components/settings/PermissionFieldset';
+import { useUnsavedForm } from '@/components/settings/unsavedForms';
 import { navigateTo } from '@/lib/navigation';
-import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { showToast } from '@/components/shared/Toast';
 import { extractApiError } from '@/lib/apiError';
 import { asList } from '@/lib/asList';
 import { formatRelativeTime } from '@/lib/dateTimeFormat';
+import { usePermissions } from '@/lib/permissions';
 import { ActionError } from '@/lib/runAction';
 import { fetchWithAuth } from '@/stores/auth';
-import { assetNameWithAddress } from '../assetNameWithAddress';
+import { SettingsRequestContext } from './settingsRequest';
 import { SettingsSectionShell } from './SettingsSectionShell';
 import { SnmpConfigForm, type SnmpDraft, type SnmpTemplateOption } from './SnmpConfigForm';
 import { useNetworkAssetMutations, type SnmpUpsertInput, type TemplateSuggestion } from './useNetworkAssetMutations';
@@ -59,8 +60,7 @@ function draftFrom(snmp?: SnmpDevice | null): SnmpDraft {
 const buttonClass = 'rounded-md border px-3 py-2 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring';
 const collectionStates = new Set(['ok', 'failing', 'no_template', 'no_agent', 'asset_moved', 'never_polled', 'paused', 'warning', 'offline', 'unknown']);
 
-export function MonitoringSection({ asset, assetId, onSaved, onAnnounce }: {
-  asset: DiscoveredAsset;
+export function MonitoringSection({ assetId, onSaved, onAnnounce }: {
   assetId: string;
   /** `monitoring`: the save changed what is monitored, or by what. */
   onSaved: (change?: { monitoring: boolean }) => void | boolean | Promise<void | boolean>;
@@ -68,7 +68,13 @@ export function MonitoringSection({ asset, assetId, onSaved, onAnnounce }: {
 }) {
   const { t } = useTranslation('devices');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const { putSnmp, patchSnmp, disableMonitoring } = useNetworkAssetMutations();
+  const { putSnmp, patchSnmp } = useNetworkAssetMutations();
+  const countRequest = useContext(SettingsRequestContext);
+  // PUT and PATCH …/assets/:id/snmp; a check is made in the editor of monitors.
+  const unlocked = useMayChange('devices', 'write');
+  const { can } = usePermissions();
+  const mayChange = can('devices', 'write');
+  const mayAddCheck = can('alerts', 'write');
   const [detail, setDetail] = useState<AssetMonitoringDetail | null>(null);
   const [checks, setChecks] = useState<AssetNetworkCheck[]>([]);
   const [templates, setTemplates] = useState<SnmpTemplateOption[]>([]);
@@ -81,8 +87,9 @@ export function MonitoringSection({ asset, assetId, onSaved, onAnnounce }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [conflict, setConflict] = useState(false);
-  const [disableOpen, setDisableOpen] = useState(false);
   const [draft, setDraft] = useState<SnmpDraft>(() => draftFrom());
+  // The draft the server took. It still differs from the stored setup while that is read again, or when the read fails.
+  const [savedDraft, setSavedDraft] = useState<SnmpDraft | null>(null);
   const generation = useRef(0);
   const actionPending = useRef(false);
 
@@ -137,7 +144,6 @@ export function MonitoringSection({ asset, assetId, onSaved, onAnnounce }: {
     setDetailError(undefined);
     setError(undefined);
     setConflict(false);
-    setDisableOpen(false);
     void refresh();
     return () => { generation.current++; };
   }, [refresh]);
@@ -145,6 +151,7 @@ export function MonitoringSection({ asset, assetId, onSaved, onAnnounce }: {
   const snmp = detail?.snmpDevice;
   const baseline = useMemo(() => draftFrom(snmp), [snmp]);
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
+  useUnsavedForm(unlocked && dirty && draft !== savedDraft);
   const blocked = loading || saving || Boolean(detailError);
   const hasStoredCommunity = Boolean(snmp?.community);
 
@@ -218,7 +225,8 @@ export function MonitoringSection({ asset, assetId, onSaved, onAnnounce }: {
       payload.community = draft.community.trim();
     }
     void perform(async () => {
-      const result = await (snmp ? patchSnmp(assetId, payload) : putSnmp(assetId, payload));
+      const result = await countRequest(snmp ? patchSnmp(assetId, payload) : putSnmp(assetId, payload));
+      setSavedDraft(draft);
       await refresh();
       if (result && 'templateSuggestion' in result) setSuggestion(result.templateSuggestion ?? null);
       await notifySaved();
@@ -235,12 +243,13 @@ export function MonitoringSection({ asset, assetId, onSaved, onAnnounce }: {
   return (
     <SettingsSectionShell section="monitoring"
       title={t('networkDeviceDetailPage.settings.sections.monitoring')}
-      description={t('networkDeviceDetailPage.settings.monitoring.description')}
+      description={mayChange ? t('networkDeviceDetailPage.settings.monitoring.description') : undefined}
       dirty={dirty} saving={saving} saveDisabled={loading || Boolean(detailError)}
-      onSave={handleSave}
+      onSave={mayChange ? handleSave : undefined}
       onCancel={() => { setDraft(baseline); setError(undefined); setConflict(false); }}>
       <div className="space-y-5">
-        {loading && <p role="status" className="text-sm text-muted-foreground">{t('common:states.loading')}</p>}
+        {/* Without a stored setup it depends on the person what there is to show. */}
+        {(loading || (detail && !snmp && unlocked && !mayChange)) && <p role="status" className="text-sm text-muted-foreground">{t('common:states.loading')}</p>}
         {!loading && detailError && (
           <div className="flex flex-wrap items-center gap-3">
             <p role="alert" className="text-sm text-destructive">{detailError}</p>
@@ -250,12 +259,16 @@ export function MonitoringSection({ asset, assetId, onSaved, onAnnounce }: {
             </button>
           </div>
         )}
-        {!loading && detail && <SnmpConfigForm draft={draft} onChange={(patch) => setDraft((value) => ({ ...value, ...patch }))}
-          templates={templates} templatesError={templatesError} suggestion={suggestion}
+        {/* A form without a stored setup holds the defaults of a new one, which are nothing to read. */}
+        {!loading && detail && !snmp && !unlocked && (
+          <p className="text-sm text-muted-foreground" data-testid="network-settings-monitoring-unset">SNMP · {t('networkDeviceDetailPage.notConfigured')}</p>
+        )}
+        {!loading && detail && (snmp || mayChange) && <PermissionFieldset allowed={unlocked} note={false}><SnmpConfigForm draft={unlocked ? draft : baseline} onChange={(patch) => setDraft((value) => ({ ...value, ...patch }))}
+          templates={templates} templatesError={templatesError} suggestion={mayChange ? suggestion : null}
           onUseSuggestion={() => { if (suggestion) setDraft((value) => ({ ...value, templateId: suggestion.templateId })); }}
           hasStoredCommunity={hasStoredCommunity} hasStoredAuthPassword={Boolean(snmp?.authPassword)}
-          hasStoredPrivPassword={Boolean(snmp?.privPassword)} disabled={saving} />}
-        {!loading && suggestionsError && <p className="text-xs text-muted-foreground">
+          hasStoredPrivPassword={Boolean(snmp?.privPassword)} disabled={saving} readOnly={!unlocked} /></PermissionFieldset>}
+        {!loading && mayChange && suggestionsError && <p className="text-xs text-muted-foreground">
           {t('networkDeviceDetailPage.settings.monitoring.suggestionsUnavailable')}
         </p>}
         {error && <p role="alert" data-testid="network-settings-monitoring-error" className="text-sm text-destructive">{error}</p>}
@@ -265,23 +278,17 @@ export function MonitoringSection({ asset, assetId, onSaved, onAnnounce }: {
             <p data-testid="network-settings-monitoring-status" className="text-xs text-muted-foreground">
               {t(/* i18n-dynamic */ `networkDeviceDetailPage.settings.monitoring.collectionStatus.${collectionStatus}`)} · SNMP {age(snmp.lastPolled)}
             </p>
-            <button type="button" className={buttonClass} disabled={blocked}
+            {mayChange && <button type="button" className={buttonClass} disabled={blocked}
               data-testid={snmp.isActive ? 'network-settings-snmp-pause' : 'network-settings-snmp-resume'}
               onClick={() => void perform(async () => {
-                await patchSnmp(assetId, { isActive: !snmp.isActive });
+                await countRequest(patchSnmp(assetId, { isActive: !snmp.isActive }));
                 await refresh();
                 await notifySaved();
                 onAnnounce(snmp.isActive ? t('networkDeviceDetailPage.settings.toasts.pollingPaused') : t('networkDeviceDetailPage.settings.toasts.pollingResumed'));
               }, t('networkDeviceDetailPage.settings.toasts.snmpSaveFailed'))}>
               {snmp.isActive ? t('networkDeviceDetailPage.settings.monitoring.pause') : t('networkDeviceDetailPage.settings.monitoring.resume')}
-            </button>
+            </button>}
           </>
-        )}
-        {!loading && snmp?.isActive && (
-          <div><button type="button" className={`${buttonClass} text-destructive`} disabled={blocked}
-            data-testid="network-settings-monitoring-disable" onClick={() => setDisableOpen(true)}>
-            {t('networkDeviceDetailPage.settings.monitoring.disable')}
-          </button></div>
         )}
         <div className="space-y-3 border-t pt-4">
           <h4 className="text-sm font-semibold">{t('networkDeviceDetailPage.settings.monitoring.checksTitle')}</h4>
@@ -301,24 +308,15 @@ export function MonitoringSection({ asset, assetId, onSaved, onAnnounce }: {
               </div>
             );
           })}
-          <p className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.monitoring.addCheckHint')}</p>
-          <button type="button" className={buttonClass} disabled={blocked}
-            data-testid="network-settings-check-add" onClick={() => void navigateTo(`/alerts/monitors/new#kind=network_check&assetId=${encodeURIComponent(assetId)}`)}>
-            {t('networkDeviceDetailPage.settings.monitoring.addCheck')}
-          </button>
+          {mayAddCheck && <>
+            <p className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.monitoring.addCheckHint')}</p>
+            <button type="button" className={buttonClass} disabled={blocked}
+              data-testid="network-settings-check-add" onClick={() => void navigateTo(`/alerts/monitors/new#kind=network_check&assetId=${encodeURIComponent(assetId)}`)}>
+              {t('networkDeviceDetailPage.settings.monitoring.addCheck')}
+            </button>
+          </>}
         </div>
       </div>
-      <ConfirmDialog open={disableOpen} onClose={() => { if (!saving) setDisableOpen(false); }} isLoading={saving}
-        title={t('networkDeviceDetailPage.settings.monitoring.disableTitle')}
-        message={t('networkDeviceDetailPage.settings.monitoring.disableMessage', { asset: assetNameWithAddress({ name: asset.label || asset.hostname || asset.ip, ipAddress: asset.ip }) })}
-        confirmTestId="network-settings-monitoring-disable-confirm"
-        onConfirm={() => void perform(async () => {
-          await disableMonitoring(assetId);
-          setDisableOpen(false);
-          await refresh();
-          await notifySaved();
-          onAnnounce(t('networkDeviceDetailPage.settings.toasts.monitoringDisabled'));
-        }, t('networkDeviceDetailPage.settings.toasts.monitoringDisableFailed'))} />
     </SettingsSectionShell>
   );
 }

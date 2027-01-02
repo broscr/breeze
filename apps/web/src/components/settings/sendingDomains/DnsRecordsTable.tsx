@@ -10,9 +10,9 @@ export interface DnsRecordsTableProps {
 }
 
 const RECORD_STATUS_CLASS: Record<SendingDomainDnsRecordDto['status'], string> = {
-  verified: 'text-emerald-600',
+  verified: 'text-success-ink',
   pending: 'text-muted-foreground',
-  failed: 'text-amber-600',
+  failed: 'text-warning-ink',
 };
 
 /**
@@ -70,6 +70,7 @@ export default function DnsRecordsTable({ records, showPendingNote }: DnsRecords
                   <button
                     type="button"
                     onClick={() => void copy(record.value)}
+                    aria-label={t('partnerSendingDomains.recordsCopyOne', { type: record.type, name: record.fqdn })}
                     className="rounded-md border px-2 py-1 text-xs"
                     data-testid={`sending-domain-record-${index}-copy`}
                   >

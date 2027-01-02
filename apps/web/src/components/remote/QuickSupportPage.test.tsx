@@ -9,7 +9,10 @@ import { showToast } from '@/components/shared/Toast';
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { id: 'user-1' } }),
+  useAuthStore: (select: (state: unknown) => unknown) => select({
+    user: { id: 'user-1', permissions: [{ resource: '*', action: '*' }] },
+    tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: 'partner', partnerId: 'partner-1' }))}.s` },
+  }),
 }));
 
 const orgState = vi.hoisted(() => ({
@@ -159,6 +162,13 @@ afterEach(() => {
 });
 
 describe('QuickSupportPage', () => {
+  it('has the title of the shared page header, with New session beside it', () => {
+    installFetch();
+    render(<QuickSupportPage />);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveClass('text-xl', 'font-semibold');
+    expect(screen.getByTestId('quick-support-new')).toBeInTheDocument();
+  });
+
   it('creates a session through runAction and shows the one-time code', async () => {
     installFetch();
     render(<QuickSupportPage />);

@@ -1,9 +1,12 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ToastContainer, { showToast, _resetToastQueueForTests } from './Toast';
 import { Dialog } from './Dialog';
 import { Drawer } from './Drawer';
+
+/** The live region a toast is drawn in; the toast itself is none, or it would be read twice. */
+const regionOf = (toast: HTMLElement) => toast.closest('[role]');
 
 describe('ToastContainer', () => {
   beforeEach(() => {
@@ -22,12 +25,11 @@ describe('ToastContainer', () => {
     });
 
     const toast = screen.getByTestId('toast');
-    expect(toast).toHaveAttribute('role', 'alert');
-    expect(toast).toHaveAttribute('aria-live', 'assertive');
     expect(toast).toHaveAttribute('data-toast-type', 'error');
     expect(toast).toHaveTextContent('NO_MACS: no MAC on file');
 
-    expect(screen.getByRole('alert')).toBe(toast);
+    expect(regionOf(toast)).toBe(screen.getByRole('alert'));
+    expect(screen.getByRole('alert')).toHaveAttribute('aria-live', 'assertive');
   });
 
   it('renders a success toast with role=status and aria-live=polite', () => {
@@ -38,8 +40,8 @@ describe('ToastContainer', () => {
     });
 
     const toast = screen.getByTestId('toast');
-    expect(toast).toHaveAttribute('role', 'status');
-    expect(toast).toHaveAttribute('aria-live', 'polite');
+    expect(regionOf(toast)).toBe(screen.getByRole('status'));
+    expect(screen.getByRole('status')).toHaveAttribute('aria-live', 'polite');
     expect(toast).toHaveAttribute('data-toast-type', 'success');
     expect(toast).toHaveTextContent('Wake packet sent');
   });
@@ -53,7 +55,7 @@ describe('ToastContainer', () => {
     });
 
     const toast = screen.getByTestId('toast');
-    expect(toast).toHaveAttribute('role', 'status');
+    expect(regionOf(toast)).toBe(screen.getByRole('status'));
     expect(toast).toHaveAttribute('data-toast-type', 'undo');
 
     const undoBtn = screen.getByRole('button', { name: /undo/i });
@@ -92,7 +94,7 @@ describe('ToastContainer', () => {
     await waitFor(() => {
       expect(screen.getByText('between-mounts-message')).toBeInTheDocument();
     });
-    expect(screen.getByTestId('toast')).toHaveAttribute('role', 'alert');
+    expect(regionOf(screen.getByTestId('toast'))).toBe(screen.getByRole('alert'));
   });
 
   it('with two mounted containers, a pre-mount queued toast lands in exactly one and the survivor keeps its registration after the other unmounts', async () => {
@@ -162,7 +164,7 @@ describe('ToastContainer', () => {
     expect(toast).toHaveAttribute('data-toast-type', 'warning');
     // The triangle icon is the only visual cue distinguishing warning from success.
     expect(toast.querySelector('svg.lucide-triangle-alert, svg.lucide-alert-triangle')).not.toBeNull();
-    expect(toast).toHaveAttribute('role', 'status');
+    expect(regionOf(toast)).toBe(screen.getByRole('status'));
     expect(toast).toHaveTextContent('heads up');
   });
 
@@ -277,7 +279,7 @@ describe('ToastContainer', () => {
       await waitFor(() => {
         expect(screen.getByText('queued-across-copies')).toBeInTheDocument();
       });
-      expect(screen.getByTestId('toast')).toHaveAttribute('role', 'alert');
+      expect(regionOf(screen.getByTestId('toast'))).toBe(screen.getByRole('alert'));
 
       duplicate._resetToastQueueForTests();
     });
@@ -357,7 +359,7 @@ describe('ToastContainer action button (#9840 W3)', () => {
     const onClick = vi.fn();
     act(() => { showToast({ type: 'warning', message: 'the message', duration: 0, action: { label: 'Show', onClick }, ...extra }); });
     const buttons = within(screen.getByTestId('toast')).getAllByRole('button');
-    return { onClick, buttons, action: screen.getByTestId('toast-action'), text: screen.getByText('the message') };
+    return { onClick, buttons, action: screen.getByTestId('toast-action'), text: screen.getByText('the message').parentElement! };
   };
 
   it('with a detail the action stands under the text, before the dismiss button, and works as elsewhere', () => {
@@ -380,6 +382,47 @@ describe('ToastContainer action button (#9840 W3)', () => {
     expect(text).not.toContainElement(action);
     expect(action.parentElement).toBe(screen.getByTestId('toast'));
     expect(buttons[0]).toBe(action);
+  });
+
+  it('beside a long message the action would leave the text a third of the width, so it stands under it', () => {
+    render(<ToastContainer />);
+    const message = 'The script was sent to 12 devices. Three of them are offline and run it when they are back.';
+    act(() => { showToast({ type: 'warning', message, duration: 0, action: { label: 'Show', onClick: vi.fn() } }); });
+    const action = screen.getByTestId('toast-action');
+    expect(screen.getByText(message).parentElement).toContainElement(action);
+    expect(action.parentElement).toHaveClass('flex', 'justify-start');
+    // The order of the Tab key.
+    expect(within(screen.getByTestId('toast')).getAllByRole('button')).toEqual([action, screen.getByTestId('toast-dismiss')]);
+  });
+
+  const showUndo = (message: string) => {
+    render(<ToastContainer />);
+    const onUndo = vi.fn();
+    act(() => { showToast({ type: 'undo', message, onUndo }); });
+    return { onUndo, text: screen.getByText(message).parentElement!, button: screen.getByRole('button', { name: 'Undo' }) };
+  };
+
+  it('beside a long message Undo stands under the text too, and works as elsewhere', () => {
+    const { onUndo, text, button } = showUndo('The device "reception-desk-04" was taken out of the group "Kiosks of the harbour".');
+    expect(text).toContainElement(button);
+    expect(button.parentElement).toHaveClass('flex', 'justify-start');
+    // The order of the Tab key.
+    expect(within(screen.getByTestId('toast')).getAllByRole('button')).toEqual([button, screen.getByTestId('toast-dismiss')]);
+    act(() => { button.click(); });
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('toast')).not.toBeInTheDocument();
+  });
+
+  it('beside a short message Undo stays in the row', () => {
+    const { text, button } = showUndo('Alert dismissed');
+    expect(text).not.toContainElement(button);
+    expect(button.parentElement).toBe(screen.getByTestId('toast'));
+  });
+
+  it('a long message breaks inside a word that is wider than the toast, and keeps the close button in it', () => {
+    render(<ToastContainer />);
+    act(() => { showToast({ type: 'error', message: `Copy it by hand: https://example.com/sign/${'a'.repeat(400)}` }); });
+    expect(screen.getByText(/^Copy it by hand/).parentElement).toHaveClass('min-w-0', 'flex-1', '[overflow-wrap:anywhere]');
   });
 
   it('the detail is shown whole: nothing clamps it', () => {
@@ -475,12 +518,92 @@ describe('ToastContainer over overlays (#11821)', () => {
     expect(overlays).toHaveLength(2);
     overlays.forEach((overlay) => expect(toastZ).toBeGreaterThan(z(overlay)));
   });
+
+  it('lies under an open menu, so a message that stays does not cover its entries (#14905)', async () => {
+    render(<ToastContainer />);
+    act(() => showToast({ type: 'warning', message: 'Share this link', duration: 0 }));
+    expect(z(screen.getByTestId('toast-container'))).toBe(70);
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    document.body.append(menu);
+    await waitFor(() => expect(z(screen.getByTestId('toast-container'))).toBe(10));
+    menu.remove();
+    await waitFor(() => expect(z(screen.getByTestId('toast-container'))).toBe(70));
+  });
+
+  it('lies above an open menu while the keyboard is in it, so its buttons are seen', () => {
+    render(<ToastContainer />);
+    expect(screen.getByTestId('toast-container')).toHaveClass('focus-within:z-70!');
+  });
+
+  it('closes by its Dismiss button', () => {
+    render(<ToastContainer />);
+    act(() => showToast({ type: 'warning', message: 'Share this link', duration: 0 }));
+    expect(screen.getByTestId('toast-dismiss')).toHaveAccessibleName('Dismiss');
+    fireEvent.click(screen.getByTestId('toast-dismiss'));
+    expect(screen.queryByTestId('toast')).toBeNull();
+  });
 });
 
 it('announces info politely with a neutral message icon', () => {
   render(<ToastContainer />);
   act(() => showToast({ type: 'info', message: 'New reply' }));
-  const toast = screen.getByRole('status');
-  expect(toast).toHaveAttribute('aria-live', 'polite');
+  const toast = screen.getByTestId('toast');
+  expect(regionOf(toast)).toBe(screen.getByRole('status'));
   expect(toast.querySelector('.lucide-message-square')).toHaveClass('text-muted-foreground');
+});
+
+describe('ToastContainer live regions', () => {
+  beforeEach(() => _resetToastQueueForTests());
+  afterEach(() => _resetToastQueueForTests());
+  const show = (...args: Parameters<typeof showToast>) => act(() => showToast(...args));
+
+  it('has an empty status and an empty alert before the first toast, and both stay after the last one', () => {
+    render(<ToastContainer />);
+    const status = screen.getByRole('status');
+    const alert = screen.getByRole('alert');
+    expect(status).toBeEmptyDOMElement();
+    expect(alert).toBeEmptyDOMElement();
+    show({ type: 'success', message: 'Saved' });
+    show({ type: 'error', message: 'Refused' });
+    expect(status).toHaveTextContent(/^Saved$/);
+    expect(alert).toHaveTextContent(/^Refused$/);
+    for (const button of screen.getAllByRole('button', { name: /dismiss/i })) act(() => button.click());
+    expect(screen.getByRole('status')).toBe(status);
+    expect(screen.getByRole('alert')).toBe(alert);
+    expect(status).toBeEmptyDOMElement();
+    expect(alert).toBeEmptyDOMElement();
+  });
+
+  it('reads one toast, whole, and not the others again', () => {
+    render(<ToastContainer />);
+    show({ type: 'success', message: 'first' });
+    show({ type: 'success', message: 'second' });
+    expect(screen.getByRole('status')).toHaveAttribute('aria-atomic', 'false');
+    for (const toast of screen.getAllByTestId('toast')) {
+      expect(toast).toHaveAttribute('aria-atomic', 'true');
+      expect(toast).not.toHaveAttribute('role');
+      expect(toast).not.toHaveAttribute('aria-live');
+    }
+  });
+
+  it('keeps the toasts on screen in the order in which they came, whatever their kind', () => {
+    render(<ToastContainer />);
+    show({ type: 'success', message: 'one' });
+    show({ type: 'error', message: 'two' });
+    show({ type: 'success', message: 'three' });
+    const order = screen.getAllByTestId('toast').sort((a, b) => Number(a.style.order) - Number(b.style.order)).map((toast) => toast.textContent);
+    expect(order).toEqual(['one', 'two', 'three']);
+  });
+
+  it('on the red of an error the action takes the colour of its text, elsewhere it is as before', () => {
+    render(<ToastContainer />);
+    const action = { label: 'Sign in again', onClick: () => {} };
+    show({ type: 'error', message: 'Refused', action });
+    expect(screen.getByTestId('toast-action')).toHaveClass('text-destructive-foreground', 'underline');
+    expect(screen.getByTestId('toast-action')).not.toHaveClass('text-primary');
+    show({ type: 'warning', message: 'Careful', action });
+    const warning = screen.getAllByTestId('toast-action').find((button) => button.closest('[role="status"]'))!;
+    expect(warning).toHaveClass('text-primary');
+  });
 });

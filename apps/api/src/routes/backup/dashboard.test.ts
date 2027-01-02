@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { dashboardRoutes, withLargeBackupAttention } from './dashboard';
 import type { SQL } from 'drizzle-orm';
@@ -684,6 +684,29 @@ describe('backup dashboard routes', () => {
       expect(data.attentionItems.some((i: any) => i.kind === 'destination_failing')).toBe(false);
     });
 
+    it('has a device of another site in no entry', async () => {
+      permissionsState = { allowedSiteIds: [SITE_A] };
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
+      // The database answers with both: the limit of the person is applied here too.
+      const rows = [
+        row({ deviceId: 'd1', deviceName: 'Here' }),
+        row({ deviceId: 'd2', deviceName: 'Here too', status: 'completed_with_errors' }),
+        row({ deviceId: 'x1', deviceName: 'Elsewhere' }),
+        row({ deviceId: 'x2', deviceName: 'Elsewhere', status: 'completed_with_errors' }),
+      ];
+      const sites = chainMock([{ id: 'd1', siteId: SITE_A }, { id: 'd2', siteId: SITE_A }, { id: 'x1', siteId: SITE_B }, { id: 'x2', siteId: SITE_B }]);
+      selectMock.mockReturnValueOnce(sites);
+      for (const answer of [[{ count: 0 }], [{ count: 0 }], [{ count: 0 }], [{ completed: 0, failed: 0, running: 0, pending: 0 }], [], [], rows, [], []]) {
+        selectMock.mockReturnValueOnce(chainMock(answer));
+      }
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      expect(data.attentionItems.map((item: any) => [item.deviceId, item.deviceName]).sort()).toEqual([['d1', 'Here'], ['d2', 'Here too']]);
+      expect(JSON.stringify(data.attentionItems)).not.toMatch(/x1|x2|Elsewhere/);
+      for (const mock of [getProviderAttentionItemsMock, getLargeBackupAttentionMock]) {
+        expect(mock.mock.calls.at(-1)).toMatchObject([ORG_ID, { allowedDeviceIds: ['d1', 'd2'] }]);
+      }
+    });
+
     it('keeps the destination item first under the item cap, ordered by failing devices', async () => {
       const many = Array.from({ length: 25 }, (_, n) => row({ deviceId: `m${n}`, completedAt: new Date(Date.now() - 1000 * n), createdAt: new Date(Date.now() - 1000 * n) }));
       const data = await dashboardWith([
@@ -875,6 +898,8 @@ describe('backup dashboard routes', () => {
     expect(body.data.attentionItems).toHaveLength(1);
     expect(body.data.attentionItems[0]).toMatchObject({
       id: `backup-failing-${FAILING_DEVICE_ID}`,
+      deviceId: FAILING_DEVICE_ID,
+      deviceName: 'Finance Laptop',
       severity: 'critical',
     });
     expect(body.data.attentionItems[0].title).toContain('2 consecutive backup failures');
@@ -1935,11 +1960,108 @@ describe('backup dashboard routes', () => {
       });
     });
 
+    describe('GET /attention-items', () => {
+      const provider = (n: number) => Array.from({ length: n }, (_, i) => ({
+        id: `provider:${i}`, title: `Vendor ${i}`, description: 'd', severity: 'critical',
+      }));
+      const large = (deviceId: string) => ({ deviceId, name: deviceId, severity: 'warning', stalled: false });
+      const ids = (rows: { id: string }[]) => rows.map((row) => row.id);
+      const read = async (query: string) => {
+        const res = await app.request(`/backup/attention-items${query}`);
+        return { status: res.status, body: await res.json() };
+      };
+      // As the real read: it stops at the limit it is given.
+      const serveProvider = (n: number) => getProviderAttentionItemsMock.mockImplementation(
+        async (_org: unknown, opts: unknown) => provider(n).slice(0, (opts as { limit: number }).limit));
+
+      afterEach(() => {
+        getProviderAttentionItemsMock.mockReset().mockResolvedValue([]);
+        getLargeBackupAttentionMock.mockReset().mockResolvedValue([]);
+      });
+
+      it('gives every entry in pages, beginning with those of the overview', async () => {
+        serveProvider(60);
+        getLargeBackupAttentionMock.mockResolvedValue([large('m1'), large('m2')]);
+        resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
+        const { data: overview } = await (await app.request('/backup/dashboard')).json();
+        // The overview stops counting at the 20th entry of a provider.
+        expect(overview).toMatchObject({ attentionTotal: 22, attentionTotalIsMinimum: true });
+
+        const first = await read('?limit=25&offset=0');
+        expect(first.body.data.slice(0, 20)).toEqual(overview.attentionItems);
+        expect(first.body.pagination).toEqual({ limit: 25, offset: 0, total: 62 });
+        expect(first.body).toMatchObject({ attentionTotalIsMinimum: false, attentionError: false });
+        const rest = [await read('?limit=25&offset=25'), await read('?limit=25&offset=50')];
+        expect([first, ...rest].flatMap(({ body }) => ids(body.data)))
+          .toEqual(['backup-parts-m1', 'backup-parts-m2', ...ids(provider(60))]);
+      });
+
+      it('starts with the 20 entries of the overview when no size is asked for', async () => {
+        serveProvider(30);
+        const { body } = await read('');
+        expect(body.data).toEqual(provider(20));
+        expect(body.pagination).toEqual({ limit: 20, offset: 0, total: 30 });
+      });
+
+      it('says that there can be more when the provider read gave up before the end', async () => {
+        getProviderAttentionItemsMock.mockImplementation(async (_org: unknown, opts: unknown) => {
+          (opts as { onScanStopped?: () => void }).onScanStopped?.();
+          return provider(3);
+        });
+        expect((await read('')).body).toMatchObject({
+          pagination: { total: 3 }, attentionTotalIsMinimum: true, attentionError: false,
+        });
+      });
+
+      it.each([
+        ['the provider', () => getProviderAttentionItemsMock.mockRejectedValue(new Error('down'))],
+        ['the large backups', () => getLargeBackupAttentionMock.mockRejectedValue(new Error('down'))],
+        ['the jobs', () => selectMock.mockImplementationOnce(() => { throw new Error('down'); })],
+      ])('never calls the list complete when %s could not be read', async (_what, fail) => {
+        fail();
+        const { status, body } = await read('');
+        expect(status).toBe(200);
+        expect(body).toMatchObject({ data: [], attentionError: true, attentionTotalIsMinimum: true });
+      });
+
+      it('reads only the devices of the sites the caller may see', async () => {
+        permissionsState = { allowedSiteIds: [SITE_A] };
+        selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }, { id: OTHER_DEVICE_ID, siteId: SITE_B }]));
+        await read('');
+        expect(getProviderAttentionItemsMock.mock.calls.at(-1)![1]).toMatchObject({ allowedDeviceIds: [DEVICE_ID] });
+        expect(getLargeBackupAttentionMock.mock.calls.at(-1)).toEqual([ORG_ID, { allowedDeviceIds: [DEVICE_ID] }]);
+      });
+
+      it.each(['limit=0', 'limit=501', 'limit=x', 'offset=-1', 'offset=1.5'])('refuses %s', async (query) => {
+        expect((await read(`?${query}`)).status).toBe(400);
+      });
+
+      it('needs an organization', async () => {
+        const all = new Hono();
+        all.use('*', async (c: any, next) => {
+          c.set('auth', { scope: 'partner', partnerId: 'p', orgId: null, accessibleOrgIds: [], canAccessOrg: () => false });
+          await next();
+        });
+        all.route('/backup', dashboardRoutes);
+        expect((await all.request('/backup/attention-items')).status).toBe(400);
+      });
+    });
+
     it('does not call the alert total exact when a read behind it failed (F17)', async () => {
       resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
       getProviderAttentionItemsMock.mockRejectedValueOnce(new Error('down'));
       const { data } = await (await app.request('/backup/dashboard')).json();
       expect(data).toMatchObject({ attentionError: true, attentionTotalIsMinimum: true });
+    });
+
+    it('does not call the alert total exact when the provider read gave up before the end', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
+      getProviderAttentionItemsMock.mockImplementationOnce(async (_org: unknown, opts: unknown) => {
+        (opts as { onScanStopped?: () => void }).onScanStopped?.();
+        return [{ id: 'provider:1', title: 't', description: 'd', severity: 'critical' }];
+      });
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      expect(data).toMatchObject({ attentionTotal: 1, attentionTotalIsMinimum: true, attentionError: false });
     });
 
     it.each([[3, 3, false], [20, 20, true]])('says how many alerts there are with %i from the provider (F17)', async (found, total, atLeast) => {
@@ -2021,6 +2143,19 @@ describe('backup dashboard routes', () => {
       expect(body.data.coverage).toEqual(coverage);
     });
 
+    it.each([
+      ['a part of a first backup', [], true, { protectedDevices: 0, nothingBackedUp: true, firstBackupUnfinished: true }],
+      ['a part of one beside a device that is backed up', [DEVICE_ID], true, { protectedDevices: 1, nothingBackedUp: false }],
+      ['no part', [], false, { protectedDevices: 0, nothingBackedUp: true }],
+    ])('says with %s whether the first backup is not finished yet', async (_label, deviceIds, firstBackupUnfinished, coverage) => {
+      selectMock
+        .mockReturnValueOnce(chainMock([{ count: 1 }]))
+        .mockReturnValueOnce(chainMock([{ count: 3 }]))
+        .mockReturnValueOnce(chainMock([{ count: 1, deviceIds, firstBackupUnfinished }]));
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      expect(data.coverage).toEqual(coverage);
+    });
+
     it('appends critical provider rows to attentionItems with a provider: id', async () => {
       resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
       getProviderAttentionItemsMock.mockResolvedValueOnce([
@@ -2052,7 +2187,7 @@ describe('backup dashboard routes', () => {
       const { data } = await (await app.request('/backup/dashboard')).json();
       expect(getLargeBackupAttentionMock.mock.calls.at(-1)).toEqual([ORG_ID, { allowedDeviceIds: [DEVICE_ID] }]);
       expect(data.attentionItems).toMatchObject([{ id: `backup-parts-${DEVICE_ID}`, kind: 'large_backup_in_parts',
-        deviceName: 'FILES-01', severity: 'critical', stalled: true }]);
+        deviceId: DEVICE_ID, deviceName: 'FILES-01', severity: 'critical', stalled: true }]);
 
       getLargeBackupAttentionMock.mockRejectedValueOnce(new Error('boom'));
       expect((await (await app.request('/backup/dashboard')).json()).data.attentionError).toBe(true);

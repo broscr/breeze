@@ -36,6 +36,8 @@ import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { UnsavedFormsContext, useUnsavedForm, useUnsavedForms } from './unsavedForms';
 import { useDiscardGuard } from './useDiscardGuard';
+import { OwnerOrgName } from './OrgName';
+import { SortedList } from './SortedList';
 
 type SetModalMode = 'closed' | 'create' | 'edit';
 
@@ -468,12 +470,14 @@ export default function DeliverableTemplatesPage() {
           <p className="mt-4 text-sm text-muted-foreground">{t('templates.empty')}</p>
         </div>
       ) : (
-        <div className="space-y-4">
-          {sets.map((set) => (
+        <SortedList rows={sets} testId="deliverable-templates" valueOf={{ name: (row) => row.name }} labels={{ name: t('common:labels.name') }}>
+        {(rows) => <div className="space-y-4">
+          {rows.map((set) => (
             <div key={set.id} className="rounded-lg border bg-card" data-testid={`deliverable-template-set-${set.id}`}>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
-                <div className="font-medium">
-                  {set.name}
+                <div className="min-w-0 break-words font-medium">
+                  {set.name}{' '}
+                  <OwnerOrgName orgId={set.orgId} testId={`deliverable-template-org-${set.id}`} />
                   {set.orgId === null && (
                     <span
                       data-testid="deliverable-template-all-orgs-badge"
@@ -511,9 +515,9 @@ export default function DeliverableTemplatesPage() {
               <div className="divide-y">
                 {set.items.map((item) => (
                   <div key={item.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm" data-testid={`deliverable-template-item-${item.id}`}>
-                    <div>
+                    <div className="min-w-0 break-words">
                       <span className="font-medium">{item.name}</span>
-                      <span className="ml-2 text-xs text-muted-foreground">
+                      <span className="ml-2 inline-block text-xs text-muted-foreground">
                         {t(/* i18n-dynamic */ `cadence.${item.cadence}`)}
                       </span>
                       <span className="ml-2">
@@ -769,7 +773,8 @@ export default function DeliverableTemplatesPage() {
               </div>
             </div>
           ))}
-        </div>
+        </div>}
+        </SortedList>
       )}
       </StateRegion>
 

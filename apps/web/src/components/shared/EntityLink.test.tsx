@@ -186,3 +186,64 @@ describe('EntityLink tabIndex (#9037)', () => {
     expect(screen.getByTestId('device-record-link')).not.toHaveAttribute('tabindex');
   });
 });
+
+/** jsdom has no layout: what the browser would measure. */
+const measured = (element: HTMLElement, text: number, room: number) => {
+  Object.defineProperty(element, 'scrollWidth', { configurable: true, value: text });
+  Object.defineProperty(element, 'clientWidth', { configurable: true, value: room });
+};
+
+describe('EntityLink: a name that is cut', () => {
+  const NAME = 'Reset the network adapter when the link drops';
+
+  it('can be read in full under the pointer, and only while it is cut', () => {
+    render(<EntityLink kind="script" id="s1" name={NAME} />);
+    const text = screen.getByText(NAME);
+    measured(text, 400, 280);
+    expect(screen.queryByTitle(NAME)).toBeNull();
+    fireEvent.pointerEnter(text);
+    expect(screen.getByTitle(NAME)).toBe(text);
+    measured(text, 200, 280);
+    fireEvent.pointerEnter(text);
+    expect(screen.queryByTitle(NAME)).toBeNull();
+  });
+
+  // Below `sm` a clamp cuts it: below the line, and no longer beside it.
+  it('can be read in full as well where a clamp cuts it', () => {
+    render(<EntityLink kind="script" id="s1" name={NAME} />);
+    const text = screen.getByText(NAME);
+    const height = (words: number, room: number) => {
+      Object.defineProperty(text, 'scrollHeight', { configurable: true, value: words });
+      Object.defineProperty(text, 'clientHeight', { configurable: true, value: room });
+    };
+    height(40, 20);
+    fireEvent.pointerEnter(text);
+    expect(screen.getByTitle(NAME)).toBe(text);
+    height(20, 20);
+    fireEvent.pointerEnter(text);
+    expect(screen.queryByTitle(NAME)).toBeNull();
+  });
+
+  // A column of a table that scrolls sideways would shrink to one letter.
+  it('is cut by a clamp on a phone only outside a table', () => {
+    render(<EntityLink kind="script" id="s1" name={NAME} />);
+    const clamps = [...screen.getByText(NAME).classList].filter((name) => /line-clamp|break-all|whitespace-normal/.test(name));
+    expect(clamps).toHaveLength(3);
+    for (const name of clamps) expect(name).toMatch(/^max-sm:not-in-\[td\]:/);
+  });
+
+  it('is not read twice: the link itself gets no title, so no description', () => {
+    render(<EntityLink kind="script" id="s1" name={NAME} />);
+    measured(screen.getByText(NAME), 400, 280);
+    fireEvent.pointerEnter(screen.getByText(NAME));
+    expect(screen.getByRole('link')).toHaveAccessibleName(NAME);
+    expect(screen.getByRole('link')).not.toHaveAccessibleDescription();
+  });
+
+  it('leaves the title that the place around it gives', () => {
+    render(<span title="Reset the network adapter, version 4"><EntityLink kind="script" id="s1" name={NAME} /></span>);
+    measured(screen.getByText(NAME), 400, 280);
+    fireEvent.pointerEnter(screen.getByText(NAME));
+    expect(screen.getByText(NAME)).not.toHaveAttribute('title');
+  });
+});

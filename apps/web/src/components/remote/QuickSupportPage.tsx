@@ -19,7 +19,11 @@ import { formatDateTime, formatTime } from '@/lib/dateTimeFormat';
 import { useHashState } from '@/lib/useHashState';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import AccessDenied from '@/components/shared/AccessDenied';
+import { PageHeader } from '@/components/shared/PageHeader';
+import { PermissionsRegion } from '@/components/shared/states/PermissionsRegion';
 import ConnectDesktopButton from './ConnectDesktopButton';
+import { useMayQuickSupport } from './remoteAccess';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { replaceUrl } from '../../lib/replaceUrl';
 
@@ -185,7 +189,7 @@ async function readStatus(sessionId: string): Promise<StatusRead> {
  * terminal status and never overlaps requests, so a session that ends while
  * the page stays open cannot leave a timer polling forever.
  */
-export default function QuickSupportPage() {
+function QuickSupportSessions() {
   const { t } = useTranslation('remote');
   // Effects use the stable translator so a locale change does not re-run them
   // (#3632); JSX keeps the plain `t` so rendered text still re-translates.
@@ -659,21 +663,21 @@ export default function QuickSupportPage() {
           dialogTestId="quick-support-end-dialog"
         />
       )}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">{t('quickSupport.title')}</h1>
-          <p className="text-muted-foreground">{t('quickSupport.subtitle')}</p>
-        </div>
-        <button
-          type="button"
-          data-testid="quick-support-new"
-          onClick={openForm}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
-        >
-          <Plus className="h-4 w-4" />
-          {t('quickSupport.newSession')}
-        </button>
-      </div>
+      <PageHeader
+        title={t('quickSupport.title')}
+        description={t('quickSupport.subtitle')}
+        actions={
+          <button
+            type="button"
+            data-testid="quick-support-new"
+            onClick={openForm}
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+          >
+            <Plus className="h-4 w-4" />
+            {t('quickSupport.newSession')}
+          </button>
+        }
+      />
 
       {dialogOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -1090,6 +1094,21 @@ export default function QuickSupportPage() {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The page for those who may make a code. Nothing is asked for anyone else. */
+export default function QuickSupportPage() {
+  const { t } = useTranslation('remote');
+  const may = useMayQuickSupport();
+  return (
+    <div className={may ? undefined : 'space-y-6'}>
+      {!may && <PageHeader title={t('quickSupport.title')} description={t('quickSupport.subtitle')} />}
+      {/* Around the page as well: after a Retry the keyboard goes on from its heading. */}
+      <PermissionsRegion label={t('quickSupport.title')} pending={may === undefined} testId="quick-support">
+        {may ? <QuickSupportSessions /> : <AccessDenied testId="quick-support-denied" />}
+      </PermissionsRegion>
     </div>
   );
 }

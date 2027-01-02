@@ -9,7 +9,7 @@ vi.mock('@/lib/runAction', async () => {
 });
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 const handleSessionExpired = vi.hoisted(() => vi.fn());
-vi.mock('@/stores/auth', () => ({ fetchWithAuth, handleSessionExpired }));
+vi.mock('@/stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth, handleSessionExpired }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import PartnerAiDataPolicyCard from './PartnerAiDataPolicyCard';
@@ -49,6 +49,26 @@ describe('PartnerAiDataPolicyCard', () => {
     expect(inherit).toHaveTextContent('aiDataPolicy.partnerInheritDefault');
     expect(inherit).toHaveTextContent('aiDataPolicy.levels.no_user_profiles.label');
     expect(unit().isDirty()).toBe(false);
+  });
+
+  it('a failed read shows the error with Retry in place of the card, and Retry brings the card', async () => {
+    fetchWithAuth.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
+    render(<PartnerAiDataPolicyCard />);
+    expect(await screen.findByTestId('partner-ai-data-policy-error')).toHaveTextContent('aiDataPolicy.failedToLoad');
+    expect(screen.queryByTestId('partner-ai-data-policy-level-off')).toBeNull();
+    respond(true, { deviceFileReadLevel: 'off', toolOutputRetentionDays: 14 });
+    fireEvent.click(screen.getByTestId('partner-ai-data-policy-error-retry'));
+    expect(await screen.findByTestId('partner-ai-data-policy-level-off')).toBeChecked();
+    expect(screen.queryByTestId('partner-ai-data-policy-error')).toBeNull();
+  });
+
+  it('Retry never submits the form that the header Save sends', async () => {
+    fetchWithAuth.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
+    const submitted = vi.fn((event: React.FormEvent) => event.preventDefault());
+    render(<form onSubmit={submitted}><PartnerAiDataPolicyCard /></form>);
+    fireEvent.click(await screen.findByTestId('partner-ai-data-policy-error-retry'));
+    await screen.findByTestId('partner-ai-data-policy-error');
+    expect(submitted).not.toHaveBeenCalled();
   });
 
   it('shows the Breeze default of 30 days (days mode) when no row exists', async () => {

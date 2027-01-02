@@ -144,7 +144,7 @@
         "cpuUtilization": "Utilizzo CPU",
         "diskUsage": "Utilizzo disco",
         "memoryUtilization": "Utilizzo memoria",
-        "networkThroughput": "Throughput di rete, solo in entrata"
+        "networkThroughput": "Throughput di rete, solo in entrata (byte/s)"
       },
       "metricTypes": {
         "performance": "Prestazioni"
@@ -254,30 +254,6 @@
     }
   },
   "reports": {
-    "dashboardWidgets": {
-      "accessDenied": "Non disponi dell'autorizzazione per visualizzare questi dati della dashboard.",
-      "activeAlerts": "Avvisi attivi",
-      "averages": "Medie",
-      "complianceScore": "Punteggio conformità",
-      "cpu": "CPU",
-      "criticalCount": "{{count}} critici",
-      "disk": "Disco",
-      "errors": {
-        "loadDashboardData": "Impossibile caricare i dati della dashboard"
-      },
-      "issueCount": "{{count}} problema",
-      "issueCount_one": "{{count}} problema",
-      "issueCount_other": "{{count}} problemi",
-      "lastUpdated": "Ultimo aggiornamento: {{time}}",
-      "memory": "Memoria",
-      "onlinePercent": "{{percent}} online",
-      "refresh": "Aggiorna",
-      "retry": "Riprova",
-      "topCpuUsage": "Utilizzo CPU più alto",
-      "topDiskUsage": "Utilizzo disco più alto",
-      "topMemoryUsage": "Utilizzo memoria più alto",
-      "totalDevices": "Dispositivi totali"
-    },
     "postureOptions": {
       "requireBackupCoverage": "Richiedi copertura backup",
       "requireBackupCoverageHelp": "Quando è facoltativo, il backup resta visibile come evidenza neutra e non genera una raccomandazione.",
@@ -816,6 +792,7 @@
         "businessEmailOnly": "I report aziendali vengono inviati solo agli indirizzi email indicati sotto. Non è possibile aggiungere contatti dell'organizzazione.",
         "partnerOwnedEmailOnly": "Questo report copre tutte le organizzazioni, quindi viene inviato solo agli indirizzi email indicati sotto. Non è possibile aggiungere contatti dell'organizzazione.",
         "oneTimeNotEmailed": "I report una tantum non vengono inviati via email. Scegli una pianificazione ricorrente per inviare questo report ai contatti.",
+        "emailAddress": "Indirizzo e-mail",
         "emailAddresses": "Indirizzi email"
       },
       "reportTypes": {
@@ -1529,7 +1506,9 @@
       "otherOrgs": "altre organizzazioni"
     },
     "reportExport": {
-      "deviceGroups": "Gruppi di dispositivi: {{names}}"
+      "deviceGroups": "Gruppi di dispositivi: {{names}}",
+      "noData": "Nessun dato da esportare",
+      "slaSummaryUnreadable": "Questa esecuzione del report SLA non ha un riepilogo leggibile, quindi le sue violazioni non possono essere esportate."
     }
   }
 }

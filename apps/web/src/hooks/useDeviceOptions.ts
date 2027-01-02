@@ -1,6 +1,8 @@
+import { i18n } from '@/lib/i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DeviceOption, DeviceOptionPage } from '@breeze/shared';
 import { fetchWithAuth } from '../stores/auth';
+import { withRequestLimit } from './requestLimit';
 
 const DEFAULT_LIMIT = 50;
 const SEARCH_DEBOUNCE_MS = 250;
@@ -101,7 +103,7 @@ async function responseError(response: Response): Promise<Error> {
   } catch {
     // A status is still enough to produce a stable, actionable error.
   }
-  return new Error(detail || `Device options request failed (${response.status})`);
+  return new Error(detail || i18n.t('common:listReadErrors.devicesStatus', { status: response.status }));
 }
 
 function isDeviceOptionPage(value: unknown): value is DeviceOptionPage {
@@ -219,7 +221,13 @@ export function useDeviceOptions(input: UseDeviceOptionsInput = {}): UseDeviceOp
   }, [orgId, input.siteId]);
 
   const request = useCallback(
-    (url: string, signal: AbortSignal) => fetchWithAuth(url, { signal, ...(allOrgs ? { skipOrgIdInjection: true } : {}) }),
+    (url: string, signal: AbortSignal) => withRequestLimit(signal, async (limited): Promise<DeviceOptionPage> => {
+      const response = await fetchWithAuth(url, { signal: limited, ...(allOrgs ? { skipOrgIdInjection: true } : {}) });
+      if (!response.ok) throw await responseError(response);
+      const body: unknown = await response.json();
+      if (!isDeviceOptionPage(body)) throw new Error(i18n.t('common:listReadErrors.devicesMalformed'));
+      return body;
+    }),
     [allOrgs],
   );
 
@@ -273,13 +281,7 @@ export function useDeviceOptions(input: UseDeviceOptionsInput = {}): UseDeviceOp
     }));
 
     const superseded = () => generation !== requestGeneration.current || controller.signal.aborted;
-    const read = async (url: string): Promise<DeviceOptionPage> => {
-      const response = await request(url, controller.signal);
-      if (!response.ok) throw await responseError(response);
-      const body: unknown = await response.json();
-      if (!isDeviceOptionPage(body)) throw new Error('Device options response was malformed');
-      return body;
-    };
+    const read = (url: string) => request(url, controller.signal);
 
     const run = async () => {
       try {
@@ -327,7 +329,7 @@ export function useDeviceOptions(input: UseDeviceOptionsInput = {}): UseDeviceOp
         setState((current) => ({
           ...current,
           state: 'error',
-          error: error instanceof Error ? error : new Error('Device options request failed'),
+          error: error instanceof Error ? error : new Error(i18n.t('common:listReadErrors.devices')),
         }));
       }
     };
@@ -345,13 +347,8 @@ export function useDeviceOptions(input: UseDeviceOptionsInput = {}): UseDeviceOp
     const generation = requestGeneration.current;
     try {
       // The selected devices are resolved already, so a later page is read without them.
-      const response = await request(buildUrl({ cursor }), controller.signal);
+      const body = await request(buildUrl({ cursor }), controller.signal);
       if (generation !== requestGeneration.current) return;
-      if (!response.ok) throw await responseError(response);
-
-      const body: unknown = await response.json();
-      if (generation !== requestGeneration.current) return;
-      if (!isDeviceOptionPage(body)) throw new Error('Device options response was malformed');
 
       setState((current) => {
         const options = mergeOptions(current.options, body.data);
@@ -367,7 +364,7 @@ export function useDeviceOptions(input: UseDeviceOptionsInput = {}): UseDeviceOp
       setState((current) => ({
         ...current,
         state: 'error',
-        error: error instanceof Error ? error : new Error('Device options request failed'),
+        error: error instanceof Error ? error : new Error(i18n.t('common:listReadErrors.devices')),
       }));
     } finally {
       if (generation === requestGeneration.current) loadingMore.current = false;

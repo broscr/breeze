@@ -122,15 +122,3 @@ export function verificationStuckAfterMs(type: BackupVerificationType, details: 
 export function verificationTimeoutReason(budgetMs: number): string {
   return `Verification timed out after ${Math.round((budgetMs + VERIFICATION_TIMEOUT_GRACE_MS) / 60_000)} minutes`;
 }
-
-export function verificationTimeoutDetails(budgetMs: number): { reason: string; reasonCode: string } {
-  return { reason: verificationTimeoutReason(budgetMs), reasonCode: VERIFICATION_TIMEOUT_REASON_CODE };
-}
-
-/** True when a verification's details mark it as failed by the timeout job — new code or legacy text. */
-export function isVerificationTimeoutDetails(details: unknown): boolean {
-  if (!details || typeof details !== 'object' || Array.isArray(details)) return false;
-  const record = details as Record<string, unknown>;
-  return record.reasonCode === VERIFICATION_TIMEOUT_REASON_CODE
-    || record.reason === LEGACY_VERIFICATION_TIMEOUT_REASON;
-}

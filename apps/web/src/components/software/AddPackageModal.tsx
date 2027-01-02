@@ -624,7 +624,7 @@ export default function AddPackageModal({
       if (!(err instanceof ActionError)) {
         showToast({
           type: "error",
-          message: err instanceof Error ? err.message : "Failed to add package",
+          message: err instanceof Error ? err.message : i18n.t("policies:software.addPackageModal.addPackageError"),
         });
       }
       // Non-401 ActionError already toasted by runAction. Modal stays open; if the
@@ -862,11 +862,11 @@ export default function AddPackageModal({
 
             {/* Source: URL, file or package manager — one control */}
             <div>
-              <span className={labelCls}>
+              <span className={cn("block", labelCls)}>
                 {i18n.t("policies:software.addPackageModal.source")}
               </span>
               <div
-                className="mt-2 inline-flex rounded-md border bg-muted/40 p-0.5"
+                className="mt-2 inline-flex max-w-full flex-wrap rounded-md border bg-muted/40 p-0.5"
                 role="radiogroup"
                 aria-label={i18n.t(
                   "policies:software.addPackageModal.installerSource",

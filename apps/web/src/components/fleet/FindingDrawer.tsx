@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ChevronRight, Loader2, Wrench, XCircle } from 'lucide-react';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { formatNumber } from '@/lib/i18n/format';
+import { usePermissions } from '@/lib/permissions';
 import { handleActionError } from '@/lib/runAction';
 import { getFinding, patchFinding } from '@/services/fleetFindings';
 import type {
@@ -12,12 +13,14 @@ import {
   RESOLUTION_REASON_LABEL_KEYS,
   RUN_STATUS_CHIP_CLASSES, RUN_STATUS_LABEL_KEYS, STATUS_CHIP_CLASSES, STATUS_LABEL_KEYS,
 } from './findingLabels';
+import { fixWords } from './fixWords';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { FindingEvidence } from './FindingEvidence';
 import { FindingMembersList } from './FindingMembersList';
 import { clearFindingMembersHash } from './findingMembers';
 import ReadFailed from '../shared/ReadFailed';
 import { Drawer } from '../shared/Drawer';
+import { EntityLink } from '../shared/EntityLink';
 
 /** Spelled out in full: Tailwind only generates classes it finds literally. */
 const MEMBERS_SECTION =
@@ -108,22 +111,30 @@ export default function FindingDrawer({
   // Only the history: a note being typed and the list of devices stay.
   const [runsRetry, setRunsRetry] = useState(0);
   const [runsFailedFor, setRunsFailedFor] = useState<string | null>(null);
+  const [runsReading, setRunsReading] = useState(false);
   const runsRead = `${runsRevision}.${runsRetry}`;
   const shownRunsRead = useRef(runsRead);
   useEffect(() => {
     if (shownRunsRead.current === runsRead) return;
     shownRunsRead.current = runsRead;
     let cancelled = false;
+    setRunsReading(true);
     getFinding(findingId).then(
       ({ runs }) => {
         if (cancelled) return;
+        setRunsReading(false);
         setRunsFailedFor(null);
         setLoaded((prev) => (prev?.forId === findingId ? { ...prev, detail: { ...prev.detail, runs } } : prev));
       },
       // The history as it was read before stays, and says that it is not the latest.
-      () => { if (!cancelled) setRunsFailedFor(findingId); },
+      () => {
+        if (cancelled) return;
+        setRunsReading(false);
+        setRunsFailedFor(findingId);
+      },
     );
-    return () => { cancelled = true; };
+    // A read that is given up ends here: its answer no longer does it.
+    return () => { cancelled = true; setRunsReading(false); };
   }, [findingId, runsRead]);
 
   // Another finding is another list: its members start on page one with the
@@ -166,14 +177,18 @@ export default function FindingDrawer({
     [findingId, onStatusChange, t]
   );
 
+  const { can } = usePermissions();
+  // What the routes ask for: a change of the finding is a write, a fix runs on its devices.
+  const mayChange = can('devices', 'write');
   const status = finding?.status;
-  const canAcknowledge = status === 'open';
-  const canDismiss = status === 'open' || status === 'acknowledged';
-  const canReopen = status === 'acknowledged' || status === 'dismissed';
+  const canAcknowledge = mayChange && status === 'open';
+  const canDismiss = mayChange && (status === 'open' || status === 'acknowledged');
+  const canReopen = mayChange && (status === 'acknowledged' || status === 'dismissed');
   // A closed finding (resolved or dismissed) can no longer be remediated —
   // its device membership may be stale, and dismissal was a deliberate call
   // not to act. Reopening (see canReopen) is the only way back to actionable.
-  const canRemediate = status === 'open' || status === 'acknowledged';
+  const canRemediate = can('devices', 'execute') && (status === 'open' || status === 'acknowledged');
+  const offersAnything = canRemediate || canAcknowledge || canDismiss || canReopen;
   const hasRemediationTargets = (finding?.deviceCount ?? 0) > 0;
   const busy = pendingAction !== null;
 
@@ -201,7 +216,7 @@ export default function FindingDrawer({
           >
             {t(/* i18n-dynamic */ STATUS_LABEL_KEYS[finding.status])}
           </span>
-          {finding.orgName && <span>{finding.orgName}</span>}
+          {finding.orgName && <EntityLink kind="org" id={finding.orgId} name={finding.orgName} tone="muted" />}
           <span>
             {t('longTail.fleet.FindingDrawer.meta.firstSeen', {
               when: formatRelativeTime(new Date(finding.firstSeenAt)),
@@ -306,12 +321,15 @@ export default function FindingDrawer({
                   {t('longTail.fleet.FindingDrawer.runsHeading')}
                 </h3>
                 {runsFailedFor === finding.id && (
-                  <ReadFailed
-                    message={t('longTail.fleet.FindingDrawer.errors.runsFailed')}
-                    onRetry={() => setRunsRetry((n) => n + 1)}
-                    testId="finding-runs-stale"
-                    retryTestId="finding-runs-stale-retry"
-                  />
+                  <div className="mb-2">
+                    <ReadFailed
+                      message={t('longTail.fleet.FindingDrawer.errors.runsFailed')}
+                      onRetry={() => setRunsRetry((n) => n + 1)}
+                      retrying={runsReading}
+                      testId="finding-runs-stale"
+                      retryTestId="finding-runs-stale-retry"
+                    />
+                  </div>
                 )}
                 {finding.runs.length === 0 ? runsFailedFor !== finding.id && (
                   <p className="text-sm text-muted-foreground" data-testid="finding-runs-empty">
@@ -340,7 +358,7 @@ export default function FindingDrawer({
                           {t(/* i18n-dynamic */ RUN_STATUS_LABEL_KEYS[run.status])}
                         </span>
                         <span className="text-muted-foreground">
-                          {run.commandType ?? run.actionKind}
+                          {fixWords(t, run)}
                         </span>
                         <span className="text-muted-foreground">
                           {t('longTail.fleet.FindingDrawer.runCounts', {
@@ -365,9 +383,9 @@ export default function FindingDrawer({
         </div>
 
         {/* Actions */}
-        {finding && !error && (
+        {finding && !error && offersAnything && (
           <div className="border-t px-5 py-4">
-            {showDismiss && (
+            {showDismiss && canDismiss && (
               <div className="mb-3 rounded-md border bg-muted/30 p-3" data-testid="finding-dismiss-popover">
                 <label
                   htmlFor="finding-dismiss-notes"

@@ -57,6 +57,47 @@ describe('UserInviteForm — role selection (#10074)', () => {
   });
 });
 
+describe('UserInviteForm — what the chosen role is for', () => {
+  const ROLES_WITH_TEXT = [
+    { id: 'role-tech-uuid', name: 'Partner Technician', scope: 'partner', description: 'Access to assigned organizations, can execute scripts' },
+    { id: 'role-viewer-uuid', name: 'Partner Viewer', scope: 'partner', description: 'Read-only access to assigned organizations' },
+    { id: 'role-own-uuid', name: 'Helpdesk', scope: 'partner', description: null },
+    { id: 'role-blank-uuid', name: 'Night shift', scope: 'partner', description: '  ' },
+  ];
+
+  it('says nothing before a role is chosen', () => {
+    render(<UserInviteForm roles={ROLES_WITH_TEXT} />);
+    expect(screen.queryByTestId('invite-role-description')).toBeNull();
+    expect(screen.getByTestId('invite-role-select')).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('shows the description of the chosen role, tied to the field, and follows the choice', () => {
+    render(<UserInviteForm roles={ROLES_WITH_TEXT} />);
+    chooseRole('role-tech-uuid');
+    expect(screen.getByTestId('invite-role-description')).toHaveTextContent('Access to assigned organizations, can execute scripts');
+    expect(screen.getByTestId('invite-role-select')).toHaveAccessibleDescription('Access to assigned organizations, can execute scripts');
+    chooseRole('role-viewer-uuid');
+    expect(screen.getByTestId('invite-role-select')).toHaveAccessibleDescription('Read-only access to assigned organizations');
+  });
+
+  it('announces a change: the live region is there before its text', () => {
+    render(<UserInviteForm roles={ROLES_WITH_TEXT} />);
+    const region = screen.getByTestId('invite-role-description-live');
+    expect(region).toHaveAttribute('aria-live', 'polite');
+    expect(region).toBeEmptyDOMElement();
+    chooseRole('role-tech-uuid');
+    expect(region).toContainElement(screen.getByTestId('invite-role-description'));
+  });
+
+  it.each(['role-own-uuid', 'role-blank-uuid'])('leaves no empty line for a role without a description (%s)', (id) => {
+    render(<UserInviteForm roles={ROLES_WITH_TEXT} />);
+    chooseRole('role-tech-uuid');
+    chooseRole(id);
+    expect(screen.queryByTestId('invite-role-description')).toBeNull();
+    expect(screen.getByTestId('invite-role-select')).not.toHaveAttribute('aria-describedby');
+  });
+});
+
 describe('UserInviteForm — organization access', () => {
   it('submits the chosen specific organizations', async () => {
     const onSubmit = vi.fn();
@@ -180,5 +221,45 @@ describe('UserInviteForm — site access', () => {
     expect(screen.getByTestId('invite-site-error')).toHaveTextContent('The sites could not be loaded.');
     fireEvent.click(screen.getByTestId('invite-site-retry'));
     expect(onRetrySites).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('UserInviteForm — a refused invite says why', () => {
+  const field = (id: string) => screen.getByTestId(id);
+
+  it('ties each reason to its field, reads it out and goes to the first', async () => {
+    const onSubmit = vi.fn();
+    render(<UserInviteForm roles={ROLES} onSubmit={onSubmit} />);
+    fireEvent.click(field('invite-submit'));
+    await waitFor(() => expect(field('invite-name-input')).toHaveFocus());
+    const reasons = screen.getAllByRole('alert');
+    for (const [id, reason] of [
+      ['invite-name-input', 'Name is required'],
+      ['invite-email-input', 'Enter a valid email address'],
+      ['invite-role-select', 'Select a role'],
+    ] as const) {
+      expect(field(id)).toHaveAttribute('aria-invalid', 'true');
+      expect(field(id)).toHaveAccessibleDescription(reason);
+      expect(reasons.map((alert) => alert.textContent)).toContain(reason);
+    }
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(field('invite-name-input'), { target: { value: 'Tessa' } });
+    await waitFor(() => expect(field('invite-name-input')).not.toHaveAttribute('aria-invalid'));
+    expect(field('invite-name-input')).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('keeps what a role is for beside the reason of another field', async () => {
+    render(<UserInviteForm roles={[{ id: 'r-1', name: 'Technician', scope: 'partner', description: 'Runs scripts' }]} />);
+    chooseRole('r-1');
+    fireEvent.click(field('invite-submit'));
+    await waitFor(() => expect(field('invite-name-input')).toHaveFocus());
+    expect(field('invite-role-select')).toHaveAccessibleDescription('Runs scripts');
+    expect(field('invite-role-select')).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('leaves the reasons to the form, not to the browser', () => {
+    render(<UserInviteForm roles={ROLES} />);
+    expect(field('invite-submit').closest('form')).toHaveAttribute('novalidate');
   });
 });

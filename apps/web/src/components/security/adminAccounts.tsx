@@ -19,6 +19,9 @@ export type AdminDevice = {
   deviceId: string;
   deviceName: string;
   deviceDisplayName?: string | null;
+  /** Whose device it is; an older server does not say. */
+  orgId?: string;
+  orgName?: string | null;
   /** `false`: the device never sent its administrators. */
   reported?: boolean;
   adminAccounts: AdminAccount[];
@@ -29,6 +32,8 @@ export type AdminAuditAnswer = { data?: AdminDevice[]; pagination?: { total?: nu
 /** What an account can have wrong; also what the audit can be asked for. */
 export const ADMIN_ISSUES = ["default_account", "weak_password", "stale_account"] as const;
 export type AdminIssue = (typeof ADMIN_ISSUES)[number];
+/** Asks the audit for the devices with an issue of any kind: those that "With issues" counts. */
+export const ANY_ADMIN_ISSUE = "any_issue";
 
 const issueBadge: Record<string, string> = {
   default_account: "bg-warning/15 text-warning-ink border-warning/30",

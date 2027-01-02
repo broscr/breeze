@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useRef } from "react";
 import {
   Building2,
   CheckCircle2,
   Clock,
   Globe,
   HelpCircle,
-  Loader2,
   Monitor,
   RefreshCw,
   Server,
@@ -14,18 +13,19 @@ import {
   Wifi,
 } from "lucide-react";
 
-import { friendlyFetchError } from "../../lib/utils";
+import { useListFocus } from "../shared/list/useListFocus";
+import { ReadRegion, readBody, useRead } from "../shared/states";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "../../stores/auth";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 
 import {
-  CATEGORY_LABELS,
   STATUS_BADGE,
   type CategoryKey,
   type DetectionStatus,
 } from "../../lib/postureCategories";
+import { useDeviceTimezone } from "./deviceTimezone";
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -97,10 +97,11 @@ const IDENTITY_SOURCE_UNSUPPORTED = "unsupported";
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
-function formatDateTime(value: string): string {
+function formatDateTime(value: string, timeZone: string | undefined): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return formatUserDateTime(date, {
+    timeZone,
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -151,81 +152,63 @@ export default function DeviceManagementTab({
   deviceId,
 }: DeviceManagementTabProps) {
   const { t } = useTranslation("devices");
-  const [data, setData] = useState<PostureResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const read = useRead<PostureResponse>(
+    `/devices/${deviceId}/management-posture`,
+    async (url, signal) => readBody(await fetchWithAuth(url, { signal })),
+    { keepOnFailure: (data) => data.collected },
+  );
+  const label = t("deviceManagementTab.managementData");
+  const rootRef = useRef<HTMLDivElement>(null);
+  useListFocus(rootRef, label);
 
-  const fetchPosture = useCallback(async () => {
-    setLoading(true);
-    setError(undefined);
-    try {
-      const response = await fetchWithAuth(
-        `/devices/${deviceId}/management-posture`,
-      );
-      if (!response.ok) {
-        throw new Error(`${response.status} ${response.statusText}`);
-      }
-      setData(await response.json());
-    } catch (err) {
-      setError(friendlyFetchError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [deviceId]);
+  return (
+    <div ref={rootRef} data-testid="device-management">
+      <ReadRegion
+        read={read}
+        label={label}
+        errorTitle={t("deviceManagementTab.loadFailed")}
+        layout="cards"
+        testId="device-management"
+      >
+        {(data) =>
+          data.collected && data.posture ? (
+            <PostureReport
+              posture={data.posture}
+              refreshing={read.loading}
+              onRefresh={read.reload}
+            />
+          ) : (
+            <div
+              data-testid="device-management-empty"
+              className="rounded-lg border bg-card p-8 text-center shadow-xs"
+            >
+              <Monitor className="mx-auto h-10 w-10 text-muted-foreground/50" />
+              <h3 className="mt-4 font-semibold">
+                {t("deviceManagementTab.noManagementData")}
+              </h3>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {t("deviceManagementTab.theAgentHasnTReportedManagement")}
+              </p>
+            </div>
+          )
+        }
+      </ReadRegion>
+    </div>
+  );
+}
 
-  useEffect(() => {
-    fetchPosture();
-  }, [fetchPosture]);
-
-  // ── Loading state ──────────────────────────────────────────────────
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center rounded-lg border bg-card py-12 shadow-xs">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-3 text-sm text-muted-foreground">
-            {t("deviceManagementTab.loadingManagementPosture")}
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  // ── Error state ────────────────────────────────────────────────────
-
-  if (error) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchPosture}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t("deviceManagementTab.retry")}{" "}
-        </button>
-      </div>
-    );
-  }
-
-  // ── Empty / not collected ──────────────────────────────────────────
-
-  if (!data?.collected || !data.posture) {
-    return (
-      <div className="rounded-lg border bg-card p-8 text-center shadow-xs">
-        <Monitor className="mx-auto h-10 w-10 text-muted-foreground/50" />
-        <h3 className="mt-4 font-semibold">
-          {t("deviceManagementTab.noManagementData")}
-        </h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t("deviceManagementTab.theAgentHasnTReportedManagement")}{" "}
-        </p>
-      </div>
-    );
-  }
-
-  const { posture } = data;
+/** What the agent found on the device. */
+function PostureReport({
+  posture,
+  refreshing,
+  onRefresh,
+}: {
+  posture: ManagementPosture;
+  refreshing: boolean;
+  onRefresh: () => void;
+}) {
+  const { t } = useTranslation("devices");
+  const timezone = useDeviceTimezone();
   const { identity, categories } = posture;
 
   // The agent never probed join state on this platform, so the join type and
@@ -256,10 +239,15 @@ export default function DeviceManagementTab({
           </div>
           <button
             type="button"
-            onClick={fetchPosture}
-            className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted"
+            aria-disabled={refreshing}
+            onClick={() => {
+              if (!refreshing) onRefresh();
+            }}
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60 inline-flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+            />
             {t("deviceManagementTab.refresh")}{" "}
           </button>
         </div>
@@ -354,14 +342,11 @@ export default function DeviceManagementTab({
             {t("deviceManagementTab.detectedManagementTools")}
           </h3>
         </div>
-        <p className="mb-4 text-sm text-muted-foreground">
-          {totalDetections} {t("deviceManagementTab.tool")}
-          {totalDetections !== 1 ? t("deviceManagementTab.s") : ""}{" "}
-          {t("deviceManagementTab.detectedAcross")} {populatedCategories.length}{" "}
-          {t("deviceManagementTab.categor")}
-          {populatedCategories.length !== 1
-            ? t("deviceManagementTab.ies")
-            : t("deviceManagementTab.y")}
+        <p data-testid="management-tools-summary" className="mb-4 text-sm text-muted-foreground">
+          {t("deviceManagementTab.toolsDetected", {
+            count: totalDetections,
+            categories: populatedCategories.length,
+          })}
         </p>
 
         {populatedCategories.length === 0 ? (
@@ -378,7 +363,7 @@ export default function DeviceManagementTab({
                   className="rounded-md border bg-background p-4"
                 >
                   <h4 className="text-sm font-semibold mb-3">
-                    {CATEGORY_LABELS[catKey]}
+                    {t(/* i18n-dynamic */ `fleetPosture.categories.${catKey}`)}
                   </h4>
                   <div className="space-y-2">
                     {detections.map((det) => (
@@ -416,13 +401,13 @@ export default function DeviceManagementTab({
 
       {/* ── Scan Errors ───────────────────────────────────────────── */}
       {posture.errors && posture.errors.length > 0 && (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4">
-          <h4 className="text-sm font-semibold text-amber-800 mb-2">
+        <div className="rounded-lg border border-warning/40 bg-warning/10 p-4">
+          <h4 className="text-sm font-semibold text-warning-ink mb-2">
             {t("deviceManagementTab.scanWarnings")}
           </h4>
           <ul className="list-disc list-inside space-y-1">
             {posture.errors.map((err) => (
-              <li key={err} className="text-xs text-amber-700">
+              <li key={err} className="text-xs text-warning-ink">
                 {err}
               </li>
             ))}
@@ -435,7 +420,7 @@ export default function DeviceManagementTab({
         <span className="flex items-center gap-1">
           <Clock className="h-3.5 w-3.5" />
           {t("deviceManagementTab.lastScanned")}{" "}
-          {formatDateTime(posture.collectedAt)}
+          {formatDateTime(posture.collectedAt, timezone)}
         </span>
         <span>
           {t("deviceManagementTab.scanDuration")} {posture.scanDurationMs}ms

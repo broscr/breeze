@@ -15,7 +15,7 @@
     "title": "Approval Required",
     "pendingApproverTitle": "Waiting for an Approver",
     "selfApproveTitle": "Your Approval Is Required",
-    "pendingApproverDescription": "This action needs approval in the Approvals area or the Breeze mobile app.",
+    "pendingApproverDescription": "This action needs approval in Action approvals or the Breeze mobile app.",
     "askReason": {
       "standing_instruction": "Asking because a standing instruction covers a device in this request",
       "chat_paused": "Asking because this chat is paused",
@@ -81,9 +81,9 @@
     "expired": "This request expired before it could be decided.",
     "notSoleApprover": "Another approver is now required — you can no longer approve your own request.",
     "siteCeiling": "This approval grants organization-wide authority. Your access is limited to specific sites, so another approver needs to decide it.",
-    "mfaRequired": "Approving this action needs a second factor. Sign out and sign in again with your second factor, or approve it on the Approvals page with a code from your authenticator app.",
-    "policyRefused": "Your organization's approval policy needs a stronger verification to approve this action. It is still waiting: approve it on the Approvals page.",
-    "openInApprovals": "Open in Approvals",
+    "mfaRequired": "Approving this action needs a second factor. Sign out and sign in again with your second factor, or approve it on the Action approvals page with a code from your authenticator app.",
+    "policyRefused": "Your organization's approval policy needs a stronger verification to approve this action. It is still waiting: approve it on the Action approvals page.",
+    "openInApprovals": "Open in Action approvals",
     "codeRejected": "That code was not accepted. Each code works once, so wait for the next code from your authenticator app and try again.",
     "partnerApproverRequired": "This action is the partner's own, so someone at the partner needs to approve it, not the organization it concerns.",
     "approverScopeRequired": "This approval affects every organization under the partner, so it needs a partner-level approver with access to all organizations.",
@@ -164,14 +164,21 @@
     },
     "loadEarlier": "Load earlier"
   },
+  "topologyAnswer": {
+    "hypothesis": "Hypothesis: {{text}}",
+    "missingData": "Missing data: {{text}}",
+    "suggestedCheck": "Suggested check ({{check}}): {{text}}"
+  },
   "aiChatSidebar": {
     "history": "History",
     "title": "Breeze AI",
+    "backToConversation": "Back to the conversation",
     "conversationHistory": "Conversation history",
     "newConversation": "New conversation",
     "unflagConversation": "Unflag conversation",
     "flagConversation": "Flag conversation for review",
-    "closeShortcut": "Close (Cmd+Shift+A)",
+    "flaggedLocked": "Flagged for review. Only your service provider can remove the flag.",
+    "closeShortcut": "Close ({{keys}})",
     "searchPlaceholder": "Search conversations...",
     "noResults": "No results found",
     "untitledConversation": "Untitled conversation",
@@ -233,7 +240,7 @@
     "stepCount_other": "{{count}} steps",
     "approveAll": "Approve All",
     "reject": "Deny",
-    "policyRefused": "Your organization's approval policy needs a stronger verification to approve this plan. It is still waiting: approve it on the Approvals page."
+    "policyRefused": "Your organization's approval policy needs a stronger verification to approve this plan. It is still waiting: approve it on the Action approvals page."
   },
   "aiToolCallCard": {
     "running": "Running...",
@@ -249,7 +256,7 @@
   },
   "aiForOfficePage": {
     "title": "Breeze AI for Office",
-    "description": "Governed AI assistant in your clients' Excel — provisioning, policy, audit, usage and templates",
+    "description": "Governed AI assistant in your clients' Excel, Word, PowerPoint and Outlook — provisioning, policy, audit, usage and templates",
     "tabs": {
       "orgs": "Organizations",
       "sessions": "Sessions",
@@ -269,20 +276,27 @@
       "saveMapping": "Failed to save tenant mapping",
       "copyConsent": "Could not copy — select the URL manually",
       "enableAi": "Failed to enable AI for Office",
-      "loadConsent": "Failed to load the consent URL. Close and retry."
+      "loadConsent": "Failed to load the consent URL. Close and retry.",
+      "loadAddins": "The add-in addresses could not be loaded",
+      "copyAddin": "Could not copy — select the address manually"
     },
     "messages": {
       "mappingRemoved": "Tenant mapping removed for {{orgName}}",
       "mappingSaved": "Tenant mapping saved",
       "consentCopied": "Consent URL copied",
-      "aiEnabled": "AI for Office enabled for {{orgName}}"
+      "aiEnabled": "AI for Office enabled for {{orgName}}",
+      "addinCopied": "{{app}} address copied"
     },
     "notEnabled": {
       "title": "Breeze AI for Office is not enabled on this instance.",
       "description": "Set <code>CLIENT_AI_ENTRA_CLIENT_ID</code> (the Entra add-in app registration) on the API and reload."
     },
+    "notEnabledForPartner": {
+      "title": "Breeze AI for Office is turned off for your partner.",
+      "description": "Whoever runs this Breeze server turns it on for each partner separately. Ask them to turn it on, then reload this page."
+    },
     "title": "Client organizations",
-    "description": "Provision Breeze AI for Office per client org: map the Entra tenant, grant admin consent, enable the policy, deploy the add-in.",
+    "description": "Provision Breeze AI for Office per client org: map the Entra tenant, grant admin consent, enable the policy, deploy the add-ins.",
     "object": "organizations",
     "search": "Search by organization or Entra tenant ID",
     "columns": {
@@ -293,7 +307,8 @@
     },
     "manage": "Manage",
     "setUp": "Set up",
-    "policy": "Policy",
+    "editPolicy": "Edit policy",
+    "viewPolicy": "View policy",
     "unmap": "Unmap",
     "noOrganizations": "No organizations",
     "removeMapping": {
@@ -309,7 +324,7 @@
         "deploy": "Deploy"
       },
       "title": "Set up AI for Office — {{orgName}}",
-      "mapDescription": "Map this org to its Microsoft Entra tenant (Directory ID). The mapping is the tenant-isolation linchpin — every Excel sign-in from this tenant lands in this org.",
+      "mapDescription": "Map this org to its Microsoft Entra tenant (Directory ID). Everyone who signs in to one of the add-ins from this tenant lands in this org.",
       "prefilled": " Pre-filled from the org’s existing Microsoft 365 connection.",
       "entraTenantId": "Entra tenant ID",
       "guidError": "Must be a GUID (Entra admin center → Overview → Tenant ID).",
@@ -318,18 +333,25 @@
       "loadingConsent": "Loading consent URL…",
       "copyUrl": "Copy URL",
       "openNewTab": "Open in new tab",
-      "afterConsent": "After granting, Microsoft redirects to a Breeze confirmation page. Consent shows as granted here once the first user signs in from Excel — there is no live poll against Microsoft (Plan-4 decision 1).",
+      "afterConsent": "After granting, Microsoft redirects to a Breeze confirmation page. Breeze does not ask Microsoft for the result: consent shows as granted here once the first user has signed in to one of the add-ins.",
       "consentGranted": "I've granted consent",
       "enableDescription": "Enable Breeze AI for Office for this org. This writes <code>enabled: true</code> to the org policy with safe defaults (all users, read/write with end-user approval, DLP redaction for financial/credential types). Tune everything in the policy editor afterwards.",
       "enabling": "Enabling…",
       "alreadyEnabled": "Already enabled — continue",
       "enableAi": "Enable AI for Office",
-      "deployTitle": "Deploy the Excel add-in via Microsoft 365 centralized deployment",
+      "deployTitle": "Deploy the add-ins in the Microsoft 365 admin center",
+      "deployIntro": "Excel, Word, PowerPoint and Outlook each need their own file. Deploy the ones that the people of this org use.",
+      "addins": {
+        "label": "Files of the add-ins",
+        "notSet": "The address is not set on this server",
+        "docs": "How to set the addresses",
+        "downloadHint": "If your browser shows the file instead of saving it, save that page as an .xml file."
+      },
       "deploySteps": {
         "signIn": "Sign in to the client tenant's <strong>Microsoft 365 admin center</strong> → Settings → Integrated apps.",
-        "upload": "Choose <strong>Upload custom apps</strong> → Office add-in → provide the Breeze AI for Office manifest URL from your Breeze instance.",
-        "assign": "Assign the add-in to everyone or to the user groups covered by this org's access policy.",
-        "wait": "Deployment can take up to 24h to appear in users' Excel ribbon (Home → Add-ins).",
+        "upload": "Choose <strong>Upload custom apps</strong> → Office Add-in → <strong>Provide link to manifest file</strong> and paste the address of one program. For a downloaded file, choose <strong>Upload manifest file</strong> instead. Repeat this for each program.",
+        "assign": "Assign each add-in to everyone, or to the people who may use it under this org's access policy.",
+        "wait": "It can take up to 24h until Breeze AI appears: on the Home tab of Excel, Word and PowerPoint, and on an open email in Outlook.",
         "signInAutomatically": "Users sign in automatically with their Microsoft work account — no extra credentials."
       },
       "openPolicyEditor": "Open policy editor"
@@ -360,12 +382,12 @@
       "dlp": "Data loss prevention"
     },
     "assistant": "Assistant",
-    "workbookAccess": "Workbook access",
+    "workbookAccess": "Access to documents and emails",
     "workbookAccessOptions": {
-      "readWrite": "Read & write (writes approval-gated by the end user)",
+      "readWrite": "Read & write (how changes are approved is set below)",
       "readOnly": "Read only (write tools removed from the model)"
     },
-    "workbookWrites": "Workbook writes",
+    "workbookWrites": "Changes to documents and emails",
     "writeOptions": {
       "ask": "Ask every time (end user approves each write)",
       "allowAuto": "Allow auto-apply (end user may opt into auto)"
@@ -377,7 +399,7 @@
       "all": "All users in the mapped tenant",
       "selected": "Only selected users"
     },
-    "noUsersHint": "No users have signed in from Excel yet — users appear here after their first sign-in. Until then, leave access on \"All users\".",
+    "noUsersHint": "No users have signed in to an Office add-in yet — users appear here after their first sign-in. Until then, leave access on \"All users\".",
     "dailyBudget": "Daily budget ($)",
     "monthlyBudget": "Monthly budget ($)",
     "noLimit": "No limit",
@@ -387,11 +409,11 @@
     "keepForever": "Keep forever",
     "retentionScope": "Applies to client AI (AI for Office) conversations. Blank keeps them forever. Technician AI conversations have their own window.",
     "retentionTechnicianLink": "Technician AI retention settings",
-    "brandingDescription": "Shown in the add-in footer: \"Governed by your IT provider\" — the white-label hook (spec §11).",
+    "brandingDescription": "Shown at the bottom of every add-in as \"Powered by\" and the name below. Without a name, it reads \"your IT provider\".",
     "displayName": "Display name",
     "mspNamePlaceholder": "Your MSP name",
     "logoUrl": "Logo URL",
-    "dlpDescription": "Every payload leaving Breeze for the model is scanned (spec §6). Redacted values are stored redacted — the audit trail never keeps the sensitive form.",
+    "dlpDescription": "Every payload leaving Breeze for the model is scanned. Redacted values are stored redacted — the audit trail never keeps the sensitive form.",
     "builtins": {
       "creditCard": "Credit card numbers (Luhn-validated)",
       "ssn": "SSN / national IDs",
@@ -408,10 +430,14 @@
     },
     "customRules": "Custom rules",
     "addRule": "Add rule",
-    "testSample": "Test sample (paste representative cell data — evaluated locally, never sent anywhere)",
+    "testSample": "Test sample (paste text like that in your clients' files and emails — evaluated locally, never sent anywhere)",
     "ruleName": "Rule name",
+    "ruleNumber": "Rule {{number}}",
+    "rulePattern": "Pattern",
+    "ruleActionOf": "Action: {{rule}}",
     "regexPlaceholder": "Regular expression, e.g. PRJ-\\d{4}",
     "removeRule": "Remove rule",
+    "removeRuleOf": "Remove rule: {{rule}}",
     "matchCount": "{{count}} matches in the sample",
     "matchCount_one": "{{count}} match in the sample",
     "matchCount_other": "{{count}} matches in the sample",
@@ -488,7 +514,7 @@
   },
   "templatesTab": {
     "allApps": "All apps",
-    "allOrgs": "Partner-wide",
+    "allOrgs": "All organizations",
     "org": "Org",
     "errors": {
       "delete": "Failed to delete template",
@@ -502,7 +528,7 @@
       "created": "Template created"
     },
     "title": "Prompt templates",
-    "description": "Shown in the add-in's empty-chat picker. \"All orgs\" templates reach every client org; org templates only theirs.",
+    "description": "Shown in the add-in's empty-chat picker. \"All organizations\" templates reach every client org; org templates only theirs.",
     "newTemplate": "New template",
     "object": "templates",
     "search": "Search by name, description, category or organization",
@@ -519,9 +545,11 @@
       "message": "Delete \"{{name}}\"? It disappears from the add-in's template picker immediately."
     },
     "editTemplate": "Edit template",
+    "viewTemplate": "View template",
+    "linkFailed": "The template in this link could not be opened. It may be gone, or you may not have access to it.",
     "categoryPlaceholder": "e.g. finance",
     "promptBody": "Prompt body",
-    "partnerWide": "All organizations (partner-wide)",
+    "partnerWide": "All organizations",
     "scopeImmutable": "Scope can't change after creation — delete and recreate to move it.",
     "appsHint": "Leave all unchecked to show this template in every app.",
     "saveChanges": "Save changes",
@@ -562,6 +590,7 @@
       "restoreHint": "Its messages are still saved. Try again to read them.",
       "rename": "Failed to rename chat",
       "start": "Failed to create session",
+      "sessionLoad": "Failed to load session",
       "send": "Failed to send message",
       "abortPlan": "Failed to abort plan",
       "pause": "Failed to pause AI",
@@ -592,7 +621,7 @@
     "renameHint": "Double-click to rename"
   },
   "workspaceTabBar": {
-    "newTabShortcut": "New tab (Cmd+Shift+N)",
+    "newTabShortcut": "New tab ({{keys}})",
     "new": "New"
   },
   "createTicketFromChatModal": {
@@ -647,6 +676,7 @@
     "reviewVerdictApprove": "Reviewer recommends approving",
     "reviewVerdictChanges": "Reviewer recommends changes",
     "reviewVerdictReject": "Reviewer recommends rejecting",
+    "reviewVerdictOther": "Reviewer recommends: {{verdict}}",
     "promoteDescription": "Description (optional)",
     "ownerScopeOrganization": "This organization only",
     "ownerScopePartner": "All organizations under this partner",
@@ -689,7 +719,7 @@
       "pending_one": "{{count}} step is waiting for your approval",
       "pending_other": "{{count}} steps are waiting for your approval",
       "waiting": "Steps are waiting for your approval",
-      "review": "Review in Approvals"
+      "review": "Review in Action approvals"
     },
     "stepApprovals": {
       "title": "Waiting for your approval",
@@ -707,6 +737,7 @@
     "files": "Files:"
   },
   "aiModelPicker": {
+    "modelInUse": "Model: {{model}}",
     "chooseModel": "Choose a model",
     "default": "(default)",
     "suggested": "Suggested",
@@ -731,7 +762,7 @@
     "waitingApproval": "Waiting for your approval",
     "waitingApprovalPhone": "Waiting for your approval (sent to your phone)",
     "waitingOthers": "Waiting for another approver",
-    "openApprovals": "Open approvals"
+    "openApprovals": "Open Action approvals"
   },
   "aiTurnModel": {
     "answeredBy": "Answered by {{model}}",
@@ -795,7 +826,9 @@
       "actingExplain": "This lets Wisp restart a stopped service without asking, but only where your AI agent policy allows it and two people have promoted that kind of restart. You can lower this at any time.",
       "actingNeedsFactor": "Turning this on needs a passkey or an authenticator app. Set one up in your profile first.",
       "levelNotAvailable": "Acting within policy is not switched on for this organization.",
-      "grantChanged": "This Wisp grant changed while you were confirming. Close this and try again."
+      "grantChanged": "This Wisp grant changed while you were confirming. Close this and try again.",
+      "prepareError": "Could not prepare the Wisp grant.",
+      "threadOpenError": "Could not open the Wisp thread."
     },
     "header": {
       "scopeAll": "All organizations",
@@ -1377,6 +1410,22 @@
     "disconnected": "The connection was interrupted before the response finished.",
     "tryAgain": "Try again",
     "conversationGone": "This conversation is no longer available. Start a new chat to continue."
+  },
+  "errors": {
+    "noResponseBody": "No response body",
+    "approval": "Failed to process approval. It may have timed out.",
+    "planApproval": "Failed to process plan approval",
+    "closeSession": "Failed to close session"
+  },
+  "scriptAssistant": {
+    "errors": {
+      "busy": "Another response is still in progress.",
+      "streamCorrupted": "Stream became corrupted. Please try again.",
+      "send": "Failed to send message. Please try again.",
+      "editorNotReady": "Could not apply the changes: the script editor is not ready. Please try again.",
+      "nothingToApply": "Breeze AI ran an apply step but produced no changes to insert. Please try again.",
+      "applyFailed": "Failed to apply the generated changes to the editor."
+    }
   },
   "aiNotifications": {
     "responseReady": "Response ready",

@@ -33,8 +33,8 @@ const flagState = vi.hoisted(() => ({
 vi.mock('@/lib/featureFlags', () => flagState);
 
 // ---------------------------------------------------------------------------
-// Mocks — keep DevicesPage's own logic (including the real useAdvancedFilterIds
-// hook) live; stub network, side-effectful children, and the filter-URL state.
+// Mocks — keep DevicesPage's own logic live; stub network, side-effectful
+// children, and the filter-URL state.
 // ---------------------------------------------------------------------------
 
 vi.mock('../../stores/auth', () => ({
@@ -45,10 +45,12 @@ vi.mock('../../stores/auth', () => ({
 
 // #7217 — "Install agent…" is offered only to a role that can mint enrollment
 // keys (organizations:write). Mutable so a case can drop the grant.
-const permState = vi.hoisted(() => ({ grants: new Set<string>(['organizations:write', 'devices:write', 'scripts:execute']) }));
+const permState = vi.hoisted(() => ({ grants: new Set<string>(['organizations:write', 'devices:write', 'scripts:execute']), known: true }));
+const stream = vi.hoisted(() => ({ onEvent: undefined as undefined | ((event: unknown) => void) }));
+const addDevice = vi.hoisted(() => ({ liveEvents: undefined as DeviceListViewProps['liveEvents'] }));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({
-    permissions: [],
+    permissions: permState.known ? [] : undefined,
     can: (resource: string, action: string) => permState.grants.has(`${resource}:${action}`),
   }),
 }));
@@ -63,7 +65,10 @@ vi.mock('../../lib/devicesFetch', () => ({
 }));
 
 vi.mock('../../hooks/useEventStream', () => ({
-  useEventStream: () => ({ subscribe: vi.fn() }),
+  useEventStream: ({ onEvent }: { onEvent: (event: unknown) => void }) => {
+    stream.onEvent = onEvent;
+    return { subscribe: vi.fn() };
+  },
 }));
 
 vi.mock('../../services/deviceActions', async (importOriginal) => ({
@@ -180,8 +185,10 @@ vi.mock('./ScriptPickerModal', () => ({
     ) : null,
 }));
 vi.mock('./AddDeviceModal', () => ({
-  default: ({ isOpen, initialSiteId }: { isOpen: boolean; initialSiteId?: string | null }) =>
-    isOpen ? <div data-testid="add-device-modal-stub" data-initial-site={initialSiteId ?? ''} /> : null,
+  default: ({ isOpen, initialSiteId, liveEvents }: { isOpen: boolean; initialSiteId?: string | null; liveEvents?: DeviceListViewProps['liveEvents'] }) => {
+    addDevice.liveEvents = liveEvents;
+    return isOpen ? <div data-testid="add-device-modal-stub" data-initial-site={initialSiteId ?? ''} /> : null;
+  },
 }));
 vi.mock('./AddNetworkAssetModal', () => ({
   default: ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) =>
@@ -329,6 +336,28 @@ describe('DevicesPage — the new list is the default (#13852 W3a4)', () => {
     expect(screen.queryByTestId('device-list')).toBeNull();
   });
 
+  it('reads the group choices with ownerScope=all so partner-wide groups can be named (#14022)', async () => {
+    setPreview('off');
+    vi.mocked(fetchWithAuth).mockImplementation(async (url: string) =>
+      String(url).split('?')[0] === '/device-groups'
+        ? jsonResponse({
+            data: [
+              { id: 'group-org', name: 'Servers', type: 'static', orgId: 'org-1', deviceCount: 1 },
+              // A partner-wide group: no org of its own, only the partner's id.
+              { id: 'group-partner', name: 'QA partner macOS', type: 'static', orgId: null, deviceCount: 1 },
+            ],
+          })
+        : jsonResponse({ data: [] }));
+    render(<DevicesPage />);
+    expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
+    // The chip, the value picker and the Admit dialog all name groups from the
+    // lookup the page hands the list; the API's default scope leaves out
+    // partner-wide groups, and the chip then shows the group's id instead.
+    expect(urlsFetched()).toContain('/device-groups?ownerScope=all');
+    await waitFor(() => expect(listView.props!.toolbarOptions?.groups).toHaveLength(2));
+    expect(listView.props!.toolbarOptions?.groups?.map((group) => group.id)).toEqual(['group-org', 'group-partner']);
+  });
+
   it('does not wait for the preview answer: the new list mounts before /config answers', async () => {
     setPreview('unsettled');
     render(<DevicesPage />);
@@ -472,6 +501,15 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(screen.getByTestId('devices-page-import-rmm')).toBeInTheDocument();
   });
 
+  it('reads quietly again when a removal that was confirmed on another page has succeeded', async () => {
+    render(<DevicesPage />);
+    const list = await screen.findByTestId('device-list-v2-stub');
+    const before = Number(list.dataset.refreshKey);
+    act(() => { window.dispatchEvent(new Event('breeze:devices-removed')); });
+    expect(screen.getByTestId('device-list-v2-stub')).toBe(list);
+    expect(Number(list.dataset.refreshKey)).toBe(before + 1);
+  });
+
   // #14531: a manual row's name opens its edit dialog, as the earlier list's row did,
   // on the asset's full record: the list row has no notes, purchase date or contact.
   describe('opening a manual row (#14531)', () => {
@@ -548,7 +586,7 @@ describe('DevicesPage — device_list_v2 on', () => {
   // #14316: at 1024 px the full import label squeezed the title to four lines.
   // jsdom has no layout; the browser check measured the boxes. This pins the
   // responsive classes that check relied on.
-  it('the header keeps the title on one line at laptop width: short import label below xl, buttons do not shrink', async () => {
+  it('the header keeps the title on one line at laptop width: short import label below 2xl, buttons do not shrink', async () => {
     setPreview('on');
     render(<DevicesPage />);
     const importButton = await screen.findByTestId('devices-page-import-rmm');
@@ -556,8 +594,8 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(importButton).toHaveAccessibleName('Import custom fields from another RMM');
     const shortLabel = within(importButton).getByText('Import');
     const fullLabel = within(importButton).getByText('Import custom fields from another RMM');
-    expect(shortLabel).toHaveClass('xl:hidden');
-    expect(fullLabel).toHaveClass('hidden', 'xl:inline');
+    expect(shortLabel).toHaveClass('2xl:hidden');
+    expect(fullLabel).toHaveClass('hidden', '2xl:inline');
     expect(fullLabel).not.toHaveClass('sm:inline');
     // PageHeader wraps the actions beside the title.
     expect(importButton.parentElement).toHaveClass('flex-wrap');
@@ -568,7 +606,7 @@ describe('DevicesPage — device_list_v2 on', () => {
   // organizations:write. A role with neither is offered neither button.
   describe('header Add and Import follow the permissions their routes require (#14309)', () => {
     const allGrants = permState.grants;
-    afterEach(() => { permState.grants = allGrants; });
+    afterEach(() => { permState.grants = allGrants; permState.known = true; });
 
     it('a read-only user is offered neither, and still gets Refresh', async () => {
       permState.grants = new Set(['devices:read']);
@@ -589,12 +627,65 @@ describe('DevicesPage — device_list_v2 on', () => {
       expect(screen.queryByTestId('devices-page-add-menu-install-agent')).toBeNull();
     });
 
-    it('#add-device opens nothing without organizations:write (#14340)', async () => {
+    it('#add-device says that only the agent is missing to a person who may add other assets', async () => {
       permState.grants = new Set(['devices:write']);
+      history.replaceState(null, '', '/devices#add-device');
+      render(<DevicesPage />);
+      expect((await screen.findByTestId('devices-add-device-denied')).textContent)
+        .toBe("You don't have permission to install an agent. Ask an administrator to install it. You can add other assets with “Add”.");
+      expect(screen.getByTestId('devices-page-add-menu-trigger')).toHaveAccessibleName('Add');
+    });
+
+    it('#add-device opens nothing without organizations:write (#14340) and says whom to ask', async () => {
+      permState.grants = new Set(['devices:read']);
       history.replaceState(null, '', '/devices#add-device');
       render(<DevicesPage />);
       expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
       expect(screen.queryByTestId('add-device-modal-stub')).toBeNull();
+      expect(screen.getByTestId('devices-add-device-denied')).toHaveTextContent('Ask an administrator to add one.');
+      // Another address takes the sentence away.
+      window.location.hash = '#add-manual-asset';
+      await waitFor(() => expect(screen.queryByTestId('devices-add-device-denied')).toBeNull());
+    });
+
+    it('says nothing of it without the address, or while the permissions are not known', async () => {
+      permState.grants = new Set(['devices:write']);
+      render(<DevicesPage />);
+      await screen.findByTestId('device-list-v2-stub');
+      expect(screen.queryByTestId('devices-add-device-denied')).toBeNull();
+      cleanup();
+      permState.grants = new Set();
+      permState.known = false;
+      history.replaceState(null, '', '/devices#add-device');
+      render(<DevicesPage />);
+      await screen.findByTestId('device-list-v2-stub');
+      expect(screen.queryByTestId('devices-add-device-denied')).toBeNull();
+      expect(screen.queryByText(/Ask an administrator/)).toBeNull();
+    });
+
+    it('the empty page asks for the first device only from a person who may add one', async () => {
+      permState.grants = new Set(['devices:read']);
+      render(<DevicesPage />);
+      const empty = await screen.findByTestId('devices-list-v2-empty');
+      expect(empty).toHaveTextContent('No devices you can see yet. Ask an administrator to add one.');
+      expect(within(empty).queryByRole('button')).toBeNull();
+      cleanup();
+      permState.grants = new Set(['organizations:write']);
+      render(<DevicesPage />);
+      expect(await screen.findByTestId('devices-list-v2-empty')).toHaveTextContent('adding your first device');
+    });
+
+    it('the Add device window hears what the page hears', async () => {
+      history.replaceState(null, '', '/devices#add-device');
+      render(<DevicesPage />);
+      await screen.findByTestId('add-device-modal-stub');
+      expect(addDevice.liveEvents).toBeDefined();
+      const heard = vi.fn();
+      const off = addDevice.liveEvents!.subscribe(heard);
+      const event = { type: 'device.enrolled', orgId: 'org-1', siteId: 'site-1', payload: { deviceId: DEV_1, hostname: 'PC-1' } };
+      act(() => stream.onEvent?.(event));
+      expect(heard).toHaveBeenCalledWith(event);
+      off();
     });
 
     it('organizations:write alone offers only Install agent', async () => {
@@ -667,6 +758,71 @@ describe('DevicesPage — device_list_v2 on', () => {
     act(() => listView.props!.onRowsLoaded!([row]));
     await act(async () => { await listView.props!.handlers[id]!([row]); });
     expect(navigateTo).toHaveBeenCalledWith(path);
+  });
+
+  it('Edit of a manual row opens its full record, and View of a network row its page', async () => {
+    const MANUAL = '33333333-3333-4333-8333-333333333333';
+    const manual: DeviceSummary = { ...summary(MANUAL, 'UPS closet'), rowId: `manual:${MANUAL}`, class: 'manual', agentId: null };
+    const network: DeviceSummary = { ...summary(DEV_1, 'printer-1'), rowId: `network:${DEV_1}`, class: 'network', agentId: null };
+    vi.mocked(fetchWithAuth).mockImplementation(async (url: string) =>
+      jsonResponse({ data: url.startsWith('/devices/manual?') ? [{ id: MANUAL, notes: 'battery swapped' }] : [] }));
+    setPreview('on');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    await act(async () => { await listView.props!.handlers.edit!([manual]); });
+    expect(await screen.findByTestId('manual-asset-modal-stub')).toHaveAttribute('data-notes', 'battery swapped');
+    await act(async () => { await listView.props!.handlers.view!([network]); });
+    expect(navigateTo).toHaveBeenCalledWith(`/devices/network/${DEV_1}`);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('asks about one manual asset by its name, and about several by their number', async () => {
+    const manual = (id: string, name: string): DeviceSummary => ({ ...summary(id, name), rowId: `manual:${id}`, class: 'manual', agentId: null });
+    const rows = [manual('33333333-3333-4333-8333-333333333333', 'UPS closet'), manual(DEV_1, 'Label printer')];
+    setPreview('on');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    act(() => listView.props!.onRowsLoaded!(rows));
+    await act(async () => { await listView.props!.handlers['delete-manual']!([rows[0]!]); });
+    expect(await screen.findByRole('dialog', { name: 'Delete UPS closet?' })).toBeInTheDocument();
+    expect(screen.queryByTestId('confirm-bulk-delete-manual')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => { await listView.props!.handlers['delete-manual']!(rows); });
+    expect(await screen.findByTestId('confirm-bulk-delete-manual')).toBeInTheDocument();
+  });
+
+  it('the question about one manual asset says whose it is while several organizations are in view', async () => {
+    orgStoreState.organizations = [{ id: 'org-1', name: 'Org One' }, { id: 'org-2', name: 'Org Two' }];
+    try {
+      const id = '33333333-3333-4333-8333-333333333333';
+      const manual: DeviceSummary = { ...summary(id, 'UPS closet'), rowId: `manual:${id}`, class: 'manual', agentId: null };
+      setPreview('on');
+      render(<DevicesPage />);
+      await screen.findByTestId('device-list-v2-stub');
+      act(() => listView.props!.onRowsLoaded!([manual]));
+      await act(async () => { await listView.props!.handlers['delete-manual']!([manual]); });
+      expect(await screen.findByRole('dialog', { name: 'Delete UPS closet (Org One)?' })).toBeInTheDocument();
+    } finally {
+      orgStoreState.organizations = [];
+    }
+  });
+
+  it('opens the manual asset asked for last, whichever record arrives first', async () => {
+    const [first, last] = ['33333333-3333-4333-8333-333333333333', DEV_1];
+    const manual = (id: string): DeviceSummary => ({ ...summary(id, id), rowId: `manual:${id}`, class: 'manual', agentId: null });
+    const answers: Array<(response: Response) => void> = [];
+    vi.mocked(fetchWithAuth).mockImplementation((url: string) => url.startsWith('/devices/manual?')
+      ? new Promise<Response>((resolve) => { answers.push(resolve); })
+      : Promise.resolve(jsonResponse({ data: [] })));
+    setPreview('on');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    act(() => { void listView.props!.handlers.edit!([manual(first)]); void listView.props!.handlers.edit!([manual(last)]); });
+    await waitFor(() => expect(answers).toHaveLength(2));
+    const both = { data: [{ id: first, notes: 'asked first' }, { id: last, notes: 'asked last' }] };
+    await act(async () => { answers[1]!(jsonResponse(both)); });
+    await act(async () => { answers[0]!(jsonResponse(both)); });
+    expect(await screen.findByTestId('manual-asset-modal-stub')).toHaveAttribute('data-notes', 'asked last');
   });
 
   it('does not act on a row the new list never handed over', async () => {
@@ -790,7 +946,7 @@ describe('DevicesPage — device_list_v2 on', () => {
     render(<DevicesPage />);
     const stub = await screen.findByTestId('device-list-v2-stub');
     expect(stub.getAttribute('data-handlers')!.split(',')).toEqual(
-      [...DEVICE_STANDARD_BULK_ACTION_IDS, 'terminal', 'edit-details', 'connect', 'connect-with'].sort(),
+      [...DEVICE_STANDARD_BULK_ACTION_IDS, 'terminal', 'edit-details', 'connect', 'connect-with', 'view', 'edit'].sort(),
     );
   });
 

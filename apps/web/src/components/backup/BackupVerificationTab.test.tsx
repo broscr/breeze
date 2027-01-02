@@ -2,9 +2,11 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupVerificationTab from './BackupVerificationTab';
+import { readinessRiskText } from './readinessRiskText';
 import { fetchWithAuth, useAuthStore, type Permission } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import { useOrgStore } from '../../stores/orgStore';
+import { i18n, loadLocale } from '../../lib/i18n';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
@@ -137,6 +139,14 @@ describe('BackupVerificationTab', () => {
     expect((await table()).getByText('Passed')).toBeTruthy();
   });
 
+  it('writes the times of the checks in the zone that it is given', async () => {
+    fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input).includes('/verifications')
+      ? { data: [{ ...mockVerifications[0], startedAt: '2026-03-30T01:00:00Z' }] } : mockReadiness));
+    render(<BackupVerificationTab deviceId={deviceId} timezone="America/New_York" />);
+    await table();
+    expect(screen.getByTestId('device-verifications')).toHaveTextContent(/Mar 29, 2026.*09:00 PM EDT/);
+  });
+
   it('renders readiness score and verification history', async () => {
     render(<BackupVerificationTab deviceId={deviceId} />);
 
@@ -183,6 +193,80 @@ describe('BackupVerificationTab', () => {
 
     expect(await screen.findByText('No restore test has run in the last 30 days.')).toBeTruthy();
     expect(screen.queryByText('restore test missing')).toBeNull();
+  });
+
+  it('says how high each risk is in a word, and gives each level its own hue (V3)', async () => {
+    const risk = (severity: string) => ({ code: `risk_${severity}`, severity, message: `Sentence of ${severity}.` });
+    fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input).includes('recovery-readiness')
+      ? { data: { devices: [{ deviceId, readinessScore: 20, riskFactors: ['high', 'medium', 'low', 'toString'].map(risk) }] } }
+      : { data: [] }));
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    const items = within(await screen.findByTestId('backup-risk-factors')).getAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual([
+      'High risk: Sentence of high.', 'Medium risk: Sentence of medium.', 'Low risk: Sentence of low.', 'Sentence of toString.',
+    ]);
+    // The severity colours of the product: one hue for each level, not two strengths of one.
+    expect(items.slice(0, 3).map((item) => /bg-([a-z]+)-500/.exec(item.className)?.[1])).toEqual(['orange', 'yellow', 'sky']);
+  });
+
+  it('says each known risk in the language of the person, and the sentence of the server for another one', async () => {
+    const known = [
+      'no_verification_history', 'recent_verification_failure', 'stale_verification', 'rto_above_target', 'restore_test_missing',
+      'bare_metal_evidence_unavailable', 'bare_metal_recovery_failed', 'bare_metal_rehearsal_stale', 'bare_metal_rto_above_target',
+    ];
+    const factor = (code: string) => ({ code, severity: 'medium', message: `English ${code}.`, count: 2, days: 45, minutes: 1 });
+    fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input).includes('/backup/recovery-readiness')
+      ? { data: { devices: [{ deviceId, readinessScore: 20, riskFactors: [...known.map(factor), factor('from_a_newer_server'), factor('toString')] }] } }
+      : { data: mockVerifications }));
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      render(<BackupVerificationTab deviceId={deviceId} />);
+      const shown = (await screen.findByTestId('backup-risk-factors')).textContent ?? '';
+      expect(shown).toContain('In den letzten 30 Tagen wurde kein Wiederherstellungstest ausgeführt.');
+      expect(shown).toContain('Die letzte Überprüfung ist 45 Tage alt.');
+      expect(shown).toContain('2 der letzten Überprüfungen sind fehlgeschlagen.');
+      expect(shown).toContain('Wiederherstellungen dauern im Durchschnitt 1 Minute.');
+      expect(shown.match(/English \w+/g)).toEqual(['English from_a_newer_server', 'English toString']);
+      expect(shown).not.toContain('riskFactor');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
+  // The codes with a number, the field that holds it, and what the page says for one and for 1234.
+  it.each([
+    ['recent_verification_failure', 'count', '1 recent verification run failed.', '1,234 recent verification runs failed.'],
+    ['stale_verification', 'days', 'The last verification is 1 day old.', 'The last verification is 1,234 days old.'],
+    ['rto_above_target', 'minutes', 'Restores take 1 minute on average.', 'Restores take 1,234 minutes on average.'],
+    ['bare_metal_recovery_failed', 'count', '1 recent bare-metal rebuild failed before the latest success.', '1,234 recent bare-metal rebuilds failed before the latest success.'],
+    ['bare_metal_rehearsal_stale', 'days', 'The last successful bare-metal rebuild is 1 day old.', 'The last successful bare-metal rebuild is 1,234 days old.'],
+    ['bare_metal_rto_above_target', 'minutes', 'The slowest recent bare-metal rebuild took 1 minute.', 'The slowest recent bare-metal rebuild took 1,234 minutes.'],
+  ])('puts the number of %s (%s) into the text of every language, and gives the sentence of the server without one', async (code, field, one, many) => {
+    const factor = (extra: object) => ({ code, severity: 'medium', message: 'Server sentence 7.', ...extra });
+    expect(readinessRiskText(factor({ [field]: 1 }), i18n.t)).toBe(one);
+    expect(readinessRiskText(factor({ [field]: 1234 }), i18n.t)).toBe(many);
+    for (const locale of ['en', 'de-DE', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR'] as const) {
+      await loadLocale(locale);
+      const t = i18n.getFixedT(locale, 'backup');
+      const texts = [1, 5].map((value) => readinessRiskText(factor({ [field]: value }), t));
+      expect(texts[0], locale).toMatch(/\b1\b/);
+      expect(texts[1], locale).toMatch(/\b5\b/);
+      // A factor that was stored before the field was there, or one with something else in it.
+      for (const old of [{}, { [field]: null }, { [field]: '5' }]) expect(readinessRiskText(factor(old), t), locale).toBe('Server sentence 7.');
+    }
+  });
+
+  it('says whether the latest bare-metal rebuild failed or an earlier one', async () => {
+    const failed = (severity: string) => ({ code: 'bare_metal_recovery_failed', severity, ...(severity === 'medium' && { count: 2 }) });
+    for (const [severity, text] of [['high', 'The most recent bare-metal rebuild failed.'], ['medium', '2 recent bare-metal rebuilds failed before the latest success.']] as const) {
+      fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input).includes('/backup/recovery-readiness')
+        ? { data: { devices: [{ deviceId, readinessScore: 20, riskFactors: [failed(severity)] }] } }
+        : { data: mockVerifications }));
+      const { unmount } = render(<BackupVerificationTab deviceId={deviceId} />);
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      unmount();
+    }
   });
 
   it('shows the failure reason in verification history', async () => {
@@ -546,6 +630,12 @@ describe('BackupVerificationTab', () => {
     render(<BackupVerificationTab deviceId={deviceId} />);
     expect(await screen.findByText('No verification history.')).toBeTruthy();
     expect(screen.queryByText(/Run a verification/)).toBeNull();
+  });
+
+  it('writes the start of a check as the other times of the device page, and names the zone (SB20)', async () => {
+    serveVerify(() => makeJsonResponse({}), () => [{ ...mockVerifications[0], startedAt: '2027-01-01T20:27:32.000Z' }]);
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    expect((await screen.findAllByText(/^(Dec 31|Jan [12]), 202[67], \d{2}:27 [AP]M \S+$/)).length).toBeGreaterThan(0);
   });
 
   it('says that it holds the newest 50 checks only, and offers no order over a part', async () => {

@@ -13,6 +13,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { getJwtClaims } from '../../lib/authScope';
 import { formatDate } from '../../lib/dateTimeFormat';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import ReadFailed from '../shared/ReadFailed';
 import { parseAddressList, MAX_RECIPIENTS } from './shared/addressList';
 
@@ -90,7 +91,8 @@ interface Props {
    *  partner's default. Null = it could not be read; the box says so. Issued
    *  composers never expose an override. */
   defaultDeviceAppendix?: boolean | null;
-  onRetryDeviceAppendix?: () => void;
+  /** Returns the read, so that Retry waits for it. */
+  onRetryDeviceAppendix?: () => Promise<void>;
   /** Money and date fields so the subject hint matches the email template. */
   dueDate?: string | null;
   currencyCode?: string;
@@ -101,6 +103,11 @@ interface Props {
   /** The invoice behind this message could not be read again: Send is held. */
   stale?: boolean;
   onRetryStale?: () => unknown;
+  /** Whether the customer can pay through the emailed link. Left out or null = not
+   *  known, and then the dialog promises nothing. */
+  onlinePayment?: boolean | null;
+  /** The reader may connect a payment provider (billing:manage). */
+  canConnectPayments?: boolean;
   /** Allows the draft Issue & Send flow to retain its established action id. */
   confirmTestId?: string;
 }
@@ -125,10 +132,12 @@ export default function InvoiceSendComposer({
   open, onClose, sending, onSend, orgId, invoiceNumber, title, intro, confirmLabel, sendingLabel,
   isDraft = invoiceNumber === null, defaultDeviceAppendix = false, onRetryDeviceAppendix, confirmTestId = 'invoice-send-confirm',
   dueDate = null, currencyCode = 'USD', amountPaid = '0', balance, depositDue = null, documentLocale = null,
-  stale = false, onRetryStale,
+  stale = false, onRetryStale, onlinePayment = null, canConnectPayments = false,
 }: Props) {
   const { t } = useTranslation('billing');
   const [to, setTo] = useState('');
+  // The address filled in from the billing contact: nobody typed it.
+  const [prefilledTo, setPrefilledTo] = useState('');
   const [cc, setCc] = useState('');
   const [ccOpen, setCcOpen] = useState(false);
   const [subject, setSubject] = useState('');
@@ -159,7 +168,7 @@ export default function InvoiceSendComposer({
   // fails (the user types the recipient — Send blocks on a valid To).
   useEffect(() => {
     if (!open) return;
-    setTo(''); setCc(''); setCcOpen(false); setSubject(''); setMessage('');
+    setTo(''); setPrefilledTo(''); setCc(''); setCcOpen(false); setSubject(''); setMessage('');
     setIncludePdf(true); setAppendixChoice(null);
     setSignature(null); setPartnerPreview(null); setToMissing(false); setToPrefillMissing(false);
     let canceled = false;
@@ -170,7 +179,7 @@ export default function InvoiceSendComposer({
         const org = (await res.json()) as { billingContact?: { email?: string | null } | null };
         const email = org.billingContact?.email?.trim();
         // Functional update so a slow response never clobbers a typed address.
-        if (email) setTo((cur) => cur || email);
+        if (email) { setTo((cur) => cur || email); setPrefilledTo(email); }
         else setToPrefillMissing(true);
       } catch { /* leave To empty — the user types the recipient */ }
     })();
@@ -243,6 +252,13 @@ export default function InvoiceSendComposer({
         : null;
   const valid = toParsed.emails.length > 0 && !toError && !ccError;
 
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: open && (to !== prefilledTo || cc !== '' || subject !== '' || message !== '' || !includePdf
+      || (appendixChoice !== null && appendixChoice !== (defaultDeviceAppendix ?? false))),
+    busy: sending,
+    onClose,
+  });
+
   const submit = useCallback(() => {
     if (sending || stale) return;
     // The prerequisite IS the click's job: no valid recipient → focus the To
@@ -269,9 +285,10 @@ export default function InvoiceSendComposer({
   }, [sending, stale, valid, toParsed, toError, ccParsed, subject, message, includePdf, isDraft, includeDeviceAppendix, onSend]);
 
   return (
+    <>
     <Dialog
       open={open}
-      onClose={() => { if (!sending) onClose(); }}
+      onClose={requestClose}
       title={title}
       labelledBy="invoice-send-dialog-title"
       maxWidth="xl"
@@ -395,7 +412,7 @@ export default function InvoiceSendComposer({
           <p className="text-xs font-medium text-muted-foreground">
             {t('invoiceActions.composer.signaturePreviewLabel')}
           </p>
-          <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">{signature}</p>
+          <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground">{signature}</p>
         </div>
       )}
 
@@ -429,11 +446,24 @@ export default function InvoiceSendComposer({
         />
       )}
 
-      {/* The email's CTA is the durable no-login view-and-pay link — say so, so
-          the sender knows the customer won't hit a portal login. */}
+      {/* The email's CTA is the durable no-login link — say so, so the sender
+          knows the customer won't hit a portal login. Paying is promised only
+          where the page behind the link offers it. */}
       <p className="mt-2 text-xs text-muted-foreground" data-testid="invoice-send-paylink-note">
-        {t('invoiceActions.composer.payLinkNote')}
+        {onlinePayment === true ? t('invoiceActions.composer.payLinkNote') : t('invoiceActions.composer.viewLinkNote')}
       </p>
+      {onlinePayment === false && (
+        <p className="mt-1 text-xs text-muted-foreground" data-testid="invoice-send-connect-payments">
+          {canConnectPayments ? (
+            <Trans
+              i18nKey="invoiceActions.composer.connectPayments"
+              t={t}
+              // A tab of its own: what is typed here is stored nowhere.
+              components={{ integrationsLink: <a href="/integrations#stripe" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground" /> }}
+            />
+          ) : t('invoiceActions.composer.connectPaymentsAsk')}
+        </p>
+      )}
 
       {stale && !sending && (
         <div className="mt-4" id="invoice-send-stale-reason">
@@ -444,7 +474,7 @@ export default function InvoiceSendComposer({
       <div className="mt-6 flex justify-end gap-3">
         <button
           type="button"
-          onClick={onClose}
+          onClick={requestClose}
           disabled={sending}
           className="rounded-md border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
         >
@@ -462,5 +492,7 @@ export default function InvoiceSendComposer({
         </button>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

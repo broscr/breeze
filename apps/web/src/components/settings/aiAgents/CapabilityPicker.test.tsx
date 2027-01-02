@@ -67,6 +67,15 @@ function renderPicker(overrides: {
 }
 
 describe('CapabilityPicker', () => {
+  it('names the capability that each box gives', () => {
+    renderPicker();
+
+    expect(screen.getByRole('checkbox', { name: 'Services and startup items' })).toBe(screen.getByTestId('capability-checkbox-services_startup'));
+    const names = screen.getAllByRole('checkbox').map((box) => box.getAttribute('aria-label'));
+    expect(names.every(Boolean)).toBe(true);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
   it('persists a scoped entry when a single operation checkbox is checked', () => {
     const { onChange } = renderPicker();
 
@@ -1156,6 +1165,16 @@ describe('CapabilityPicker — the live chosen set (#13236 W2, T2.11)', () => {
     fireEvent.click(screen.getByTestId('operation-checkbox-flow__x'));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChosenChange).not.toHaveBeenCalled();
+  });
+
+  it('the buttons of a row say which capability or entry they act on', () => {
+    renderChosen(['manage_services:restart', 'retired_tool', 'gone_tool'], ['services_startup']);
+    const row = within(screen.getByTestId('capability-row-services_startup'));
+    expect(row.getByRole('button', { name: 'Review: Services and startup items' })).toBe(screen.getByTestId('capability-ungranted-ops-review-services_startup'));
+    expect(row.getByRole('button', { name: 'Stop tracking: Services and startup items' })).toBe(screen.getByTestId('capability-ungranted-ops-stop-services_startup'));
+    for (const entry of ['retired_tool', 'gone_tool']) {
+      expect(screen.getByRole('button', { name: `Remove: ${entry}` })).toBe(screen.getByTestId(`capability-picker-unrecognised-remove-${entry}`));
+    }
   });
 
   it('Stop tracking on the review row removes the id and does not touch the grant', () => {

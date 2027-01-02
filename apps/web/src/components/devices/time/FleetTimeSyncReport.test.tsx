@@ -465,6 +465,99 @@ describe('the list of devices', () => {
     expect(await screen.findByTestId('time-select-Member')).not.toBeChecked();
   });
 
+  it('keeps the ticks over Refresh, also those of another page, and drops only what left the filter', async () => {
+    let gone = '';
+    const all = ['First', 'Second', 'Third'];
+    m.fetch.mockImplementation(async (url: string) => {
+      const q = new URL(String(url), 'https://example.com').searchParams;
+      const listed = all.filter((id) => id !== gone);
+      if (q.has('deviceIds') || q.has('deviceId')) {
+        const asked = (q.get('deviceIds') ?? q.get('deviceId'))!.split(',');
+        return page(listed.filter((id) => asked.includes(id)).map((id) => row(id)));
+      }
+      return q.get('page') === '2' ? page([row('Third')], { total: 51, page: 2 })
+        : page(listed.filter((id) => id !== 'Third').map((id) => row(id)), { total: 51 });
+    });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-First');
+    tick('First');
+    tick('Second');
+    fireEvent.click(screen.getByTestId('time-next'));
+    await screen.findByTestId('time-row-Third');
+    tick('Third');
+    const sites = m.sites.mock.calls.length;
+    const reads = () => m.fetch.mock.calls.filter(([url]) => String(url).startsWith('/time-status')).length;
+    let before = reads();
+    fireEvent.click(screen.getByTestId('time-refresh'));
+    await waitFor(() => expect(reads()).toBe(before + 2));
+    await waitFor(() => expect(screen.getByTestId('time-sync-resync')).toBeEnabled());
+    expect(screen.getByTestId('time-selected-count')).toHaveTextContent('3 selected');
+    expect(screen.getByTestId('time-select-Third')).toBeChecked();
+
+    // On a page that is not on screen, one leaves the filter.
+    gone = 'Second';
+    before = reads();
+    fireEvent.click(screen.getByTestId('time-refresh'));
+    await waitFor(() => expect(reads()).toBe(before + 2));
+    await waitFor(() => expect(screen.getByTestId('time-selected-count')).toHaveTextContent('2 selected'));
+    expect(m.sites).toHaveBeenCalledTimes(sites);
+  });
+
+  it('unticks a device that has no data about its clock any more', async () => {
+    let silent = false;
+    m.fetch.mockImplementation(async () => page([
+      silent ? { ...row('First'), view: { ...row('First').view, state: 'not_reported' } } : row('First'),
+      row('Second'),
+    ]));
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-First');
+    tick('First');
+    tick('Second');
+    expect(screen.getByTestId('time-selected-count')).toHaveTextContent('2 selected');
+    silent = true;
+    fireEvent.click(screen.getByTestId('time-refresh'));
+    await waitFor(() => expect(screen.getByTestId('time-selected-count')).toHaveTextContent('1 selected'));
+    expect(screen.getByTestId('time-select-First')).not.toBeChecked();
+    expect(screen.getByTestId('time-select-Second')).toBeChecked();
+  });
+
+  it('keeps rows and ticks when Refresh fails, and the next one still looks for every ticked device', async () => {
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    tick('Member');
+    m.fetch.mockResolvedValue(response({}, false));
+    fireEvent.click(screen.getByTestId('time-refresh'));
+    await waitFor(() => expect(m.toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(screen.getByTestId('time-select-Member')).toBeChecked();
+    m.fetch.mockResolvedValue(page([]));
+    fireEvent.click(screen.getByTestId('time-refresh'));
+    await waitFor(() => expect(screen.queryByTestId('time-selected-count')).toBeNull());
+  });
+
+  it('keeps the ticks over Retry when another page could not be read', async () => {
+    m.fetch.mockResolvedValue(page([row('Member')], { total: 51 }));
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    tick('Member');
+    const sites = m.sites.mock.calls.length;
+    m.fetch.mockResolvedValue(response({}, false));
+    fireEvent.click(screen.getByTestId('time-next'));
+    await screen.findByTestId('time-load-error');
+    m.fetch.mockResolvedValue(page([row('Member')], { total: 51 }));
+    fireEvent.click(screen.getByTestId('time-retry'));
+    expect(await screen.findByTestId('time-select-Member')).toBeChecked();
+    expect(m.sites).toHaveBeenCalledTimes(sites);
+  });
+
+  it('reads the sites again with Refresh after they could not be read', async () => {
+    m.sites.mockRejectedValueOnce(new Error('down')).mockResolvedValue([{ id: 's1', name: 'Harbour' }]);
+    render(<FleetTimeSyncReport />);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('time-refresh'));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(await within(screen.getByTestId('time-filter-site')).findByRole('option', { name: 'Harbour' })).toBeInTheDocument();
+  });
+
   it('sends nothing to a device that a refresh took off the list, and keeps what became of the commands', async () => {
     let listed = [row('Recovered'), row('Critical')];
     m.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
@@ -482,12 +575,11 @@ describe('the list of devices', () => {
     listed = [row('Critical')];
     fireEvent.click(screen.getByTestId('time-refresh'));
     await waitFor(() => expect(screen.queryByTestId('time-row-Recovered')).toBeNull());
-    await screen.findByTestId('time-row-Critical');
-    expect(screen.queryByTestId('time-selected-count')).toBeNull();
-    expect(screen.getByTestId('time-sync-set-timezone')).toBeDisabled();
+    await waitFor(() => expect(screen.getByTestId('time-selected-count')).toHaveTextContent('1 selected'));
+    expect(screen.getByTestId('time-select-Critical')).toBeChecked();
     expect(screen.getByTestId('time-sync-outcome-Recovered')).toBeInTheDocument();
 
-    tick('Critical');
+    await waitFor(() => expect(screen.getByTestId('time-sync-set-timezone')).toBeEnabled());
     m.fetch.mockClear();
     fireEvent.click(screen.getByTestId('time-sync-set-timezone'));
     fireEvent.click(await screen.findByTestId('time-sync-confirm-timezone'));
@@ -644,7 +736,7 @@ describe('a device that changes while it is ticked', () => {
     response({ id, hostname: id, displayName: null, osType: 'windows', status: 'online', orgId: org, siteId: null, ...over });
   type Server = {
     /** The list; `deviceId`: the page asks about one device. */
-    list: (params: URLSearchParams) => Response;
+    list: (params: URLSearchParams) => Response | Promise<Response>;
     device?: (id: string) => Response;
     moved?: () => void;
     command?: (id: string) => void;
@@ -859,6 +951,136 @@ describe('a device that changes while it is ticked', () => {
     expect(m.toast).toHaveBeenCalledWith({ type: 'error', message: 'Time synchronization data could not be loaded.' });
   });
 
+  describe('several ticked devices that left the page', () => {
+    const names = ['Alpha', 'Bravo', 'Carol'];
+    /** Every question about single devices, as `one:<id>` or `several:<ids>`. */
+    const questions = () => m.fetch.mock.calls.flatMap(([url]) => {
+      if (!String(url).startsWith('/time-status?')) return [];
+      const q = new URLSearchParams(String(url).split('?')[1]);
+      return q.has('deviceIds') ? [`several:${q.get('deviceIds')}`] : q.has('deviceId') ? [`one:${q.get('deviceId')}`] : [];
+    });
+    /** All `names` are ticked beside Stays; then the page holds Stays only, and `answer` is asked about the rest. */
+    async function leave(answer: (q: URLSearchParams) => Response | Promise<Response>, leaving = names) {
+      const left = { now: false, back: [] as string[] };
+      serve({
+        device: (id) => read(id, left.now ? { displayName: 'Zulu' } : {}),
+        list: (q) => (q.has('deviceId') || q.has('deviceIds')
+          ? answer(q)
+          : page(left.now ? [...left.back.map((id) => row(id)), row('Stays')] : [...leaving.map((id) => row(id)), row('Stays')], 1, 400)),
+      });
+      const view = render(<FleetTimeSyncReport />);
+      await screen.findByTestId(`time-row-${leaving[0]}`);
+      fireEvent.click(screen.getByTestId('time-select-page'));
+      await count(new Set(leaving).size + 1);
+      left.now = true;
+      await openMenu(leaving[0]!);
+      await waitFor(() => expect(screen.queryByTestId(`time-row-${leaving[0]}`)).toBeNull());
+      return { ...view, left };
+    }
+    const asked = (q: URLSearchParams) => (q.get('deviceIds') ?? q.get('deviceId'))!.split(',');
+    const refused = () => ({ ...response({ error: 'Unrecognized key: "deviceIds"' }, false), status: 400 }) as Response;
+
+    it('are asked about at once, with the filters of the list; those that are nowhere in it are unticked', async () => {
+      window.location.hash = 'sort=device.asc&health=healthy';
+      await leave((q) => page(asked(q).filter((id) => id !== 'Bravo').map((id) => row(id))));
+      await count(3);
+      expect(questions()).toEqual(['several:Alpha,Bravo,Carol']);
+      const url = m.fetch.mock.calls.map(([u]) => String(u)).find((u) => u.includes('deviceIds='))!;
+      const q = Object.fromEntries(new URLSearchParams(url.split('?')[1]));
+      expect(q).toEqual({ deviceIds: 'Alpha,Bravo,Carol', limit: '100', health: 'healthy', includeDecommissioned: 'false' });
+      await waitFor(() => expect(screen.getByTestId('time-sync-resync')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('time-sync-resync'));
+      await screen.findByTestId('time-sync-outcome-Stays');
+      expect(commanded().sort()).toEqual(['Alpha', 'Carol', 'Stays']);
+    });
+
+    it('are unticked when they are in another organization now', async () => {
+      await leave((q) => page(asked(q).map((id) => (id === 'Carol' ? { ...row(id), orgId: other } : row(id)))));
+      await count(3);
+    });
+
+    it('lose the tick both when they are gone and when they moved, in one answer', async () => {
+      await leave((q) => page(asked(q).filter((id) => id !== 'Bravo').map((id) => (id === 'Carol' ? { ...row(id), orgId: other } : row(id)))));
+      await count(2);
+      await waitFor(() => expect(screen.getByTestId('time-sync-resync')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('time-sync-resync'));
+      await screen.findByTestId('time-sync-outcome-Stays');
+      expect(commanded().sort()).toEqual(['Alpha', 'Stays']);
+    });
+
+    it('are asked about in groups of 100', async () => {
+      const many = Array.from({ length: 205 }, (_, i) => `D${i}`);
+      await leave((q) => page(asked(q).map((id) => row(id))), many);
+      await waitFor(() => expect(questions()).toHaveLength(3));
+      expect(questions().map((question) => question.split(',').length)).toEqual([100, 100, 5]);
+      await waitFor(() => expect(screen.getByTestId('time-sync-resync')).toBeEnabled());
+      await count(206);
+    }, 20_000);
+
+    it('are all unticked when the question fails, which is said once', async () => {
+      await leave(() => response({}, false));
+      await count(1);
+      expect(screen.getByTestId('time-select-Stays')).toBeChecked();
+      expect(questions()).toEqual(['several:Alpha,Bravo,Carol']);
+      expect(m.toast.mock.calls).toEqual([[{ type: 'error', message: 'Time synchronization data could not be loaded.' }]]);
+    });
+
+    it.each([
+      ['in which they are missing', () => page([]), 0],
+      ['that failed', () => response({}, false), 1],
+    ])('a late answer %s leaves the tick of one that a newer page shows again', async (_which, late, messages) => {
+      let arrive = (_answer: Response) => {};
+      const { left } = await leave(() => new Promise<Response>((resolve) => { arrive = resolve; }));
+      await waitFor(() => expect(questions()).toHaveLength(1));
+      left.back = ['Alpha'];
+      fireEvent.click(screen.getByTestId('time-sort-device'));
+      await screen.findByTestId('time-row-Alpha');
+      await count(4);
+      arrive(late());
+      await count(2);
+      expect(screen.getByTestId('time-select-Alpha')).toBeChecked();
+      expect(screen.getByTestId('time-select-Stays')).toBeChecked();
+      expect(m.toast).toHaveBeenCalledTimes(messages);
+    });
+
+    it('a late failure says nothing when a newer page shows them all', async () => {
+      let arrive = (_answer: Response) => {};
+      const { left } = await leave(() => new Promise<Response>((resolve) => { arrive = resolve; }));
+      await waitFor(() => expect(questions()).toHaveLength(1));
+      left.back = names;
+      fireEvent.click(screen.getByTestId('time-sort-device'));
+      await screen.findByTestId('time-row-Alpha');
+      arrive(response({}, false));
+      await waitFor(() => expect(screen.getByTestId('time-sync-resync')).toBeEnabled());
+      await count(4);
+      expect(m.toast).not.toHaveBeenCalled();
+    });
+
+    it('are named once each, also when the page held one of them twice', async () => {
+      await leave((q) => (new Set(asked(q)).size < asked(q).length ? refused() : page(asked(q).map((id) => row(id)))), ['Bravo', 'Alpha', 'Alpha']);
+      await waitFor(() => expect(questions()).toEqual(['several:Bravo,Alpha']));
+      await count(3);
+    });
+
+    it('are asked about one by one on an older server, which is asked for several only once', async () => {
+      const { left } = await leave((q) => (q.has('deviceIds') ? refused() : page([row(q.get('deviceId')!)])));
+      await waitFor(() => expect(questions()).toHaveLength(4));
+      expect(questions().sort()).toEqual(['one:Alpha', 'one:Bravo', 'one:Carol', 'several:Alpha,Bravo,Carol']);
+      await count(4);
+      expect(m.toast).not.toHaveBeenCalled();
+
+      // They come back to the page, and leave it again.
+      left.now = false;
+      fireEvent.click(screen.getByTestId('time-sort-device'));
+      await screen.findByTestId('time-row-Alpha');
+      left.now = true;
+      await openMenu('Alpha');
+      await waitFor(() => expect(questions()).toHaveLength(7));
+      expect(questions().filter((question) => question.startsWith('several:'))).toHaveLength(1);
+      await count(4);
+    });
+  });
+
   it('takes the tick from a device that the next answer of the list shows in another organization', async () => {
     let moved = false;
     serve({ list: () => page([moved ? { ...row('Mover'), orgId: other } : row('Mover'), row('Stays')]) });
@@ -884,8 +1106,40 @@ describe('a device that changes while it is ticked', () => {
 
 describe('the columns of the list', () => {
   const headers = () => within(screen.getByRole('table')).getAllByRole('columnheader').map((th) => th.textContent?.trim()).filter(Boolean);
-  const all = ['Device', 'Organization', 'Site', 'Health', 'Findings', 'Role', 'Source', 'Last received', 'Row actions'];
+  const all = ['Device', 'Health', 'Findings', 'Organization', 'Site', 'Last received', 'Row actions'];
   const box = (name: string) => within(screen.getByTestId('time-columns')).getByRole('checkbox', { name: new RegExp(name) });
+
+  it('puts health and findings behind the device', async () => {
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    expect(headers().slice(0, 3)).toEqual(['Device', 'Health', 'Findings']);
+  });
+
+  it('has the role and the time source to choose, so that the last column fits at first', async () => {
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    expect(headers()).toEqual(all);
+    fireEvent.click(screen.getByTestId('time-columns-trigger'));
+    for (const name of ['Role', 'Source']) {
+      expect(box(name)).not.toBeChecked();
+      fireEvent.click(box(name));
+      expect(headers()).toContain(name);
+    }
+  });
+
+  it('cuts a long organization and site, and keeps the whole name for hover and screen readers', async () => {
+    const long = { ...row('Member'), orgName: 'Northwind Harbour Logistics Partners', siteId: 's1', siteName: 'Harbour office, second floor, west wing' };
+    m.fetch.mockResolvedValue(response(result([long])));
+    render(<FleetTimeSyncReport />);
+    const cells = within(await screen.findByTestId('time-row-Member'));
+    for (const name of [long.orgName, long.siteName]) {
+      const text = cells.getByText(name);
+      expect(text.closest('.sm\\:max-w-28')).not.toBeNull();
+      Object.defineProperty(text, 'scrollWidth', { value: 300, configurable: true });
+      fireEvent.pointerEnter(text);
+      expect(text).toHaveAttribute('title', name);
+    }
+  });
 
   it('can be chosen; the choice is saved with the account and is there after a reload', async () => {
     const { unmount } = render(<FleetTimeSyncReport />);
@@ -893,14 +1147,14 @@ describe('the columns of the list', () => {
     expect(headers()).toEqual(all);
     fireEvent.click(screen.getByTestId('time-columns-trigger'));
     expect(box('Device')).toBeDisabled();
-    fireEvent.click(box('Role'));
-    expect(headers()).toEqual(all.filter((name) => name !== 'Role'));
+    fireEvent.click(box('Site'));
+    expect(headers()).toEqual(all.filter((name) => name !== 'Site'));
     await waitFor(() => expect(m.fetch.mock.calls.some(([url, init]) =>
       url === '/users/me/preferences/lists/devices.time-sync' && init?.method === 'PATCH')).toBe(true), { timeout: 3_000 });
     unmount();
     render(<FleetTimeSyncReport />);
     await screen.findByTestId('time-row-Member');
-    expect(headers()).toEqual(all.filter((name) => name !== 'Role'));
+    expect(headers()).toEqual(all.filter((name) => name !== 'Site'));
   });
 
   it('are not offered beside the domains', async () => {
@@ -956,9 +1210,7 @@ describe('the order and the page above the cards', () => {
     window.location.hash = 'sort=role.desc';
     render(<FleetTimeSyncReport />);
     await screen.findByTestId('time-cards-card-Member');
-    fireEvent.click(screen.getByTestId('time-columns-trigger'));
-    fireEvent.click(within(screen.getByTestId('time-columns')).getByRole('checkbox', { name: /Role/ }));
-    await waitFor(() => expect(screen.queryByRole('columnheader', { name: /Role/ })).toBeNull());
+    expect(screen.queryByRole('columnheader', { name: /Role/ })).toBeNull();
     const order = screen.getByTestId('time-cards-sort') as HTMLSelectElement;
     expect(order.value).toBe('role:desc');
     expect(order.selectedOptions[0]).toHaveTextContent('Role');
@@ -1230,6 +1482,9 @@ describe('names, removed devices, search and order', () => {
       fireEvent.click(await screen.findByTestId(`time-sort-${key}`));
       await waitFor(() => expect(lastRequest()).toMatchObject({ sort: key, sortDir: 'desc' }));
     }
+    fireEvent.click(screen.getByTestId('time-columns-trigger'));
+    for (const name of [/Role/, /Source/])
+      fireEvent.click(within(screen.getByTestId('time-columns')).getByRole('checkbox', { name }));
     for (const key of ['organization', 'role', 'source'])
       expect(await screen.findByTestId(`time-sort-${key}`)).toBeInTheDocument();
     // Findings are a set of things: they have no order.

@@ -1,7 +1,7 @@
 /**
  * The devices a monitor covers, on the shared device list (#14958): the state
- * of the monitor on each as columns, the shared filter bar, and the actions of
- * a device in the row menu and for ticked rows. The rows come from
+ * of the monitor on each as columns, the shared filter bar, and every action of
+ * the Devices list in the row menu and for ticked rows. The rows come from
  * `GET /monitor-definitions/:id/devices`, which gives all of them at once; a
  * device's own status, OS and site come from the device options. A device that
  * those do not know is listed apart, without a tick and without device actions.
@@ -15,9 +15,11 @@ import { ENABLE_ENDPOINT_MESSAGING } from '../../lib/featureFlags';
 import { usePermissions } from '../../lib/permissions';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
-import { useDeviceOptions } from '../../hooks/useDeviceOptions';
+import { useOrgStore } from '../../stores/orgStore';
+import { FixedRowsDeviceList } from '../devices/FixedRowsDeviceList';
 import { DeviceListView } from '../devices/list/DeviceListView';
 import type { DeviceAction } from '../devices/list/deviceActions';
+import { useFixedRowFacts } from '../devices/useFixedRowFacts';
 import { useListDeviceActions } from '../devices/useListDeviceActions';
 import { EntityLink } from '../shared/EntityLink';
 import ReadFailed from '../shared/ReadFailed';
@@ -28,7 +30,7 @@ import type { ListColumn } from '../shared/list/types';
 import { LoadingState } from '../shared/states/LoadingState';
 import { MissingValue } from '../shared/states/MissingValue';
 import { NoMatchState } from '../shared/states/NoMatchState';
-import type { MonitorActivityRow } from './MonitorActivityTab';
+import { MAX_COVERED_DEVICES, type MonitorActivityRow } from './MonitorActivityTab';
 import {
   deviceFilterField, matchesCoveredDevice, monitorDeviceFilterFields, monitorDeviceFilterSupports, monitorDeviceQuickFilters, type CoveredDevice,
 } from './monitorDeviceFilter';
@@ -49,8 +51,8 @@ const PILL = 'inline-flex items-center rounded-full border px-2.5 py-1 text-xs f
 export interface MonitorDevicesListProps {
   monitorId: string;
   devices: MonitorActivityRow[];
-  /** The answer was as long as it can be: the monitor may cover more devices. */
-  atLimit: boolean;
+  /** There are devices that the server did not look at: the monitor may cover more. */
+  hasMore: boolean;
   /** The organization of the monitor; null for one that is for every organization. */
   orgId: string | null;
   recurrenceThreshold?: number | null;
@@ -62,27 +64,36 @@ export interface MonitorDevicesListProps {
 const byUrgency = (a: MonitorActivityRow, b: MonitorActivityRow) =>
   Number(b.lastState === 'breach') - Number(a.lastState === 'breach') || a.deviceName.localeCompare(b.deviceName);
 
-export default function MonitorDevicesList({ monitorId, devices, atLimit, orgId, recurrenceThreshold, onShowEpisodes, onReset }: MonitorDevicesListProps) {
+export default function MonitorDevicesList({ monitorId, devices, hasMore, orgId, recurrenceThreshold, onShowEpisodes, onReset }: MonitorDevicesListProps) {
   const { t } = useTranslation(['monitoring', 'devices', 'common']);
   const { can } = usePermissions();
   const mayReadDevices = can('devices', 'read');
   const ids = useMemo(() => devices.map((device) => device.deviceId), [devices]);
-  // By id and in every organization: the monitor says which devices these are, not the header.
-  const facts = useDeviceOptions({ includeIds: ids, limit: 1, allOrgs: true, enabled: mayReadDevices });
-  const factsPending = mayReadDevices && facts.state === 'loading';
+  const facts = useFixedRowFacts(ids, mayReadDevices);
   const withFacts = mayReadDevices && facts.options.length > 0;
   // Only then is a device without an answer one that the server does not know.
-  const factsSettled = mayReadDevices && ['ready', 'truncated', 'empty'].includes(facts.state);
-  const owners = useSiteOrganizations(orgId === null && withFacts);
+  const factsSettled = facts.settled;
+  const organizations = useOrgStore((s) => s.organizations);
+  const organizationsSettled = useOrgStore((s) => s.organizationsLoaded || s.organizationsFailure !== null);
+  const orgNames = useMemo(() => new Map(organizations.map(({ id, name }) => [id, name])), [organizations]);
+  // The server says whose device each is. By way of the sites only for an older one, or for a name that is missing here.
+  const ownersGiven = useMemo(() => devices.every((device) => device.orgId), [devices]);
+  const nameMissing = organizationsSettled && devices.some((device) => device.orgId && !orgNames.has(device.orgId));
+  const owners = useSiteOrganizations(orgId === null && withFacts && (!ownersGiven || nameMissing));
+  const showsOwner = orgId === null && (ownersGiven || owners.wanted);
 
   const covered = useMemo<CoveredDevice[]>(() => {
     const byId = new Map(facts.options.map((option) => [option.id, option]));
     return [...devices].sort(byUrgency).map((state) => {
       const option = byId.get(state.deviceId);
-      const owner = orgId ? { orgId, orgName: '' } : owners.bySite.get(option?.siteId ?? '');
+      const bySite = owners.bySite.get(option?.siteId ?? '');
+      const own = state.orgId
+        ? { orgId: state.orgId, orgName: orgNames.get(state.orgId) ?? (bySite?.orgId === state.orgId ? bySite.orgName : '') }
+        : bySite;
+      const owner = orgId ? { orgId, orgName: '' } : own;
       return { state, known: option !== undefined, row: monitorDeviceRow(state, option, owner) };
     });
-  }, [devices, facts.options, orgId, owners.bySite]);
+  }, [devices, facts.options, orgId, owners.bySite, orgNames]);
 
   const supports = useMemo(() => monitorDeviceFilterSupports(t, withFacts), [t, withFacts]);
   const filter = useListFilterHash({ hashPrefix: 'devices', knownTabs: EDITOR_TABS, supports });
@@ -137,8 +148,13 @@ export default function MonitorDevicesList({ monitorId, devices, atLimit, orgId,
     ];
   }, [t, stateOf, recurrenceThreshold]);
   const defaultColumns = useMemo(
-    () => ['hostname', ...extraColumns.map((column) => column.id), ...(withFacts ? ['status', 'os', ...(owners.wanted ? ['organization'] : []), 'site'] : [])],
-    [extraColumns, withFacts, owners.wanted],
+    () => {
+      const [state, ...rest] = extraColumns.map((column) => column.id);
+      if (!withFacts) return ['hostname', state!, ...rest];
+      // The two states side by side: further right the action of the row lies over the device's own.
+      return ['hostname', state!, 'status', ...rest, 'os', ...(showsOwner ? ['organization'] : []), 'site'];
+    },
+    [extraColumns, withFacts, showsOwner],
   );
   const unavailableColumns = useMemo<ListColumn<DeviceRow>[]>(() => [
     {
@@ -167,22 +183,39 @@ export default function MonitorDevicesList({ monitorId, devices, atLimit, orgId,
   }, [t, stateOf, onShowEpisodes, onReset]);
 
   const context = useMemo<DeviceListContext>(() => (orgId ? { scope: 'org', orgId } : { scope: 'all' }), [orgId]);
+  // Software is deployed in the organization of the header. Under another one the list counts
+  // as one of every organization, which offers no deployment; its rows are fixed, so nothing else changes.
+  const headerOrgId = useOrgStore((s) => s.currentOrgId);
+  const hostContext = useMemo<DeviceListContext>(
+    () => (headerOrgId !== null && headerOrgId !== orgId ? { scope: 'all' } : context),
+    [headerOrgId, orgId, context],
+  );
   const { handlers, dialogs } = useListDeviceActions({ context, scopeKey: monitorId });
-  const offered = useMemo(() => {
-    if (!factsSettled) return {};
-    // Software goes to devices of one organization: not offered while it is not known whose they are.
-    return shown.some((row) => row.orgId === '') ? { ...handlers, 'deploy-software': undefined } : handlers;
-  }, [factsSettled, shown, handlers]);
+  // Every action of the Devices list needs the device's state and whose it is. Over all
+  // devices, not those that match: a filter must not change what a row offers.
+  const everyAction = factsSettled && covered.every(({ known, row }) => !known || row.orgId !== '');
+  // Software goes to devices of one organization: not offered while it is not known whose they are.
+  const offered = useMemo(() => (factsSettled ? { ...handlers, 'deploy-software': undefined } : {}), [factsSettled, handlers]);
 
   // The filter of a link may need the facts: nothing is drawn, or refused, before they are there.
-  if (factsPending || !filter.ready) return <LoadingState layout="rows" label={t('monitoring:devices.title')} testId={`${TEST_ID}-loading`} />;
+  if (facts.loading || !filter.ready) return <LoadingState layout="rows" label={t('monitoring:devices.title')} testId={`${TEST_ID}-loading`} />;
 
+  const list = {
+    listId: 'monitor-devices',
+    hashPrefix: 'devices-list',
+    label: t('monitoring:devices.title'),
+    extraColumns,
+    defaultColumns,
+    pageActions,
+    emptyState: <NoMatchState object={t('common:stateParts.objects.devices')} onClearFilters={filter.clearFilters} variant="plain" testId="monitor-devices-no-match" />,
+    testId: TEST_ID,
+  };
   return (
     <div className="space-y-3">
-      {mayReadDevices && facts.state === 'error' && (
+      {facts.failed && (
         <ReadFailed
           variant="warning"
-          message={t('monitoring:activity.factsFailed')}
+          message={factsSettled ? t('common:stateParts.error.refreshFailed') : t('monitoring:activity.factsFailed')}
           onRetry={facts.retry}
           testId="monitor-devices-facts-failed"
           retryTestId="monitor-devices-facts-retry"
@@ -198,9 +231,9 @@ export default function MonitorDevicesList({ monitorId, devices, atLimit, orgId,
           retryTestId="monitor-devices-orgs-retry"
         />
       )}
-      {atLimit && (
+      {hasMore && (
         <p className="text-sm text-muted-foreground" data-testid="monitor-devices-limit">
-          {t('monitoring:devices.limit', { formatted: formatNumber(devices.length) })}
+          {t('monitoring:devices.limit', { formatted: formatNumber(MAX_COVERED_DEVICES) })}
         </p>
       )}
       <FilterBar
@@ -213,25 +246,20 @@ export default function MonitorDevicesList({ monitorId, devices, atLimit, orgId,
         testId="monitor-devices-filter"
       />
       {filter.held && <UnreadableFilterState onClear={filter.clearFilters} testId="monitor-devices-held" />}
-      {!filter.held && (shown.length > 0 || unavailable.length === 0) && (
+      {!filter.held && (shown.length > 0 || unavailable.length === 0) && (everyAction ? (
+        <FixedRowsDeviceList context={hostContext} rows={shown} list={list} onDevicesChanged={facts.retry} />
+      ) : (
         <DeviceListView
+          {...list}
           // A ticked row keeps the organization it had then: start anew when those are read again.
-          key={owners.failed ? 'owners-failed' : 'owners'}
-          listId="monitor-devices"
-          hashPrefix="devices-list"
-          label={t('monitoring:devices.title')}
+          key={!ownersGiven && owners.failed ? 'owners-failed' : 'owners'}
           context={context}
           staticRows={shown}
-          extraColumns={extraColumns}
-          defaultColumns={defaultColumns}
           handlers={offered}
-          rowSelection={factsSettled && !(owners.loading && !owners.known)}
-          pageActions={pageActions}
+          rowSelection={factsSettled && (ownersGiven || !(owners.loading && !owners.known))}
           messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
-          emptyState={<NoMatchState object={t('common:stateParts.objects.devices')} onClearFilters={filter.clearFilters} variant="plain" testId="monitor-devices-no-match" />}
-          testId={TEST_ID}
         />
-      )}
+      ))}
       {!filter.held && unavailable.length > 0 && (
         <section className="space-y-2" aria-labelledby="monitor-devices-unavailable" data-testid="monitor-devices-unavailable">
           <h3 id="monitor-devices-unavailable" className="text-sm font-semibold">

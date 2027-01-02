@@ -3,13 +3,13 @@
  *
  * BullMQ worker that:
  * 1. Prunes old playbook executions in terminal states (completed, failed, rolled_back, cancelled)
- * 2. Marks stale running/waiting executions as cancelled (no update for 2+ hours)
+ * 2. Marks stale running/waiting/pending executions as cancelled (no update for 2+ hours)
  */
 
 import { Queue, Worker, Job } from 'bullmq';
 import * as dbModule from '../db';
 import { playbookExecutions } from '../db/schema';
-import { and, eq, lt, inArray } from 'drizzle-orm';
+import { and, lt, inArray, sql } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import { recordRetentionRun } from '../services/retentionMetrics';
 import { captureException } from '../services/sentry';
@@ -27,6 +27,9 @@ const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
 const QUEUE_NAME = 'playbook-execution-retention';
 const DEFAULT_RETENTION_DAYS = 90;
 const STALE_EXECUTION_HOURS = 2;
+// Both are matched by `DevicePlaybookHistory.tsx` in the web app.
+const STALE_RUN_MESSAGE = `Automatically cancelled: no update for ${STALE_EXECUTION_HOURS}+ hours`;
+const CHAT_RUN_MESSAGE = 'Started in a chat; its end is not recorded.';
 
 let retentionQueue: Queue | null = null;
 
@@ -46,6 +49,38 @@ interface RetentionJobData {
 const TERMINAL_STATUSES = ['completed', 'failed', 'rolled_back', 'cancelled'] as const;
 const STALE_STATUSES = ['running', 'waiting', 'pending'] as const;
 
+/**
+ * A run that Breeze AI started in a chat: the assistant does the steps itself,
+ * so nothing ever records that it began or ended. `playbookActExecutor` stores
+ * `started_at` with its runs, and an agent's own run has neither a user nor a
+ * conversation. `DevicePlaybookHistory.tsx` in the web app tells them apart by
+ * the same facts.
+ */
+const STARTED_IN_A_CHAT = sql`(
+  ${playbookExecutions.status} = 'pending'
+  AND ${playbookExecutions.triggeredBy} = 'ai'
+  AND ${playbookExecutions.startedAt} IS NULL
+  AND ${playbookExecutions.steps} = '[]'::jsonb
+  AND (${playbookExecutions.triggeredByUserId} IS NOT NULL OR ${playbookExecutions.context} ->> 'conversationId' IS NOT NULL)
+)`;
+
+/** Marks the runs without an update for 2+ hours as cancelled, with a reason that is true for each. */
+export async function cancelStaleExecutions(): Promise<void> {
+  const staleCutoff = new Date(Date.now() - STALE_EXECUTION_HOURS * 60 * 60 * 1000);
+  await db
+    .update(playbookExecutions)
+    .set({
+      status: 'cancelled',
+      errorMessage: sql`CASE WHEN ${STARTED_IN_A_CHAT} THEN ${CHAT_RUN_MESSAGE} ELSE ${STALE_RUN_MESSAGE} END`,
+      completedAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .where(and(
+      inArray(playbookExecutions.status, [...STALE_STATUSES]),
+      lt(playbookExecutions.updatedAt, staleCutoff),
+    ));
+}
+
 export function createPlaybookRetentionWorker(): Worker<RetentionJobData> {
   return new Worker<RetentionJobData>(
     QUEUE_NAME,
@@ -60,16 +95,19 @@ export function createPlaybookRetentionWorker(): Worker<RetentionJobData> {
           ? Math.trunc(requested)
           : DEFAULT_RETENTION_DAYS;
 
+        // Each step runs in its own savepoint with its catch outside: a failed
+        // statement would otherwise abort the transaction that both steps share.
+
         // 1. Prune terminal executions older than retention period
         const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
         let pruneError: unknown;
         try {
-          await db
+          await dbModule.withDbTransaction(() => db
             .delete(playbookExecutions)
             .where(and(
               inArray(playbookExecutions.status, [...TERMINAL_STATUSES]),
               lt(playbookExecutions.createdAt, cutoff),
-            ));
+            )));
         } catch (err) {
           pruneError = err;
           console.error('[PlaybookRetention] Failed to prune old executions:', err);
@@ -77,21 +115,9 @@ export function createPlaybookRetentionWorker(): Worker<RetentionJobData> {
         }
 
         // 2. Mark stale non-terminal executions as cancelled
-        const staleCutoff = new Date(Date.now() - STALE_EXECUTION_HOURS * 60 * 60 * 1000);
         let staleError: unknown;
         try {
-          await db
-            .update(playbookExecutions)
-            .set({
-              status: 'cancelled',
-              errorMessage: `Automatically cancelled: no update for ${STALE_EXECUTION_HOURS}+ hours`,
-              completedAt: new Date(),
-              updatedAt: new Date(),
-            })
-            .where(and(
-              inArray(playbookExecutions.status, [...STALE_STATUSES]),
-              lt(playbookExecutions.updatedAt, staleCutoff),
-            ));
+          await dbModule.withDbTransaction(cancelStaleExecutions);
         } catch (err) {
           staleError = err;
           console.error('[PlaybookRetention] Failed to cancel stale executions:', err);

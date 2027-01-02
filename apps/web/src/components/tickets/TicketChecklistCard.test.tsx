@@ -357,14 +357,14 @@ describe('TicketChecklistCard', () => {
     expect(container.textContent).toBe('Add checklist');
   });
 
-  it('marks the All orgs templates in the picker', async () => {
+  it('marks the templates for all organizations in the picker', async () => {
     fetchWithAuth.mockImplementation(
       fakeServer([], [template({ id: 'tpl-shared', orgId: null, partnerId: 'p-1', ownerScope: 'partner' })]),
     );
     render(<TicketChecklistCard ticketId="tk-1" />);
     fireEvent.click(await screen.findByTestId('ticket-checklist-apply-template'));
     const option = await screen.findByTestId('ticket-checklist-template-option-tpl-shared');
-    expect(option.textContent).toMatch(/All orgs/i);
+    expect(option.textContent).toMatch(/All organizations/);
   });
 
   it('POSTs the chosen template with the chosen mode', async () => {
@@ -584,7 +584,7 @@ describe('operator_task items (recipe spec §6.5)', () => {
       );
       render(<TicketChecklistCard ticketId="tk-1" />);
       fireEvent.click(await screen.findByTestId('ticket-checklist-save-template'));
-      expect(screen.getByTestId('ticket-checklist-save-template-submit')).toBeDisabled();
+      expect(screen.getByTestId('ticket-checklist-save-template-submit')).toHaveAttribute('aria-disabled', 'true');
       fireEvent.change(screen.getByTestId('ticket-checklist-save-template-name'), { target: { value: '  Runbook ' } });
       fireEvent.click(screen.getByTestId('ticket-checklist-save-template-submit'));
 

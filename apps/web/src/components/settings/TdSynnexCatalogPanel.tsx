@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Plug } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
+import PermissionFieldset, { useMayChange } from './PermissionFieldset';
+import { useStableT } from '@/lib/i18n/useStableT';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { isApiFailure, extractApiError } from '../../lib/apiError';
 import { showToast } from '../shared/Toast';
@@ -138,6 +140,10 @@ function toMoney(value: string): number | null {
 
 export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () => void }) {
   const { t } = useTranslation('settings');
+  // The callbacks below word their toasts in the language of the moment without being made anew with it.
+  const stableT = useStableT(t);
+  const mayConnect = useMayChange('catalog', 'write', { partnerWide: true });
+  const mayImport = useMayChange('catalog', 'write');
   const [status, setStatus] = useState<IntegrationStatus | null>(null);
   const [config, setConfig] = useState<ConfigForm>(EMPTY_CONFIG);
   const [loading, setLoading] = useState(true);
@@ -187,7 +193,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
       console.error('[td-synnex] status load failed', err);
       // The server's own reason, or nothing: the title already says what failed.
       const message = err instanceof Error ? err.message : '';
-      if (quiet) showToast({ message: message || t('tdSynnexCatalogPanel.tDSYNNEXSettingsFailedToLoad'), type: 'error' });
+      if (quiet) showToast({ message: message || stableT('tdSynnexCatalogPanel.tDSYNNEXSettingsFailedToLoad'), type: 'error' });
       else setLoadError(message);
     } finally {
       setLoading(false);
@@ -249,14 +255,14 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
             },
           }),
         }),
-        errorFallback: t('tdSynnexCatalogPanel.tDSYNNEXSettingsFailedToSave'),
-        successMessage: t('tdSynnexCatalogPanel.tDSYNNEXSettingsSaved'),
+        errorFallback: stableT('tdSynnexCatalogPanel.tDSYNNEXSettingsFailedToSave'),
+        successMessage: stableT('tdSynnexCatalogPanel.tDSYNNEXSettingsSaved'),
         onUnauthorized: UNAUTHORIZED,
       });
       setStatus(result.data);
       setConfig(configFromStatus(result.data));
     } catch (err) {
-      handleActionError(err, 'TD SYNNEX settings failed to save.');
+      handleActionError(err, stableT('tdSynnexCatalogPanel.tDSYNNEXSettingsFailedToSave'));
     } finally {
       setSaving(false);
     }
@@ -267,14 +273,14 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
     try {
       const result = await runAction<{ data: IntegrationStatus }>({
         request: () => fetchWithAuth('/catalog/distributors/td-synnex/test', { method: 'POST' }),
-        errorFallback: t('tdSynnexCatalogPanel.tDSYNNEXConnectionTestFailed'),
-        successMessage: t('tdSynnexCatalogPanel.tDSYNNEXConnectionTestSucceeded'),
+        errorFallback: stableT('tdSynnexCatalogPanel.tDSYNNEXConnectionTestFailed'),
+        successMessage: stableT('tdSynnexCatalogPanel.tDSYNNEXConnectionTestSucceeded'),
         onUnauthorized: UNAUTHORIZED,
       });
       setStatus(result.data);
       setConfig(configFromStatus(result.data));
     } catch (err) {
-      handleActionError(err, 'TD SYNNEX connection test failed.');
+      handleActionError(err, stableT('tdSynnexCatalogPanel.tDSYNNEXConnectionTestFailed'));
       void loadStatus(true);
     } finally {
       setTesting(false);
@@ -296,13 +302,13 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
       // Honor the runAction failure contract: a non-2xx status OR an HTTP-200
       // { success:false } body both count as failures (CLAUDE.md no-silent-mutations).
       if (isApiFailure(body, res.status)) {
-        throw new Error(extractApiError(body, t('tdSynnexCatalogPanel.tDSYNNEXSearchFailed')));
+        throw new Error(extractApiError(body, stableT('tdSynnexCatalogPanel.tDSYNNEXSearchFailed')));
       }
       if (seq !== searchSeq.current) return;
       setProducts(body?.data ?? []);
     } catch (err) {
       if (seq !== searchSeq.current) return;
-      showToast({ message: err instanceof Error ? err.message : t('tdSynnexCatalogPanel.tDSYNNEXSearchFailed'), type: 'error' });
+      showToast({ message: err instanceof Error ? err.message : stableT('tdSynnexCatalogPanel.tDSYNNEXSearchFailed'), type: 'error' });
     } finally {
       if (seq === searchSeq.current) setSearching(false);
     }
@@ -320,7 +326,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
     if (!draftProduct || !importForm) return;
     const unitPrice = toMoney(importForm.unitPrice);
     if (unitPrice === null) {
-      showToast({ message: t('tdSynnexCatalogPanel.enterAValidSellPrice'), type: 'error' });
+      showToast({ message: stableT('tdSynnexCatalogPanel.enterAValidSellPrice'), type: 'error' });
       return;
     }
     setImporting(true);
@@ -343,15 +349,15 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
             },
           }),
         }),
-        errorFallback: t('tdSynnexCatalogPanel.tDSYNNEXItemImportFailed'),
-        successMessage: t('tdSynnexCatalogPanel.imported', { name: importForm.name.trim() }),
+        errorFallback: stableT('tdSynnexCatalogPanel.tDSYNNEXItemImportFailed'),
+        successMessage: stableT('tdSynnexCatalogPanel.imported', { name: importForm.name.trim() }),
         onUnauthorized: UNAUTHORIZED,
       });
       setDraftProduct(null);
       setImportForm(null);
       if (onImported) onImported();
     } catch (err) {
-      handleActionError(err, 'TD SYNNEX item import failed.');
+      handleActionError(err, stableT('tdSynnexCatalogPanel.tDSYNNEXItemImportFailed'));
     } finally {
       setImporting(false);
     }
@@ -391,6 +397,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
         </div>
       </div>
 
+      <PermissionFieldset allowed={mayConnect} className="space-y-4">
       <div className="grid gap-3 md:grid-cols-2">
         <label className="text-xs font-medium">
           {t('tdSynnexCatalogPanel.baseURL')}<input
@@ -503,7 +510,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
           type="button"
           onClick={() => void saveConfig()}
           disabled={saving || !config.baseUrl.trim()}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
           data-testid="td-synnex-save"
         >
           {saving ? t('tdSynnexCatalogPanel.saving') : t('tdSynnexCatalogPanel.saveSettings')}
@@ -518,6 +525,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
           {testing ? t('tdSynnexCatalogPanel.testing') : t('tdSynnexCatalogPanel.testConnection')}
         </button>
       </div>
+      </PermissionFieldset>
 
       <div className="space-y-3 border-t pt-4">
         <div className="flex flex-col gap-2 sm:flex-row">
@@ -563,13 +571,13 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
                   <td className="px-3 py-2">{product.cost ? `${product.currency ?? t('tdSynnexCatalogPanel.uSD')} ${product.cost}` : t('tdSynnexCatalogPanel.nA')}</td>
                   <td className="px-3 py-2">{product.availability ?? t('tdSynnexCatalogPanel.nA')}</td>
                   <td className="px-3 py-2 text-right">
-                    <button
+                    {mayImport && <button
                       type="button"
                       onClick={() => openImport(product)}
                       className="text-sm text-primary hover:underline"
                       data-testid={`td-synnex-import-open-${product.sourceProductId}`}
                     >
-                      {t('tdSynnexCatalogPanel.import')}</button>
+                      {t('tdSynnexCatalogPanel.import')}</button>}
                   </td>
                 </tr>
               ))}
@@ -638,8 +646,9 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
                   className={`text-xs font-medium ${negative ? 'text-red-600' : 'text-muted-foreground'}`}
                   data-testid="td-synnex-import-margin"
                 >
-                  {formatMarginSummary(breakdown, partnerCurrency)}
-                  {negative ? ' — selling below cost' : ''}
+                  {negative
+                    ? t('tdSynnexCatalogPanel.belowCost', { summary: formatMarginSummary(breakdown, partnerCurrency) })
+                    : formatMarginSummary(breakdown, partnerCurrency)}
                 </p>
               );
             })()}
@@ -648,7 +657,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
                 type="button"
                 onClick={() => void importProduct()}
                 disabled={importing || !importForm.name.trim() || toMoney(importForm.unitPrice) === null}
-                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
                 data-testid="td-synnex-import-save"
               >
                 {importing ? t('tdSynnexCatalogPanel.importing') : t('tdSynnexCatalogPanel.importItem')}

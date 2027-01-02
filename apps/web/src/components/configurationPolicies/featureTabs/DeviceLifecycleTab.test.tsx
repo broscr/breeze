@@ -53,6 +53,11 @@ function savedSettings(call: unknown[]): Record<string, unknown> | undefined {
 }
 
 describe('DeviceLifecycleTab', () => {
+  it('no switch is squeezed beside a long text', () => {
+    render(<DeviceLifecycleTab {...baseProps} />);
+    for (const control of screen.getAllByRole('switch')) expect(control).toHaveClass('shrink-0');
+  });
+
   beforeEach(() => {
     saveMock.mockClear();
     removeMock.mockClear();
@@ -191,5 +196,12 @@ describe('DeviceLifecycleTab', () => {
       expect(hint).toMatch(/until someone deletes them manually/i);
       expect(hint).not.toMatch(/45 days/);
     });
+  });
+});
+
+describe('DeviceLifecycleTab: names', () => {
+  it('names the switch', () => {
+    render(<DeviceLifecycleTab {...baseProps} />);
+    expect(screen.getByRole('switch')).toHaveAccessibleName('Permanently delete removed devices');
   });
 });

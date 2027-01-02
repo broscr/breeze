@@ -9,6 +9,7 @@ import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
 import MaturityBadge from '../shared/MaturityBadge';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
 import { PageHeader } from '../shared/PageHeader';
+import { ListSkeleton } from '../shared/states/LoadingState';
 import { useEventStream } from '../../hooks/useEventStream';
 import PamOverviewTab from './PamOverviewTab';
 import PamRequestsTab from './PamRequestsTab';
@@ -16,6 +17,7 @@ import PamRulesTab from './PamRulesTab';
 import PamSignerGroupsTab from './PamSignerGroupsTab';
 import PamAuditTab from './PamAuditTab';
 import { pamTabOf, type PamTab } from './pamTabs';
+import { UnsavedFormsContext, useUnsavedForms } from '../settings/unsavedForms';
 import type { ReadOutcome } from './useLiveRead';
 
 const ELEVATION_EVENTS = [
@@ -43,8 +45,10 @@ const NO_ANSWER_MS = 20_000;
 export default function PamPage() {
   usePageHistory();
   const { t } = useTranslation('security');
-  // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
-  const [activeTab, setActiveTab] = useHashState<PamTab>('overview', pamTabOf);
+  // SSR-safe hash tab (#2421): null until the address was read, right after the mount and before anything is
+  // painted. No tab is mounted until then: the overview would read for somebody who opens the requests.
+  const [openTab, setActiveTab] = useHashState<PamTab | null>(null, (hash) => pamTabOf(hash) ?? 'overview');
+  const activeTab = openTab ?? 'overview';
   // Bumped on every elevation.* event (debounced); tabs refetch when it changes.
   const [liveTick, setLiveTick] = useState(0);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -87,12 +91,15 @@ export default function PamPage() {
     setLiveTick((tick) => tick + 1);
   }, [startWaiting]);
 
-  const switchTab = useCallback((tab: PamTab) => {
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({ view: activeTab, viewOf: (hash) => pamTabOf(hash) ?? 'overview' });
+  const switchTab = (tab: PamTab) => {
     // The open tab keeps its filters, which follow its name in the address.
     if (tab === activeTab) return;
-    window.location.hash = tab;
-    setActiveTab(tab);
-  }, [activeTab, setActiveTab]);
+    leaveView(() => {
+      window.location.hash = tab;
+      setActiveTab(tab);
+    });
+  };
 
   const { connected, subscribe, unsubscribe } = useEventStream({
     // The stream does not replay events missed while disconnected.
@@ -198,13 +205,19 @@ export default function PamPage() {
       <div role="tabpanel" id={overflowPanelId(activeTab, TAB_TEST_ID)} aria-labelledby={overflowTabId(activeTab, TAB_TEST_ID)}>
         {/* A question about something of the former organization closes with a switch. */}
         <Fragment key={scope}>
-          {activeTab === 'overview' && <PamOverviewTab liveTick={liveTick} onRead={onRead} />}
+          {openTab === null && <ListSkeleton columnCount={4} testId="pam-tab-loading" />}
+          {openTab === 'overview' && <PamOverviewTab liveTick={liveTick} onRead={onRead} />}
           {activeTab === 'requests' && <PamRequestsTab liveTick={liveTick} onRead={onRead} />}
-          {activeTab === 'rules' && <PamRulesTab liveTick={liveTick} onRead={onRead} />}
+          {activeTab === 'rules' && (
+            <UnsavedFormsContext.Provider value={register}>
+              <PamRulesTab liveTick={liveTick} onRead={onRead} />
+            </UnsavedFormsContext.Provider>
+          )}
           {activeTab === 'signer-groups' && <PamSignerGroupsTab liveTick={liveTick} onRead={onRead} />}
           {activeTab === 'audit' && <PamAuditTab liveTick={liveTick} onRead={onRead} />}
         </Fragment>
       </div>
+      {leaveViewDialog}
     </div>
   );
 }

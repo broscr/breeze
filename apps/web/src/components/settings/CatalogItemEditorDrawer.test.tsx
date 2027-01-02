@@ -49,11 +49,11 @@ vi.mock('../catalog/CatalogEnrichButton', async (importActual) => ({
     />
   ),
 }));
-vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
+const refused = vi.hoisted(() => new Set<string>());
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: (resource: string, action: string) => !refused.has(`${resource}:${action}`) }) }));
+const orgs = vi.hoisted(() => ({ all: [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Beta' }] }));
 vi.mock('@/stores/orgStore', () => ({
-  useOrgStore: () => ({
-    organizations: [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Beta' }],
-  }),
+  useOrgStore: () => ({ organizations: orgs.all }),
 }));
 // Per-org pricing is gated on partner scope, read from the JWT claims (not from
 // useOrgStore().partners, which is system-scope-only — #1368). Default to a
@@ -98,6 +98,8 @@ describe('CatalogItemEditorDrawer — per-org pricing (#1368)', () => {
   beforeEach(() => {
     resetPartnerCurrencyCache(); // module-level cache must not leak the previous test's partner currency
     vi.clearAllMocks();
+    refused.clear();
+    orgs.all = [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Beta' }];
     listMock.mockResolvedValue(json({ data: [], nextCursor: null }));
     seedPartner('EUR');
     // Default: a partner-scope user (the audience for per-org pricing).
@@ -117,6 +119,25 @@ describe('CatalogItemEditorDrawer — per-org pricing (#1368)', () => {
     expect(row).toHaveTextContent('Acme');
     expect(screen.getByTestId('catalog-override-price-org-1')).toHaveTextContent('€80.00');
     expect(screen.getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
+  });
+
+  it('the name of an organization is text for a person who may not open it', async () => {
+    refused.add('organizations:read');
+    renderDrawer();
+    expect(await screen.findByTestId('catalog-override-row-org-1')).toHaveTextContent('Acme');
+    expect(screen.queryByRole('link', { name: 'Acme' })).toBeNull();
+  });
+
+  it('many prices can be sorted by organization and have pages', async () => {
+    orgs.all = Array.from({ length: 60 }, (_, i) => ({ id: `org-${i + 1}`, name: `Client ${String(i + 1).padStart(2, '0')}` }));
+    getMock.mockResolvedValue(detail(orgs.all.map((o) => ({ orgId: o.id, unitPrice: '80.00' }))));
+    renderDrawer();
+    fireEvent.change(await screen.findByTestId('catalog-overrides-sort'), { target: { value: 'organization:desc' } });
+    const shown = screen.getAllByTestId(/^catalog-override-row-/);
+    expect(shown.length).toBeLessThan(60);
+    expect(shown[0]).toHaveTextContent('Client 60');
+    fireEvent.click(screen.getByTestId('catalog-overrides-pager-next'));
+    expect(screen.getAllByTestId(/^catalog-override-row-/)[0]).not.toHaveTextContent('Client 60');
   });
 
   it('sets a new override (PUT with a numeric price + currency) and a removable existing one (DELETE)', async () => {
@@ -258,6 +279,36 @@ describe('CatalogItemEditorDrawer — detail load failure (#1944)', () => {
     fireEvent.click(screen.getByTestId('catalog-bundle-add'));
     await waitFor(() => expect(screen.getByTestId('catalog-bundle-item-0')).toHaveTextContent('Second page'));
     expect(screen.getByTestId('catalog-bundle-item-0')).toHaveTextContent('First page');
+  });
+
+  it('names each control of a component by its row', async () => {
+    getMock.mockResolvedValue(json({ data: {
+      item: item({ isBundle: true }), prices: [], overrides: [],
+      components: [{ componentItemId: 'c-1', componentName: 'Router', quantity: '2', showOnInvoice: false }],
+    } }));
+    renderBundle();
+    expect(await screen.findByTestId('catalog-bundle-item-0')).toHaveAccessibleName('Component 1');
+    fireEvent.click(screen.getByTestId('catalog-bundle-add'));
+    expect(screen.getByTestId('catalog-bundle-item-1')).toHaveAccessibleName('Component 2');
+    expect(screen.getByTestId('catalog-bundle-qty-0')).toHaveAccessibleName('Quantity: Router');
+    expect(screen.getByTestId('catalog-bundle-remove-0')).toHaveAccessibleName('Remove component: Router');
+    expect(screen.getByTestId('catalog-bundle-showoninvoice-0')).toHaveAccessibleName('Show this line on the invoice: Router');
+    // Without an item yet, the row has its number.
+    expect(screen.getByTestId('catalog-bundle-remove-1')).toHaveAccessibleName('Remove component: Component 2');
+  });
+
+  it('names the price of each currency and the fields of the image', async () => {
+    getMock.mockResolvedValue(detail([]));
+    render(<CatalogItemEditorDrawer open item={item()} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(await screen.findByTestId('catalog-form-price-0')).toHaveAccessibleName('Unit price: EUR');
+    expect(screen.getByTestId('catalog-form-image-input')).toHaveAccessibleName('Product image');
+    expect(screen.getByTestId('catalog-form-image-url')).toHaveAccessibleName('Address of the product image');
+  });
+
+  it('names the organization of a new price', async () => {
+    getMock.mockResolvedValue(detail([]));
+    render(<CatalogItemEditorDrawer open item={item()} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(await screen.findByTestId('catalog-override-org')).toHaveAccessibleName('Organization for the override price');
   });
 
   it('says so when the items to choose from cannot be read', async () => {

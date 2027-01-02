@@ -17,7 +17,11 @@
     "edit": "Edit",
     "save": "Save",
     "cancel": "Cancel",
-    "retry": "Try again"
+    "retry": "Try again",
+    "moveUpStep": "Move up: {{step}}",
+    "moveDownStep": "Move down: {{step}}",
+    "editStep": "Edit: {{step}}",
+    "deleteStep": "Delete: {{step}}"
   },
   "source": {
     "manual": "Manual",
@@ -52,7 +56,7 @@
   "templates": {
     "title": "Checklist templates",
     "subtitle": "Reusable procedures your technicians can apply to any ticket.",
-    "allOrganizations": "All orgs",
+    "allOrganizations": "All organizations",
     "partnerWideHint": "Applies to every organization you manage, now and in future.",
     "thisOrganizationOnly": "This organization only",
     "scope": "Who can use this template",

@@ -18,7 +18,7 @@ export function ToggleRow({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
+    <div className="flex items-center justify-between gap-4 rounded-md border bg-background px-4 py-3">
       <div>
         <p className="text-sm font-medium">{label}</p>
         <p className="text-xs text-muted-foreground">{description}</p>
@@ -29,7 +29,7 @@ export function ToggleRow({
         aria-checked={checked}
         aria-label={label}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-6 w-11 items-center rounded-full border transition focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${checked ? "bg-emerald-500/80" : "bg-muted"}`}
+        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${checked ? "bg-emerald-500/80" : "bg-muted"}`}
       >
         <span
           className={`inline-block h-5 w-5 rounded-full bg-white transition ${checked ? "translate-x-5" : "translate-x-1"}`}
@@ -66,6 +66,7 @@ export function PathList({
   onRemove,
   placeholder,
   emptyLabel,
+  inputLabel,
   pendingValue,
   onPendingChange,
   backupFolders = false,
@@ -75,6 +76,8 @@ export function PathList({
   onRemove: (value: string) => void;
   placeholder: string;
   emptyLabel: string;
+  /** What the field adds to, in the words of the list's heading. */
+  inputLabel?: string;
   /** Optional controlled pending input so the parent can flush a typed-but-not-added value on save. */
   pendingValue?: string;
   onPendingChange?: (value: string) => void;
@@ -100,11 +103,13 @@ export function PathList({
             e.key === "Enter" && (e.preventDefault(), handleAdd())
           }
           placeholder={placeholder}
+          aria-label={inputLabel}
           className="h-9 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
         />
         <button
           type="button"
           onClick={handleAdd}
+          aria-label={inputLabel ? `${i18n.t("common:actions.add")}: ${inputLabel}` : undefined}
           className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted"
         >
           <Plus className="h-3.5 w-3.5" />
@@ -124,7 +129,7 @@ export function PathList({
                   <button
                     type="button"
                     onClick={() => onRemove(item)}
-                    aria-label={i18n.t("common:actions.remove")}
+                    aria-label={`${i18n.t("common:actions.remove")}: ${item}`}
                     className="ml-2 rounded p-1 hover:bg-muted"
                   >
                     <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />

@@ -5,31 +5,6 @@
     "hoursAgo": "Vor {{count}}h",
     "daysAgo": "Vor {{count}}d"
   },
-  "alertCorrelationView": {
-    "tryAgain": "Versuchen Sie es erneut",
-    "alertCorrelation": "Alarmkorrelation",
-    "visualizeRelatedAlertsAndConfirmRootCause": "Visualisieren Sie zugehörige Warnungen und bestätigen Sie Ursachenketten.",
-    "bulkAcknowledge": "Massenbestätigung",
-    "alertSelection": "Alarmauswahl",
-    "autoLoadFromContext": "Automatisch aus Kontext laden",
-    "correlationSummary": "Korrelationszusammenfassung",
-    "relatedAlerts": "Verwandte Warnungen",
-    "rootCauseConfidence": "Grundursache für Vertrauen",
-    "lastUpdate": "Letztes Update",
-    "correlationDiagram": "Korrelationsdiagramm",
-    "rootCauseAlert": "Grundursachenwarnung",
-    "confidence": "% Vertrauen",
-    "noCorrelationsFoundForThisAlert": "Für diese Warnung wurden keine Korrelationen gefunden.",
-    "correlationList": "Korrelationsliste",
-    "relatedAlert": "Verwandte Warnung",
-    "type": "Typ",
-    "confidence2": "Vertrauen",
-    "noCorrelationsFound": "Keine Korrelationen gefunden.",
-    "timelineView": "Zeitleistenansicht",
-    "noTimelineEventsAvailable": "Keine Timeline-Ereignisse verfügbar.",
-    "noAlertSelected": "Keine Warnung ausgewählt",
-    "confidenceValue": "{{confidence}} % Konfidenz"
-  },
   "alertDetailPage": {
     "externalTickets": "Externe Tickets",
     "externalTicketsFailedToLoad": "Externe Tickets konnten nicht geladen werden.",
@@ -82,6 +57,8 @@
     },
     "createPsaTicket": "PSA-Ticket erstellen",
     "psaTicketRequested": "PSA-Ticket angefordert",
+    "psaTicketExists": "Für diesen Alarm gibt es bereits ein PSA-Ticket: {{number}}.",
+    "psaTicketNotRequested": "Es wurde kein neues PSA-Ticket angefordert. Status der früheren Anforderung für diesen Alarm: {{state}}.",
     "failedToCreatePsaTicket": "PSA-Ticket konnte nicht angefordert werden",
     "lifecycleLine": {
       "text": "{{rearm}} · Abklingzeit {{minutes}} Min. ({{source}})",
@@ -230,6 +207,7 @@
     "resolveAlert": "Lösen: {{title}}",
     "suppressAlert": "Unterdrücken: {{title}}",
     "createTicketFor": "Ticket erstellen: {{title}}",
+    "createPsaTicketFor": "PSA-Ticket erstellen: {{title}}",
     "dismissAlert": "Verwerfen: {{title}}",
     "severityLabel": {
       "critical": "Kritisch",
@@ -470,7 +448,7 @@
     "feedbackFailed": "Feedback konnte nicht gespeichert werden",
     "feedbackBy": "Feedback von {{name}}",
     "hideNoise": "KI-Rauschen ausblenden",
-    "suggestionPending": "KI hat eine Aktion vorgeschlagen — in Freigaben prüfen",
+    "suggestionPending": "KI hat eine Aktion vorgeschlagen — in Aktionsfreigaben prüfen",
     "none": "Noch keine KI-Einschätzung"
   },
   "alertsPage": {
@@ -531,7 +509,8 @@
     "bulkConfirmQuestion_other": "{{action}} {{count}} Alarme?",
     "subtitle": "Überwachen Sie Warnungen auf Ihren Geräten. Schwellenwerte werden unter <monitors>Monitore</monitors> festgelegt und über <policies>Konfigurationsrichtlinien</policies> an Kunden ausgerollt.",
     "failedToFetchSummary": "Die Anzahl der Warnungen konnte nicht gelesen werden.",
-    "dismissedAlertsAreHiddenWarranty": "Verworfene Warnungen verschwinden aus der Liste und können nicht wieder aktiviert werden. Um sie zu sehen, filtern Sie nach Status. Ein Garantieablauf löst für dasselbe Enddatum keine Warnung mehr aus; andere Warnungen können neu entstehen, wenn ihre Bedingung wieder eintritt."
+    "dismissedAlertsAreHiddenWarranty": "Verworfene Warnungen verschwinden aus der Liste und können nicht wieder aktiviert werden. Um sie zu sehen, filtern Sie nach Status. Ein Garantieablauf löst für dasselbe Enddatum keine Warnung mehr aus; andere Warnungen können neu entstehen, wenn ihre Bedingung wieder eintritt.",
+    "noDevicesAskAdministrator": "Noch keine Geräte, die Sie sehen können. Bitten Sie einen Administrator, eines hinzuzufügen."
   },
   "alertsSummary": {
     "vsYesterday": "vs. gestern:",
@@ -566,6 +545,7 @@
     "loading": "Zustellungseinstellungen werden geladen…",
     "loadFailed": "Zustellungseinstellungen konnten nicht geladen werden.",
     "refreshFailed": "Die Zustellungseinstellungen konnten nicht erneut gelesen werden. Die Anzeige ist möglicherweise veraltet.",
+    "permissionMissing": "Sie können dies lesen, aber nicht ändern. Zum Ändern der Alarmzustellung ist die Berechtigung zum Schreiben von Alarmen (alerts:write) erforderlich.",
     "discardTitle": "Änderungen an diesem Kanal verwerfen?",
     "discardMessage": "Ihre Eingaben wurden nicht gespeichert.",
     "discardConfirm": "Änderungen verwerfen",
@@ -590,6 +570,7 @@
     "routing": {
       "everythingElse": "Alles andere",
       "everythingElseHint": "Fängt jede Warnung ab, auf die keine Zeile darüber passt. Kanäle leeren für „nur Posteingang“.",
+      "defaultNotShown": "Wohin diese Alarme gehen, sehen nur Personen, deren Zugriff nicht auf einige Standorte beschränkt ist.",
       "inboxOnly": "Nur Posteingang",
       "deletedChannel": "Gelöschter Kanal",
       "noLiveChannels": "Keine vorhandenen Kanäle",
@@ -610,6 +591,7 @@
       "editDefault": "„Alles andere“ bearbeiten",
       "priority": "Priorität (niedriger läuft zuerst)",
       "leaveEmptyForAll": "Leer lassen, um alle zu treffen",
+      "siteMissing": "Wählen Sie mindestens einen Ihrer Standorte aus.",
       "defaultSaved": "Zeile „Alles andere“ gespeichert",
       "failedToSaveDefault": "Zeile „Alles andere“ konnte nicht gespeichert werden",
       "deleteConfirm": "Weiterleitungsregel „{{name}}“ löschen?",
@@ -628,6 +610,7 @@
       "occurrenceLimit": "Eine Richtlinie darf höchstens 50 Benachrichtigungen senden.",
       "new": "Neue Eskalationsrichtlinie",
       "edit": "Eskalationsrichtlinie bearbeiten",
+      "view": "Eskalationsrichtlinie ansehen",
       "emptyTitle": "Noch keine Eskalationsrichtlinien",
       "emptyDescription": "Eine Richtlinie sendet Folgebenachrichtigungen, solange eine Warnung unbestätigt bleibt.",
       "steps": "Schritte",
@@ -655,7 +638,14 @@
       "timesRange": "Geben Sie eine ganze Zahl von 1–10 Wiederholungen ein.",
       "targetRequired": "Wählen Sie pro Schritt mindestens einen Kanal oder Benutzer aus.",
       "usersMissing": "Die Benutzerliste wurde noch nicht gelesen.",
-      "stepsInvalid": "Korrigieren Sie die Schritte mit roter Meldung: {{steps}}."
+      "stepsInvalid": "Korrigieren Sie die Schritte mit roter Meldung: {{steps}}.",
+      "deletedChannelSteps_one": "Gelöschter Kanal in Schritt {{steps}}",
+      "deletedChannelSteps_other": "Gelöschter Kanal in den Schritten {{steps}}"
+    },
+    "actions": {
+      "editNamed": "Bearbeiten: {{name}}",
+      "deleteNamed": "Löschen: {{name}}",
+      "viewNamed": "Anzeigen: {{name}}"
     }
   },
   "correlatedAlertGroups": {
@@ -820,6 +810,7 @@
     "unknown": "Unbekannt"
   },
   "createTicketFromAlertDialog": {
+    "addAlertToExistingTicket": "Warnung zu einem vorhandenen Ticket hinzufügen",
     "createTicketFromAlert": "Ticket aus Benachrichtigung erstellen",
     "close": "Schließen",
     "couldnTCheckForExistingTicketsOn": "Bei dieser Warnung konnte nicht nach vorhandenen Tickets gesucht werden – möglicherweise ist bereits ein Duplikat geöffnet.",
@@ -830,7 +821,18 @@
     "ticketCreated": "Ticket erstellt",
     "openTicketWarning": "Für diese Warnung ist bereits das Ticket {{ticket}} geöffnet. Das Erstellen eines weiteren ist zulässig, es kann jedoch zu doppelter Arbeit kommen.",
     "creating": "Erstellen…",
-    "createTicket": "Ticket erstellen"
+    "createTicket": "Ticket erstellen",
+    "target": "Wohin die Arbeit geht",
+    "targetNew": "Neues Ticket erstellen",
+    "targetExisting": "Zu einem vorhandenen Ticket hinzufügen",
+    "ticketsLoading": "Organisation der Warnung wird geladen…",
+    "ticketsFailed": "Die Organisation der Warnung konnte nicht geladen werden. Ihre Tickets lassen sich daher nicht durchsuchen.",
+    "addToTicket": "Zum Ticket hinzufügen",
+    "adding": "Wird hinzugefügt…",
+    "added": "Warnung zum Ticket {{ticket}} hinzugefügt",
+    "addFailed": "Die Warnung konnte nicht zum Ticket hinzugefügt werden.",
+    "alreadyLinked": "Die Warnung ist bereits mit diesem Ticket verknüpft.",
+    "chooseTicket": "Ticket, zu dem die Warnung hinzugefügt wird"
   },
   "notificationChannelForm": {
     "channelName": "Kanalname",
@@ -841,6 +843,8 @@
     "channelTypeLocked": "Der Typ eines Kanals kann nicht geändert werden. Erstellen Sie stattdessen einen neuen Kanal.",
     "emailConfiguration": "E-Mail-Konfiguration",
     "addRecipient": "Empfänger hinzufügen",
+    "recipientNumber": "Empfänger {{number}}",
+    "phoneNumber": "Telefonnummer {{number}}",
     "emailExampleCom": "email@example.com",
     "slackConfiguration": "Slack-Konfiguration",
     "webhookUrl": "Webhook URL",
@@ -963,7 +967,11 @@
       "phoneFormat": "Die Telefonnummer muss im E.164-Format vorliegen (z. B. +1234567890).",
       "allPhoneFormat": "Alle SMS-Telefonnummern müssen das E.164-Format verwenden (z. B. +1234567890).",
       "fromPhoneFormat": "Die Absendernummer muss im E.164-Format vorliegen (z. B. +1234567890)."
-    }
+    },
+    "headerNumber": "Kopfzeile {{number}}",
+    "headerKeyNumber": "Kopfzeile {{number}}: Schlüssel",
+    "headerValueNumber": "Kopfzeile {{number}}: Wert",
+    "removeNamed": "Entfernen: {{name}}"
   },
   "notificationChannelList": {
     "notificationChannels": "Benachrichtigungskanäle",
@@ -979,8 +987,8 @@
     "sms": "SMS",
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "Keine Benachrichtigungskanäle gefunden. Versuchen Sie, Ihre Suche oder Filter anzupassen.",
-    "noChannelsYet": "Noch keine Benachrichtigungskanäle. Erstellen Sie einen, um Benachrichtigungen per E-Mail, Slack, Teams oder Webhook zu senden.",
-    "partnerWideChannelReceivesAlertsFromEvery": "Partnerweiter Kanal – empfängt Benachrichtigungen von jeder Organisation",
+    "noChannelsYet": "Noch keine Benachrichtigungskanäle. Erstellen Sie einen für E-Mail, Slack, Teams oder einen Webhook und wählen Sie ihn danach in einer Routing-Regel aus.",
+    "partnerWideChannelReceivesAlertsFromEvery": "Partnerweiter Kanal: Jede Organisation kann ihn nutzen. Er stellt Warnungen zu, sobald er in einer Routing-Regel oder in der Zeile „Alles andere“ ausgewählt ist.",
     "testing": "Testen...",
     "test": "Testen",
     "editChannel": "Kanal bearbeiten",
@@ -1016,7 +1024,13 @@
       "sms": "SMS",
       "pushover": "Pushover"
     },
-    "typeLabel": "Typ"
+    "typeLabel": "Typ",
+    "testNamed": "Testen: {{name}}",
+    "testingNamed": "Test läuft: {{name}}",
+    "editNamed": "Bearbeiten: {{name}}",
+    "deleteNamed": "Löschen: {{name}}",
+    "noAlertsYet": "Erhält noch keine Warnungen, außer von einem Monitor, der ihn selbst nennt: Keine aktive Routing-Zeile wählt ihn aus. Benachrichtigungen in Breeze kommen trotzdem an.",
+    "goToRouting": "Zur Weiterleitung"
   },
   "notificationChannelsPage": {
     "loadingNotificationChannels": "Benachrichtigungskanäle werden geladen...",
@@ -1078,7 +1092,13 @@
     "deleteEmptiesRoutingRules_other": "{{count}} Weiterleitungsregeln bleiben ohne Kanäle: {{names}}",
     "deleteReducesRoutingRules_one": "Außerdem aus {{count}} Weiterleitungsregel entfernt: {{names}}",
     "deleteReducesRoutingRules_other": "Außerdem aus {{count}} Weiterleitungsregeln entfernt: {{names}}",
-    "deleteRoutingImpactFailed": "Es konnte nicht geprüft werden, welche Weiterleitungsregeln diesen Kanal nutzen. Das Löschen kann Regeln ohne Kanäle zurücklassen.",
+    "deleteHiddenRules_one": "{{count}} Weiterleitungsregel, die Sie nicht sehen können, verliert diesen Kanal.",
+    "deleteHiddenRules_other": "{{count}} Weiterleitungsregeln, die Sie nicht sehen können, verlieren diesen Kanal.",
+    "deleteStopsPolicies_one": "{{count}} Eskalationsrichtlinie benachrichtigt nicht mehr darüber: {{names}}",
+    "deleteStopsPolicies_other": "{{count}} Eskalationsrichtlinien benachrichtigen nicht mehr darüber: {{names}}",
+    "deleteHiddenPolicies_one": "Wird auch in {{count}} Eskalationsrichtlinie verwendet, die Sie nicht sehen können.",
+    "deleteHiddenPolicies_other": "Wird auch in {{count}} Eskalationsrichtlinien verwendet, die Sie nicht sehen können.",
+    "deleteRoutingImpactFailed": "Es konnte nicht geprüft werden, welche Weiterleitungsregeln und Eskalationsrichtlinien diesen Kanal nutzen. Nach dem Löschen haben einige davon möglicherweise keinen Kanal mehr.",
     "editRoutingRule": "Routing-Regel bearbeiten",
     "newRoutingRule": "Neue Routing-Regel",
     "saveRule": "Regel speichern",
@@ -1147,5 +1167,14 @@
       "source_retired": "Der Monitor gilt für dieses Gerät nicht mehr.",
       "expired": "Die Warnung ist abgelaufen."
     }
+  },
+  "monitorCoverage": {
+    "noneTitle": "Noch überwacht kein Monitor diese Geräte",
+    "noneDescription": "Eine Warnung erscheint nur, wenn ein Monitor ein Problem findet. Hängen Sie einen Monitor an, um mit der Überwachung zu beginnen.",
+    "noneAskAdministrator": "Eine Warnung erscheint nur, wenn ein Monitor ein Problem findet. Bitten Sie einen Administrator, Monitore einzurichten.",
+    "someTitle_one": "{{without}} von {{total}} Organisationen hat keinen Monitor",
+    "someTitle_other": "{{without}} von {{total}} Organisationen haben keinen Monitor",
+    "someDescription": "Keine aktiven Warnungen. Geräte, die kein Monitor überwacht, lösen keine aus.",
+    "unknown": "Es ist nicht bekannt, ob ein Monitor alle diese Geräte überwacht."
   }
 }

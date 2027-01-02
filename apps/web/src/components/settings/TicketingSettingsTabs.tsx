@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
+import AccessDenied from '../shared/AccessDenied';
 import { OverflowTabs, overflowPanelId, overflowTabId, type OverflowTab } from '../shared/OverflowTabs';
 import TicketCategoriesPage from './TicketCategoriesPage';
 import TicketStatusesTab from './TicketStatusesTab';
@@ -82,8 +83,10 @@ function tabFromHash(hash: string): TicketingHubTab | undefined {
 export default function TicketingSettingsTabs() {
   usePageHistory();
   const { t } = useTranslation('settings');
-  const { can } = usePermissions();
+  const { permissions, can } = usePermissions();
   const canReadMailbox = can('ticket_mailbox', 'read');
+  // Both reads of Time capture ask for it.
+  const canReadOrgs = can('organizations', 'read');
 
   // Renamed from `canManageInbound` (M8): the name predates this tab covering
   // Forms/Email/Templates/Time capture. Local derived const only.
@@ -117,8 +120,11 @@ export default function TicketingSettingsTabs() {
 
   const TABS: OverflowTab[] = [
     ...BASE_TABS.filter(({ id }) => offered(id) === id),
-    ...(canManagePartnerTicketing ? PARTNER_ONLY_TABS : []),
+    ...(canManagePartnerTicketing ? PARTNER_ONLY_TABS.filter(({ id }) => id !== 'timeTracking' || canReadOrgs) : []),
   ].map(({ id, labelKey }) => ({ id, label: t(/* i18n-dynamic */ labelKey), icon: null }));
+
+  // Opened by a link, a tab that this person is not offered has no name to take from the strip.
+  const hiddenTab = TABS.some(({ id }) => id === activeTab) ? undefined : PARTNER_ONLY_TABS.find(({ id }) => id === activeTab);
 
   const switchTab = (tab: TicketingHubTab) => {
     const show = () => {
@@ -144,10 +150,12 @@ export default function TicketingSettingsTabs() {
       <div
         role="tabpanel"
         id={overflowPanelId(activeTab, TAB_PREFIX)}
-        aria-labelledby={overflowTabId(activeTab, TAB_PREFIX)}
+        aria-labelledby={hiddenTab ? undefined : overflowTabId(activeTab, TAB_PREFIX)}
+        aria-label={hiddenTab && t(/* i18n-dynamic */ hiddenTab.labelKey)}
         tabIndex={-1}
       >
-      {inboundAccess === 'unresolved' && PARTNER_ONLY_TAB_IDS.includes(activeTab) && (
+      {((inboundAccess === 'unresolved' && PARTNER_ONLY_TAB_IDS.includes(activeTab))
+        || (activeTab === 'timeTracking' && canManagePartnerTicketing && permissions === undefined)) && (
         <div data-testid="ticketing-tab-panel-pending" className="text-sm text-muted-foreground">
           {t('ticketingSettingsTabs.checkingAccess')}
         </div>
@@ -181,7 +189,8 @@ export default function TicketingSettingsTabs() {
           <TicketChecklistTemplatesPage />
         </div>
       )}
-      {activeTab === 'timeTracking' && canManagePartnerTicketing && (
+      {activeTab === 'timeTracking' && canManagePartnerTicketing && permissions !== undefined && !canReadOrgs && <AccessDenied />}
+      {activeTab === 'timeTracking' && canManagePartnerTicketing && canReadOrgs && (
         <div data-testid="ticketing-tab-panel-timeTracking"><TimeTrackingSettingsCard /></div>
       )}
       </div>

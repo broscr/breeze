@@ -23,6 +23,7 @@ vi.mock('../../lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner',
 
 import { useOrgStore, type Organization } from '../../stores/orgStore';
 import SsoProvidersPage from './SsoProvidersPage';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 type Init = { method?: string; body?: string };
 const json = (body: unknown, status = 200) =>
@@ -76,7 +77,7 @@ beforeEach(() => {
 });
 
 const openEdit = async () => {
-  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^Edit:/ }));
   return screen.findByRole('dialog', { name: 'Edit SSO Provider' });
 };
 const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -98,8 +99,8 @@ describe('the lockout question', () => {
       ? new Promise((resolve) => { late = resolve; })
       : json({ data: PREFLIGHT });
     render(<SsoProvidersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Activate' }));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]!);
+    fireEvent.click(await screen.findByRole('button', { name: /^Activate:/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: /^Edit:/ })[0]!);
     fireEvent.click(await screen.findByLabelText(/Enforce SSO-only login/));
     save();
     fireEvent.click(await screen.findByTestId('enforce-lockout-ack'));
@@ -110,19 +111,86 @@ describe('the lockout question', () => {
     expect(screen.getByTestId('enforce-lockout-confirm')).toHaveAttribute('aria-disabled', 'true');
   });
 
+  const STATUS = 'POST /sso/providers/org-p/status';
+  const confirmLockout = async () => {
+    const tick = await screen.findByTestId<HTMLInputElement>('enforce-lockout-ack');
+    // After a refusal it is still set.
+    if (!tick.checked) fireEvent.click(tick);
+    fireEvent.click(screen.getByTestId('enforce-lockout-confirm'));
+  };
+  const askActivate = async () => {
+    answers['GET /sso/providers'] = () => json({ data: [row({ enforceSSO: true })] });
+    answers['POST /sso/providers/enforcement-preflight'] = () => json({ data: PREFLIGHT });
+    const view = render(<SsoProvidersPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Activate:/ }));
+    return view;
+  };
+
+  it('stays until the activation is answered, and after a refusal, which can be tried again', async () => {
+    await askActivate();
+    const answer = pending(STATUS);
+    await confirmLockout();
+    // Nothing closes it, or sends it twice, while it is being sent.
+    fireEvent.click(screen.getByTestId('enforce-lockout-confirm'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByTestId('enforce-lockout-modal')).toBeInTheDocument();
+    expect(calls(STATUS)).toHaveLength(1);
+    expect(screen.getByTestId('enforce-lockout-confirm')).toHaveAttribute('aria-busy', 'true');
+
+    await answer({ error: 'down' }, 500);
+    expect(toasts()).toEqual(['error: down']);
+    expect(screen.getByTestId('enforce-lockout-modal')).toBeInTheDocument();
+    expect(screen.getByTestId('enforce-lockout-ack')).toBeChecked();
+    expect(screen.getByTestId('enforce-lockout-confirm')).not.toHaveAttribute('aria-busy', 'true');
+
+    const second = pending(STATUS);
+    await confirmLockout();
+    expect(calls(STATUS)).toHaveLength(2);
+    await second({ data: {} });
+    expect(screen.queryByTestId('enforce-lockout-modal')).toBeNull();
+  });
+
+  it('can be closed after a refusal', async () => {
+    await askActivate();
+    answers[STATUS] = () => json({ error: 'down' }, 500);
+    await confirmLockout();
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('enforce-lockout-modal')).toBeNull();
+  });
+
+  it('stays over the form when the save is refused, and both go when it is saved', async () => {
+    answers['GET /sso/providers'] = () => json({ data: [row({ status: 'active' })] });
+    answers[DETAILS] = () => json({ data: details({ status: 'active' }) });
+    answers['POST /sso/providers/enforcement-preflight'] = () => json({ data: PREFLIGHT });
+    render(<SsoProvidersPage />);
+    await openEdit();
+    fireEvent.click(screen.getByLabelText(/Enforce SSO-only login/));
+    save();
+    const answer = pending(PATCH);
+    await confirmLockout();
+    await answer({ error: 'down' }, 500);
+    expect(screen.getByTestId('enforce-lockout-modal')).toBeInTheDocument();
+    answers[PATCH] = () => json({ data: {} });
+    await confirmLockout();
+    await waitFor(() => expect(screen.queryByTestId('enforce-lockout-modal')).toBeNull());
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('starts no second activation while one is being checked', async () => {
     answers['GET /sso/providers'] = () => json({ data: [row({ enforceSSO: true }), row({ id: 'p-2', name: 'Second', enforceSSO: true })] });
     const answer = pending('POST /sso/providers/enforcement-preflight');
     render(<SsoProvidersPage />);
-    const [first, second] = await screen.findAllByRole('button', { name: 'Activate' });
+    const [first, second] = await screen.findAllByRole('button', { name: /^Activate:/ });
     fireEvent.click(first!);
     fireEvent.click(second!);
     expect(calls('POST /sso/providers/enforcement-preflight')).toHaveLength(1);
-    expect(second).toBeDisabled();
+    expect(second).toHaveAttribute('aria-disabled', 'true');
     await answer({ data: PREFLIGHT });
     fireEvent.click(await screen.findByTestId('enforce-lockout-ack'));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(second).toBeEnabled());
+    await waitFor(() => expect(second).toHaveAttribute('aria-disabled', 'false'));
   });
 });
 
@@ -233,7 +301,7 @@ describe('a write that ends after another organization was selected', () => {
     rerender(<SsoProvidersPage />);
   };
   const startDelete = async () => {
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Delete:/ }));
     fireEvent.click(await screen.findByTestId('sso-delete-confirm'));
     await waitFor(() => expect(calls('DELETE /sso/providers/org-p')).toHaveLength(1));
   };
@@ -258,6 +326,19 @@ describe('a write that ends after another organization was selected', () => {
     expect(toasts()).toEqual([expect.stringMatching(/^error: .*Contoso Okta.*Access denied/)]);
   });
 
+  it('asks nothing about a provider that was just saved, while the list is read again', async () => {
+    render(<SsoProvidersPage />);
+    await openEdit();
+    type('Provider name', 'Contoso New');
+    await waitFor(() => expect(leavingAsks()).toBe(true));
+    const list = pending('GET /sso/providers');
+    save();
+    await waitFor(() => expect(calls('GET /sso/providers')).toHaveLength(2));
+    await act(async () => {});
+    expect(leavingAsks()).toBe(false);
+    await list({ data: [row()] });
+  });
+
   it('names the saved provider, and leaves the save of the next form alone', async () => {
     const answer = pending(PATCH);
     const { rerender } = render(<SsoProvidersPage />);
@@ -276,14 +357,14 @@ describe('a write that ends after another organization was selected', () => {
     await waitFor(() => expect(calls('PATCH /sso/providers/org-2-p')).toHaveLength(1));
     await answer({ data: {} });
     expect(toasts()).toEqual([expect.stringMatching(/^success: .*Contoso New.*updated/)]);
-    expect(screen.getByTestId('provider-save')).toBeDisabled();
+    expect(screen.getByTestId('provider-save')).toHaveAttribute('aria-disabled', 'true');
     await second({ data: {} });
   });
 
   it('names the provider of a failed activation', async () => {
     const answer = pending('POST /sso/providers/org-p/status');
     const { rerender } = render(<SsoProvidersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Activate' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Activate:/ }));
     await waitFor(() => expect(calls('POST /sso/providers/org-p/status')).toHaveLength(1));
     switchOrg(rerender);
     await answer({ error: 'Provider not found' }, 404);
@@ -293,7 +374,7 @@ describe('a write that ends after another organization was selected', () => {
   it('does not ask for a confirmation that cannot be given any more', async () => {
     const answer = pending('POST /sso/providers/org-p/status');
     const { rerender } = render(<SsoProvidersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Activate' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Activate:/ }));
     await waitFor(() => expect(calls('POST /sso/providers/org-p/status')).toHaveLength(1));
     switchOrg(rerender);
     await answer({ error: 'x', code: 'sso_enforcement_lockout_confirmation_required', preflight: PREFLIGHT }, 409);
@@ -306,7 +387,7 @@ describe('a write that ends after another organization was selected', () => {
     await screen.findByText('Contoso Okta');
     const answer = pending('GET /sso/providers');
     answers['POST /sso/providers/org-p/status'] = () => json({ data: {} });
-    fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Activate:/ }));
     await waitFor(() => expect(calls('GET /sso/providers')).toHaveLength(2));
     // The selection has changed, the page has not been drawn with it yet.
     scopeRef.current = org('org-2');

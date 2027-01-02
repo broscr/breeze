@@ -9,6 +9,12 @@ export type ListSort = NonNullable<ListQueryState['sort']>;
 export const TICKED_CARD_CLASS = 'ring-2 ring-primary/40';
 
 /**
+ * The shade of a head row (`bg-muted/40` over a card) for its cell that stays in view while the table
+ * scrolls: the same colour, but opaque, so that the text below does not shine through.
+ */
+export const STICKY_HEAD_SHADE = 'bg-[color-mix(in_srgb,var(--color-muted)_40%,var(--color-card))]';
+
+/**
  * The row whose record is open. Quiet text on the tint would be too pale in the light theme, so it takes the ink of the row.
  * `opaque` is the same tint for what lies over other content: a card, the cell of the row menu.
  */
@@ -33,6 +39,8 @@ export interface ListRowSelection<Row> {
   onToggleRow(row: Row, shiftKey: boolean): void;
   pageState: PageSelectionState;
   onTogglePage(): void;
+  /** What that box is called where it is not "Select all on this page". */
+  pageLabel?: string;
   /** Why the box for the whole page is off: no row drawn can be ticked. Null or absent: one can. */
   pageReason?: string | null;
   /** The row's name, for "Select <name>". */

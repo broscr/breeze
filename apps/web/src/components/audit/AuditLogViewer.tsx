@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ChevronDown,
@@ -13,11 +13,13 @@ import {
   X
 } from 'lucide-react';
 import { AUDIT_EXPORT_MAX_ROWS } from '@breeze/shared';
+import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
-import AuditLogDetail, { type AuditLogEntry } from './AuditLogDetail';
+import AuditLogDetail, { AuditActorName, AuditResourceName, type AuditLogEntry } from './AuditLogDetail';
 import AuditFilters from './AuditFilters';
 import { AuditCorrectionMark, AuditCorrectsNote, useAuditCorrectionText } from './AuditCorrectionMark';
+import { AuditOrganization } from './AuditOrganization';
 import { AuditResultChip } from './AuditResultChip';
 import {
   appendFilterParams,
@@ -33,13 +35,15 @@ import {
 import { navigateTo } from '@/lib/navigation';
 import { formatAuditDetails, useAuditActionFormatter } from '@/lib/auditFormat';
 import { useAuditResourceTypeFormatter } from '@/lib/auditResourceType';
+import { parseCsv } from '@/lib/csvParse';
 import { downloadBlob } from '@/lib/downloadBlob';
 import { extractApiError } from '@/lib/apiError';
+import { CHIP_TONE } from '../shared/chipTones';
 import { showToast } from '../shared/Toast';
 import { EmptyState } from '../shared/EmptyState';
 import { PageHeader } from '../shared/PageHeader';
 import { ListShownFooter } from '../billing/shared/ListShownFooter';
-import { HistoryTable, type HistoryColumn } from '../history/HistoryTable';
+import { HistoryTable, type HistoryColumn } from '../shared/history/HistoryTable';
 import { MissingValue } from '../shared/states/MissingValue';
 import { ErrorState } from '../shared/states/ErrorState';
 import { NoMatchState } from '../shared/states/NoMatchState';
@@ -54,16 +58,16 @@ import { replaceUrl } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { ACTION_BADGE_CLASS } from './auditPresentation';
-import { auditResourceLink } from './auditResourceLink';
-import { EntityLink } from '../shared/EntityLink';
-import { UserLink } from '../remote/UserLink';
-import { usePermissions } from '@/lib/permissions';
+import { useLinkableUsers } from '../alerts/useLinkableUsers';
+import { useOrgScope } from '@/hooks/useOrgScope';
+import { useOrgStore } from '../../stores/orgStore';
 
 /**
- * `/audit-logs` returns flat entries (string `resource`, JSON-string `details`).
- * `/audit-logs/search` returns the full shape (object `resource`, object
- * `details`, no `resourceType`/`changes`). Normalize to the flat shape at the
- * fetch boundary so the viewer has exactly one entry type.
+ * `/audit-logs` and `/audit-logs/search` send the same `user` and `resource`, each
+ * with its id. The list has its `details` as JSON text, with `resourceType` and
+ * `changes` beside them; the search has `details` as an object and neither of the
+ * two. Normalize at the fetch boundary so the viewer has exactly one entry type.
+ * An older server sends the `resource` of the list as its name alone.
  */
 function normalizeAuditEntry(raw: unknown): AuditLogEntry {
   const e = (raw ?? {}) as Record<string, any>;
@@ -84,6 +88,12 @@ function normalizeAuditEntry(raw: unknown): AuditLogEntry {
 }
 
 const PAGE_SIZE = 25;
+/** The lines of the log in an exported file, without its head and the note that says it was cut. */
+function exportedLines(csv: string): number {
+  const { rows } = parseCsv(csv);
+  return rows.length - (rows.at(-1)?.[0]?.startsWith('INCOMPLETE:') ? 1 : 0);
+}
+
 /** The most reads of `PAGE_SIZE` lines an address can ask for at once. Load more goes on from there. */
 const MAX_RESTORED_PAGES = 20;
 /** The same for a text search: each of its reads searches and counts anew. */
@@ -91,6 +101,7 @@ const MAX_RESTORED_SEARCH_PAGES = 3;
 
 /** The lines read so far, newest first. */
 type Trail = {
+  /** The organization they were asked for; undefined: all of them. */
   orgId: string | undefined;
   entries: AuditLogEntry[];
   /** How many reads brought them. */
@@ -113,10 +124,21 @@ interface AuditLogViewerProps {
   orgId?: string;
 }
 
-export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps) {
+export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogViewerProps) {
   const { t } = useTranslation(['admin', 'common']);
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const { can } = usePermissions();
+  const { permissions, can } = usePermissions();
+  const exportReasonId = useId();
+  /** Why Export Logs is off. Not said while the permissions are still being read. */
+  const exportReason = permissions !== undefined && !can('audit', 'export')
+    ? t('audit.auditLogViewer.exportNoPermission')
+    : null;
+  // With one organization in view the header, or the record around this tab, says whose the entries are.
+  const showOrganization = useOrgScope().scope === 'all' && !ownOrgId;
+  // Everything asked for and shown here belongs to this organization. In a fresh session the header
+  // chooses one only after the first request has gone out.
+  const chosenOrgId = useOrgStore((s) => s.currentOrgId);
+  const orgId = ownOrgId ?? chosenOrgId ?? undefined;
   const formatAuditAction = useAuditActionFormatter();
   const formatResourceType = useAuditResourceTypeFormatter();
   const correctionText = useAuditCorrectionText();
@@ -126,7 +148,12 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   const entries = shown?.entries ?? [];
   const totalCount = shown?.total ?? null;
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
-  const [selectedEntry, setSelectedEntry] = useState<AuditLogEntry | null>(null);
+  const [selected, setSelected] = useState<{ orgId: string | undefined; entry: AuditLogEntry } | null>(null);
+  const selectedEntry = selected && selected.orgId === orgId ? selected.entry : null;
+  // The trail also names people who are not on Settings, Users: of another organization, or removed since.
+  const linkableUsers = useLinkableUsers(
+    (selectedEntry ? [...entries, selectedEntry] : entries).map(({ user }) => (user.role === 'user' ? user.id : null)),
+  );
   // Counts what the detail view was asked to show, so a late answer cannot replace a newer choice.
   const latestSelection = useRef(0);
   const [isLoading, setIsLoading] = useState(true);
@@ -134,10 +161,13 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   const [loadingMore, setLoadingMore] = useState(false);
   /** Further lines could not be read; the ones shown stay. */
   const [moreError, setMoreError] = useState(false);
+  /** What a screen reader hears of the export: that it is made, then its number of lines. The toast says why one failed. */
+  const [exported, setExported] = useState<'running' | number | null>(null);
+  const exportRunning = useRef(false);
   const [showFilters, setShowFilters] = useState(false);
   // Null until the hash is read: nothing is asked for before that.
   const [pageHash, setPageHash] = useHashState<string | null>(null, (hash) => hash);
-  const keyPrefix = orgId ? 'activity.' : '';
+  const keyPrefix = ownOrgId ? 'activity.' : '';
   /** The filters alone: a longer list is not another view. Null until the hash is read. */
   const filterKey = pageHash === null ? null : encodeAuditHash('', { ...parseAuditHash(pageHash, keyPrefix), page: 1 });
   const { page: pagesAsked } = useMemo(() => parseAuditHash(pageHash ?? '', keyPrefix), [pageHash, keyPrefix]);
@@ -307,8 +337,13 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
 
   const selectEntry = (entry: AuditLogEntry | null) => {
     latestSelection.current += 1;
-    setSelectedEntry(entry);
+    setSelected(entry && { orgId, entry });
   };
+  // Another organization: the details that were open do not come back, nor does an entry that is still being read.
+  useEffect(() => () => {
+    latestSelection.current += 1;
+    setSelected(null);
+  }, [orgId]);
 
   /** Shows the entry that the open one corrects, or that corrects it. It can be on another page. */
   const openLinkedEntry = async (id: string) => {
@@ -347,20 +382,12 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
     <div>
       {user.name && (
         <p className="font-medium text-foreground">
-          {/* Only a person has a row in Settings, Users; an agent or a key has an id as well. */}
-          <UserLink id={user.role === 'user' ? user.id : null} name={user.name} />
+          <AuditActorName user={user} linkableUsers={linkableUsers} />
         </p>
       )}
       {user.email && <p className="text-xs text-muted-foreground">{user.email}</p>}
     </div>
   ) : <MissingValue reason="notReported" />;
-
-  const resourceName = (entry: AuditLogEntry) => {
-    const link = auditResourceLink(entry, can);
-    return link
-      ? <EntityLink {...link} name={entry.resource} className="font-medium" />
-      : <span className="font-medium text-foreground">{entry.resource}</span>;
-  };
 
   const detailButton = (entry: AuditLogEntry, className: string) => (
     <button
@@ -432,6 +459,10 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   const handleExportLogs = async () => {
     // The export accepts the same filters as the list (date range, user,
     // action, resource, search) so the file matches what is on screen.
+    if (exportRunning.current) return;
+    exportRunning.current = true;
+    setExported('running');
+    let lines: number | null = null;
     try {
       // Built inside the try: an unparseable custom date throws in
       // computeDateRange and must surface as the export-error toast.
@@ -457,14 +488,20 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
         return;
       }
 
-      downloadBlob(await response.blob(), `audit-logs-${new Date().toISOString().split('T')[0]}.csv`);
+      const file = await response.blob();
+      const count = exportedLines(await file.text());
+      downloadBlob(file, `audit-logs-${new Date().toISOString().split('T')[0]}.csv`);
+      lines = count;
     } catch {
       showToast({ type: 'error', message: stableT('audit.auditLogViewer.errors.export') });
+    } finally {
+      exportRunning.current = false;
+      setExported(lines);
     }
   };
 
-  // Without a count it is not known yet whether the export is cut.
-  const exportNote = isLoading ? null : totalCount !== null && totalCount > AUDIT_EXPORT_MAX_ROWS
+  // Without a count it is not known yet whether the export is cut. Who may not export is told that instead.
+  const exportNote = isLoading || exportReason ? null : totalCount !== null && totalCount > AUDIT_EXPORT_MAX_ROWS
     ? t('audit.auditLogViewer.exportCut', {
         limit: formatNumber(AUDIT_EXPORT_MAX_ROWS),
         total: formatNumber(totalCount),
@@ -499,7 +536,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
           type="button"
           onClick={handleClearFilters}
           data-testid="audit-clear-filters"
-          className="inline-flex h-10 items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-3 text-sm font-medium text-rose-600 hover:bg-rose-100"
+          className={cn('inline-flex h-10 items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-destructive/20', CHIP_TONE.danger)}
         >
           <X className="h-3.5 w-3.5" />
           {t('audit.auditLogViewer.clear')}
@@ -525,6 +562,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
       // Newest first is the order of the whole trail. The page holds the start of it,
       // so an order by another column would sort that part only and is not offered.
       sortDisabledReason: t('audit.auditLogViewer.newestFirst'),
+      fixedOrder: 'desc',
       card: 'subtitle',
       cell: (entry) => (
         <div className="flex items-center gap-2 py-2">
@@ -541,11 +579,19 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
           <div>
             <p className="font-medium text-foreground">{formatDateTime(entry.timestamp, { timeZone: timezone })}</p>
             <p className="text-xs text-muted-foreground">{formatResourceType(entry.resourceType)}</p>
+            {/* In the first column: further right it is outside the frame on a laptop. */}
+            {detailButton(entry, 'whitespace-nowrap text-xs')}
           </div>
         </div>
       ),
       cardCell: (entry) => [formatDateTime(entry.timestamp, { timeZone: timezone }), formatResourceType(entry.resourceType)].filter(Boolean).join(' · '),
     },
+    ...(showOrganization ? [{
+      id: 'organization',
+      label: t('common:labels.organization'),
+      cell: (entry: AuditLogEntry) => <div className="max-w-32 2xl:max-w-48"><AuditOrganization orgId={entry.orgId} scope={entry.scope} /></div>,
+      cardCell: (entry: AuditLogEntry) => <AuditOrganization orgId={entry.orgId} scope={entry.scope} />,
+    }] : []),
     {
       id: 'user',
       label: t('audit.auditLogViewer.columns.user'),
@@ -599,20 +645,15 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
       cell: (entry) => entry.resource ? (
         <div className="flex items-center gap-2">
           <Server className="h-4 w-4 shrink-0 text-muted-foreground" />
-          {resourceName(entry)}
+          <AuditResourceName entry={entry} />
         </div>
       ) : missing,
-      cardCell: (entry) => entry.resource ? resourceName(entry) : missing,
+      cardCell: (entry) => entry.resource ? <AuditResourceName entry={entry} /> : missing,
     },
     {
       id: 'details',
       label: t('audit.auditLogViewer.columns.details'),
-      cell: (entry) => (
-        <div className="flex flex-col gap-2">
-          <p className="max-w-[260px] truncate text-muted-foreground">{formatAuditDetails(entry.details) || missing}</p>
-          {detailButton(entry, 'text-xs')}
-        </div>
-      ),
+      cell: (entry) => <p className="max-w-[260px] truncate text-muted-foreground">{formatAuditDetails(entry.details) || missing}</p>,
       // Cut after a few lines: both buttons of the card show all of it.
       cardCell: (entry) => <p className="line-clamp-3 text-muted-foreground">{formatAuditDetails(entry.details) || missing}</p>,
     },
@@ -638,21 +679,29 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
     <>
       {filterButtons}
       {!error && (
-        <button
-          type="button"
-          onClick={handleExportLogs}
-          className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          <List className="h-4 w-4" />
-          {t('audit.auditLogViewer.exportLogs')}
-        </button>
+        <div className="flex flex-col gap-1">
+          <button
+            type="button"
+            onClick={exportReason ? undefined : handleExportLogs}
+            // Not `disabled`: the reason must be found with the keyboard too.
+            aria-disabled={exportReason || exported === 'running' ? true : undefined}
+            aria-busy={exported === 'running' || undefined}
+            aria-describedby={exportReason ? exportReasonId : undefined}
+            title={exportReason ?? undefined}
+            className="inline-flex h-10 items-center gap-2 self-start rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:opacity-50"
+          >
+            <List className="h-4 w-4" />
+            {t('audit.auditLogViewer.exportLogs')}
+          </button>
+          {exportReason && <p id={exportReasonId} className="max-w-60 text-xs text-muted-foreground">{exportReason}</p>}
+        </div>
       )}
     </>
   );
 
   return (
     <div className="space-y-6">
-      {orgId ? (
+      {ownOrgId ? (
         <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>
       ) : (
         <PageHeader
@@ -661,6 +710,12 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
           actions={actions}
         />
       )}
+
+      <p role="status" className="sr-only" data-testid="audit-export-status">
+        {exported === 'running'
+          ? t('audit.auditLogViewer.exportRunning')
+          : exported !== null && t('audit.auditLogViewer.exportDone', { count: exported, formatted: formatNumber(exported) })}
+      </p>
 
       {exportNote && (
         <p className="text-sm text-muted-foreground" data-testid="audit-export-note">{exportNote}</p>
@@ -746,6 +801,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
       {selectedEntry && (
         <AuditLogDetail
           entry={selectedEntry}
+          linkableUsers={linkableUsers}
           isOpen={Boolean(selectedEntry)}
           timezone={timezone}
           onClose={() => selectEntry(null)}

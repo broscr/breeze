@@ -4,14 +4,16 @@ import '@/lib/i18n';
 import { ScrollText, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { DeviceCell } from '../shared/list';
 import ReadFailed from '../shared/ReadFailed';
-import { HistoryTable, type HistoryColumn } from '../history/HistoryTable';
+import { HistoryTable, type HistoryColumn } from '../shared/history/HistoryTable';
 import { MissingValue, NoMatchState, ReadRegion, loadErrorFromThrown, useRead } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
 import { RowOrganization, useShowRowOrganization } from '../security/RowOrganization';
 import { usePermissions } from '@/lib/permissions';
+import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
 import { useHashParams } from '@/lib/useHashParams';
 import DnsEventFilterBar from './DnsEventFilterBar';
 import DomainRuleDialog, { type DomainRuleRequest } from './DomainRuleDialog';
@@ -133,10 +135,12 @@ export default function DnsSecurityEventsTab() {
   const countKey = filters.action === 'blocked'
     ? (totalCapped ? 'dnsSecurityDnsSecurityEventsTab.blockedEventCountCapped' : 'dnsSecurityDnsSecurityEventsTab.blockedEventCount')
     : (totalCapped ? 'dnsSecurityDnsSecurityEventsTab.eventCountCapped' : 'dnsSecurityDnsSecurityEventsTab.eventCount');
-  const mayChange = can('organizations', 'write');
+  const siteLimited = useSiteLimit() === 'limited';
+  useCloseWhenSiteLimited(siteLimited, rule !== null, () => setRule(null));
+  const mayChange = can('organizations', 'write') && !siteLimited;
   const columns: HistoryColumn<DnsEvent>[] = [
     {
-      id: 'when', label: t('dnsSecurityDnsSecurityEventsTab.table.when'), card: 'subtitle',
+      id: 'when', label: t('dnsSecurityDnsSecurityEventsTab.table.when'), card: 'subtitle', fixedOrder: 'desc',
       cell: (e) => <span className="whitespace-nowrap text-xs text-muted-foreground">{formatDateTime(e.timestamp)}</span>,
     },
     {
@@ -187,8 +191,8 @@ export default function DnsSecurityEventsTab() {
               ? t('dnsSecurityDnsSecurityEventsTab.loading')
               : t(/* i18n-dynamic */ countKey, {
                   count: total,
-                  shown: events.length.toLocaleString(),
-                  total: total.toLocaleString(),
+                  shown: formatNumber(events.length),
+                  total: formatNumber(total),
                 })}
           </p>
           )}
@@ -280,7 +284,7 @@ export default function DnsSecurityEventsTab() {
         )}
       </ReadRegion>
 
-      {rule && <DomainRuleDialog request={rule} onClose={() => setRule(null)} />}
+      {mayChange && rule && <DomainRuleDialog request={rule} onClose={() => setRule(null)} />}
     </div>
   );
 }

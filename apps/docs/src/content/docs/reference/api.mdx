@@ -411,6 +411,7 @@ Create alert conditions with `POST /monitor-definitions`, or use the AI tool
 |---|---|---|
 | `GET` | `/monitor-definitions` | List monitor definitions |
 | `POST` | `/monitor-definitions` | Create a monitor definition |
+| `GET` | `/monitor-definitions/coverage` | For each organization in which you can see a device: `watched` is `yes`, `no` or `unknown`. Optional `orgId`, `siteId`, `monitors=all\|recommended` |
 | `GET` | `/monitor-definitions/:id` | Get a monitor definition |
 | `PATCH` | `/monitor-definitions/:id` | Update a monitor definition |
 | `DELETE` | `/monitor-definitions/:id` | Delete a monitor definition |
@@ -1119,7 +1120,8 @@ Selected catalog and billing operations. Resource CRUD follows the standard REST
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/catalog/enrich` | AI-draft a catalog item's fields from a product name or SKU (returns a draft to review; writes nothing) |
-| `POST` | `/invoices/bulk-issue` | Issue multiple draft invoices |
+| `GET` | `/invoices/bulk-time-changes?ids=…` | For up to 50 invoices, the drafts in which time or parts changed since they were made (`changes`; `data` names only the hours) |
+| `POST` | `/invoices/bulk-issue` | Issue multiple draft invoices. A draft in which something changed needs an answer in `timeChanges`; without one it is not issued and is named in `leftOutForHours`. `notIssued` names every invoice that was not issued |
 | `POST` | `/invoices/bulk-void` | Void multiple invoices (with a shared reason) |
 | `POST` | `/invoices/bulk-delete` | Delete multiple draft invoices |
 | `POST` | `/quotes/bulk-send` | Send multiple draft quotes |
@@ -1390,7 +1392,7 @@ Core ticket CRUD follows the standard REST pattern under `/tickets`. The endpoin
 | `DELETE` | `/tickets/:id` | Soft-delete a ticket. Requires `tickets:manage`. Reversible; by-id operations on a deleted ticket return `404`. |
 | `POST` | `/tickets/:id/restore` | Restore a soft-deleted ticket. Requires `tickets:manage`. |
 | `GET` | `/tickets/:id/merge-preview`, `POST /tickets/:id/merge` | A merge involving a Breeze Assist request is refused with `MERGE_ASSIST_OWNER_MISMATCH` unless both tickets are requests from the same person on the same computer, sent since the computer was last enrolled or moved, and with `MERGE_ASSIST_REPLY_NONCE_CONFLICT` when both hold the same reply. |
-| `POST` | `/tickets/bulk` | Change up to 100 tickets at once. `action` is `assign` (with `assigneeId`, or `null` to unassign), `status` (with `status`; not `resolved`), `priority` (with `priority`: `low`, `normal`, `high` or `urgent`), `category` (with `categoryId`, or `null` for no category), `type` (with `ticketType`: `incident`, `service_request`, `problem` or `change`) or `delete`. `delete` requires `tickets:manage`; the other actions require `tickets:write`. An unknown assignee or category is refused with `400` before any ticket is changed. Returns `updated`, `skipped` and `failed` counts, and `skippedReasons` with the number of tickets per reason code. A ticket that already has the priority, category or type is skipped with `UNCHANGED`. |
+| `POST` | `/tickets/bulk` | Change up to 100 tickets at once. `action` is `assign` (with `assigneeId`, or `null` to unassign), `status` (with `status`; not `resolved`), `priority` (with `priority`: `low`, `normal`, `high` or `urgent`), `category` (with `categoryId`, or `null` for no category), `type` (with `ticketType`: `incident`, `service_request`, `problem` or `change`) or `delete`. `delete` requires `tickets:manage`; the other actions require `tickets:write`. An unknown assignee or category is refused with `400` before any ticket is changed. Returns `updated`, `skipped` and `failed` counts, and `skippedReasons` with the number of tickets per reason code. A ticket that already has the status, priority, category or type is skipped with `UNCHANGED`. An id that is sent twice counts once. |
 | `POST` | `/tickets/:id/attachments` | Upload one file (`multipart/form-data`, field `file`) and get back a **pending** attachment. Requires `tickets:write`. |
 | `GET` | `/tickets/:id/attachments/:attachmentId/content` | Stream an attachment's bytes. Requires `tickets:read`. |
 | `DELETE` | `/tickets/:id/attachments/:attachmentId` | Delete an attachment and its bytes. `tickets:write` for your own pending upload or your own comment's file; `tickets:manage` for anyone else's. `409 ATTACHMENT_DELETE_INCOMPLETE` means the attachment changed while it was being deleted (for example, its ticket moved to another organization): reload the ticket. A delete of an attachment that another request already removed answers `404`. |

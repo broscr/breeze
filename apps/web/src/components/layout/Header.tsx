@@ -27,6 +27,7 @@ import OrgSwitcher from './OrgSwitcher';
 import NotificationCenter from './NotificationCenter';
 import TimerWidget from '../time/TimerWidget';
 import CommandPalette from './CommandPalette';
+import PhoneMenuItems from './PhoneMenuItems';
 import SupportModal from '../support/SupportModal';
 import {
   useAuthStore,
@@ -36,7 +37,9 @@ import {
 } from '../../stores/auth';
 import { useAiStore } from '../../stores/aiStore';
 import { usePermissions } from '../../lib/permissions';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useJwtClaims } from '../../lib/authScope';
+import { useShortcutKeys } from '../../lib/keyboard/shortcutKeys';
 import { claimDock, releaseDock, useDockStore } from '../../stores/dockStore';
 import { useTicketSessionStore } from '../../stores/ticketSessionStore';
 import { useHelpStore } from '../../stores/helpStore';
@@ -74,6 +77,7 @@ interface LogoutBearerLease {
 
 export default function Header() {
   const { t } = useTranslation('common');
+  const keys = useShortcutKeys();
   const [mounted, setMounted] = useState(false);
   const [theme, setTheme] = useState<ThemePreference>('system');
   // Interface density: account-wide preference (breeze.density) shared with
@@ -87,11 +91,13 @@ export default function Header() {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutFailure, setLogoutFailure] = useState<{ message: string } | null>(null);
   const features = useFeaturesStore((s) => s.features);
-  // The billing portal opens for partner and system sessions only (the route
-  // refuses organization scope), so the menu offers it to those alone.
+  const { can } = usePermissions();
+  // The billing portal and the partner's service principals open for partner and
+  // system sessions only (the routes refuse organization scope).
   const jwt = useJwtClaims();
-  const offerBillingPortal = features.billing === true && jwt.status === 'resolved'
+  const aboveOrganizations = jwt.status === 'resolved'
     && (jwt.claims.scope === 'partner' || jwt.claims.scope === 'system');
+  const offerBillingPortal = features.billing === true && aboveOrganizations && can('billing', 'manage');
   const loadFeatures = useFeaturesStore((s) => s.load);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const themeRef = useRef<HTMLDivElement>(null);
@@ -115,7 +121,6 @@ export default function Header() {
   const { isOpen: isAiOpen, toggle: toggleAi } = useAiStore();
   // #6396: POST /ai/sessions requires ai_sessions:use — don't show a button
   // that can only 403 for roles without it (UX only; the route re-checks).
-  const { can } = usePermissions();
   const canUseAi = can('ai_sessions', 'use');
   const replyOpen = useDockStore(s => s.active === 'ticketReply');
   const carried = useTicketSessionStore(s => s.carried);
@@ -124,6 +129,11 @@ export default function Header() {
   const pageTicketId = useTicketSessionStore(s => s.pageTicketId);
   const { isOpen: isHelpOpen, toggle: toggleHelp } = useHelpStore();
   const { isMobileMenuOpen, toggleMobileMenu } = useUiStore();
+  // Below Tailwind's `sm` Breeze AI and Help are in the account menu: with a
+  // running timer their buttons lay over the menu button, the organization and the search.
+  const isPhone = useMediaQuery('(max-width: 639.98px)');
+  // A carried reply takes the place of the theme button there.
+  const themeInMenu = isPhone && carried !== null;
 
   // Mark as mounted after hydration to avoid SSR/client mismatch
   useEffect(() => {
@@ -215,12 +225,12 @@ export default function Header() {
       if (event.key === 'Escape') {
         event.preventDefault();
         setShowThemeMenu(false);
-        themeTriggerRef.current?.focus();
+        (themeInMenu ? userTriggerRef : themeTriggerRef).current?.focus();
       }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [showThemeMenu]);
+  }, [showThemeMenu, themeInMenu]);
 
   // Same focus + Escape handling for the account menu.
   useEffect(() => {
@@ -410,8 +420,10 @@ export default function Header() {
   }
 
   return (
-    <header className="flex h-16 items-center justify-between gap-2 border-b bg-card px-2 sm:px-4 md:px-6">
-      <div className={`flex min-w-0 flex-1 items-center gap-2 transition-opacity duration-150 sm:gap-4 ${mounted ? 'opacity-100' : 'opacity-0'}`}>
+    // max-md:relative: on a phone the panels of the organizations and of the timer
+    // are placed from the edges of the header, which are those of the window.
+    <header className="flex h-16 items-center justify-between gap-2 border-b bg-card px-2 max-md:relative sm:px-4 md:px-6">
+      <div className={`flex min-w-0 flex-1 items-center gap-1 transition-opacity duration-150 sm:gap-4 ${mounted ? 'opacity-100' : 'opacity-0'}`}>
         {/* Hamburger menu — visible only on mobile (< 768px) */}
         <button
           type="button"
@@ -437,17 +449,18 @@ export default function Header() {
         </div>
       </div>
 
-      <div className={`flex shrink-0 items-center gap-1 transition-opacity duration-150 sm:gap-2 ${mounted ? 'opacity-100' : 'opacity-0'}`}>
+      <div className={`flex shrink-0 items-center gap-0.5 transition-opacity duration-150 sm:gap-2 ${mounted ? 'opacity-100' : 'opacity-0'}`}>
         {/* AI Assistant */}
-        {mounted && isAuthenticated && canUseAi && (
+        {mounted && isAuthenticated && canUseAi && !isPhone && (
           <button
             type="button"
             data-tour="ai-assistant"
             data-testid="ai-assistant-toggle"
             onClick={toggleAi}
             className="relative rounded-md p-2 hover:bg-muted transition-colors"
-            title={t('layout.header.aiTitle')}
+            title={t('layout.header.aiTitle', { keys: keys('Shift+A') })}
             aria-label={t('layout.header.ai')}
+            data-dock-toggle
             aria-pressed={isAiOpen}
           >
             <Sparkles className="h-5 w-5" />
@@ -458,13 +471,14 @@ export default function Header() {
         )}
 
         {/* Help & Docs — grouped with the AI assistant as the "assist" tools */}
-        {mounted && isAuthenticated && (
+        {mounted && isAuthenticated && !isPhone && (
           <button
             type="button"
             onClick={toggleHelp}
             className="relative rounded-md p-2 hover:bg-muted transition-colors"
-            title={t('layout.header.helpTitle')}
+            title={t('layout.header.helpTitle', { keys: keys('Shift+H') })}
             aria-label={t('layout.header.help')}
+            data-dock-toggle
             aria-pressed={isHelpOpen}
           >
             <BookOpen className="h-5 w-5" />
@@ -487,6 +501,7 @@ export default function Header() {
             className="relative rounded-md p-2 hover:bg-muted transition-colors"
             title={t('layout.header.ticketReply')}
             aria-label={t('layout.header.ticketReply')}
+            data-dock-toggle
             aria-pressed={replyOpen}
           >
             <MessageSquareReply className="h-5 w-5" />
@@ -512,8 +527,8 @@ export default function Header() {
         {mounted && isAuthenticated && <NotificationCenter />}
 
         {/* Theme Picker */}
-        <div className="relative" ref={themeRef}>
-          <button
+        <div className="relative max-sm:static" ref={themeRef}>
+          {!themeInMenu && <button
             type="button"
             ref={themeTriggerRef}
             onClick={() => setShowThemeMenu(!showThemeMenu)}
@@ -528,10 +543,10 @@ export default function Header() {
               theme === 'system' ? <Monitor className="h-5 w-5" /> :
               <Sun className="h-5 w-5" />
             ) : <Moon className="h-5 w-5" />}
-          </button>
+          </button>}
 
           {showThemeMenu && (
-            <div ref={themePanelRef} className="absolute right-0 top-full z-50 mt-2 w-52 rounded-lg border bg-popover py-1 shadow-lg">
+            <div ref={themePanelRef} className="absolute right-0 top-full z-50 mt-2 w-52 max-sm:right-2 rounded-lg border bg-popover py-1 shadow-lg">
               <p className="px-3 pb-1 pt-1.5 chart-legend-xs font-medium uppercase tracking-wide text-muted-foreground">{t('layout.header.theme')}</p>
               {([
                 { value: 'light' as const, labelKey: 'layout.header.themeOptions.light', Icon: Sun },
@@ -581,12 +596,13 @@ export default function Header() {
             type="button"
             ref={userTriggerRef}
             onClick={() => setShowUserMenu(!showUserMenu)}
-            className="flex items-center gap-2 rounded-md p-2 hover:bg-muted"
+            className="flex items-center gap-2 rounded-md p-0.5 hover:bg-muted sm:p-2"
             title={t('layout.header.accountMenu')}
             aria-label={t('layout.header.accountMenu')}
             aria-expanded={showUserMenu}
             aria-haspopup="true"
             data-testid="account-menu-button"
+            data-tour={isPhone && canUseAi ? 'ai-assistant' : undefined}
           >
             {mounted && resolvedAvatarUrl ? (
               <img
@@ -603,7 +619,7 @@ export default function Header() {
           </button>
 
           {showUserMenu && (
-            <div ref={userPanelRef} className="absolute right-0 top-full z-50 mt-2 w-64 rounded-lg border bg-popover shadow-lg">
+            <div ref={userPanelRef} className="absolute right-0 top-full z-50 mt-2 max-h-[calc(100dvh-4.5rem)] w-64 overflow-y-auto rounded-lg border bg-popover shadow-lg">
               {/* User Info Section */}
               <div className="border-b p-4">
                 <div className="flex items-center gap-3">
@@ -658,26 +674,37 @@ export default function Header() {
                 </a>
               </div>
 
+              {isPhone && isAuthenticated && (
+                <PhoneMenuItems
+                  canUseAi={canUseAi}
+                  onTheme={themeInMenu ? () => setShowThemeMenu(true) : undefined}
+                  onChosen={() => {
+                    setShowUserMenu(false);
+                    userTriggerRef.current?.focus();
+                  }}
+                />
+              )}
+
               {/* Security */}
               <div className="border-t p-1">
                 <p className="px-3 pb-1 pt-1.5 chart-legend-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   {t('nav.sectionSecurity')}</p>
-                <a
+                {can('organizations', 'read') && <a
                   href="/settings/api-keys"
                   className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition hover:bg-muted"
                   onClick={() => setShowUserMenu(false)}
                 >
                   <Key className="h-4 w-4 text-muted-foreground" />
                   <span>{t('layout.header.apiKeys')}</span>
-                </a>
-                <a
+                </a>}
+                {aboveOrganizations && can('organizations', 'read') && <a
                   href="/settings/partner-service-principals"
                   className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition hover:bg-muted"
                   onClick={() => setShowUserMenu(false)}
                 >
                   <Shield className="h-4 w-4 text-muted-foreground" />
                   <span>{t('layout.header.partnerServicePrincipals')}</span>
-                </a>
+                </a>}
                 <a
                   href="/account/devices"
                   className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition hover:bg-muted"
@@ -735,17 +762,17 @@ export default function Header() {
                 </div>
               )}
 
-              {/* Activity Section */}
-              <div className="border-t p-1">
+              {/* Audit trail, for those the page opens for */}
+              {can('audit', 'read') && <div className="border-t p-1">
                 <a
                   href="/audit"
                   className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition hover:bg-muted"
                   onClick={() => setShowUserMenu(false)}
                 >
                   <Activity className="h-4 w-4 text-muted-foreground" />
-                  <span>{t('layout.header.activityLog')}</span>
+                  <span>{t('nav.auditTrail')}</span>
                 </a>
-              </div>
+              </div>}
 
               {/* Sign Out */}
               <div className="border-t p-1">

@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 const authMocks = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
@@ -276,5 +277,50 @@ describe('AccountSetupStep: a password change needs the present password', () =>
     render(<AccountSetupStep onNext={vi.fn()} />);
     await user.type(screen.getByLabelText(/email address/i), 'old@example.com');
     expect(screen.getByRole('button', { name: /save & continue/i })).toBeDisabled();
+  });
+});
+
+describe('AccountSetupStep: the rule for a new password', () => {
+  const RULE = 'Use 8 to 128 characters, with a lowercase letter, an uppercase letter and a number.';
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authMocks.fetchWithAuth.mockResolvedValue(trustResponse('trusted'));
+  });
+
+  it('shows what the password still lacks while it is typed', async () => {
+    const user = userEvent.setup();
+    render(<AccountSetupStep onNext={vi.fn()} />);
+    expect(screen.queryByText('Contains an uppercase letter')).toBeNull();
+    await user.type(screen.getByLabelText(/^new password/i), 'password1!');
+    expect(screen.getByText('Contains an uppercase letter').closest('li')).not.toHaveTextContent('✓');
+    expect(screen.getByText('Contains a lowercase letter').closest('li')).toHaveTextContent('✓');
+  });
+
+  it.each(['password1!', `Aa1${'x'.repeat(126)}`])('refuses "%s" with the rule, before anything is sent', async (password) => {
+    const user = userEvent.setup();
+    render(<AccountSetupStep onNext={vi.fn()} />);
+    await user.type(screen.getByLabelText(/current password/i), 'CurrentPass1!');
+    await user.click(screen.getByLabelText(/^new password/i));
+    await user.paste(password);
+    await user.click(screen.getByLabelText(/confirm/i));
+    await user.paste(password);
+    await user.click(screen.getByRole('button', { name: /save & continue/i }));
+    expect(screen.getByText(RULE)).toBeInTheDocument();
+    expect(authMocks.fetchWithAuth.mock.calls.map((c) => c[0])).toEqual(['/partner/trust']);
+  });
+});
+
+describe('AccountSetupStep: what a new partner waits for, in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('says it in that language', async () => {
+    authMocks.fetchWithAuth.mockResolvedValue(trustResponse('probation'));
+    render(<AccountSetupStep onNext={vi.fn()} />);
+    expect(await screen.findByText(/^Fernsteuerung und Skriptausführung werden freigeschaltet/)).toBeInTheDocument();
+    expect(screen.queryByText(trustCopy)).not.toBeInTheDocument();
   });
 });

@@ -4,12 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { id: 'u1' }, tokens: null }),
+  useAuthStore: Object.assign((select: (state: unknown) => unknown) => select({ user: { id: 'u1' }, tokens: null }), { getState: () => ({ user: { id: 'u1' } }) }),
 }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => false }) }));
 import type { ScriptProposalDetailDto } from '@breeze/shared';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import ScriptProposalDetail from './ScriptProposalDetail';
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
@@ -38,7 +39,7 @@ const detail = ({ proposal, review, ...over }: { proposal?: Partial<Dto['proposa
   ...over,
 });
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => { vi.clearAllMocks(); window.sessionStorage.clear(); });
 
 describe('ScriptProposalDetail', () => {
   it('renders the goal, risk tier, and review summary for a reviewed proposal', async () => {
@@ -143,7 +144,7 @@ describe('ScriptProposalDetail', () => {
     await waitFor(() => expect(screen.getByText('Clear temp files')).toBeTruthy());
     expect(screen.queryByText('review_failed')).toBeNull();
     expect(screen.getByText('AI review failed')).toBeTruthy();
-    const link = screen.getByRole('link', { name: 'Review in Approvals' });
+    const link = screen.getByRole('link', { name: 'Review in Action approvals' });
     expect(link.getAttribute('href')).toBe('/approvals#proposal-proposal-9');
   });
 
@@ -153,7 +154,7 @@ describe('ScriptProposalDetail', () => {
     const header = await screen.findByTestId('script-proposal-header');
     expect(within(header).getByRole('heading', { level: 1 })).toHaveTextContent('Restart the print spooler');
     expect(within(header).getByTestId('script-proposal-status')).toHaveTextContent('Approved');
-    expect(within(header).getByRole('link', { name: 'Review in Approvals' })).toHaveAttribute('href', '/approvals#proposal-proposal-1');
+    expect(within(header).getByRole('link', { name: 'Review in Action approvals' })).toHaveAttribute('href', '/approvals#proposal-proposal-1');
   });
 
   it('a long goal stays readable as a whole', async () => {
@@ -173,7 +174,7 @@ describe('ScriptProposalDetail', () => {
     render(<ScriptProposalDetail proposalId="proposal-10" />);
     await waitFor(() => expect(screen.getByText('g')).toBeTruthy());
     expect(screen.getByText('Executed')).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Review in Approvals' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Review in Action approvals' })).toBeNull();
   });
 });
 
@@ -317,5 +318,24 @@ describe('ScriptProposalDetail: what a person needs in order to decide', () => {
     for (const name of ['goal', 'content', 'effect', 'rollback', 'hit', 'touch', 'summary', 'finding', 'radius', 'host', 'os', 'run', 'status', 'detail']) {
       expect(container).toHaveTextContent(`<b>${name}</b>`);
     }
+  });
+});
+
+describe('the way back to the list of scripts', () => {
+  beforeEach(() => window.sessionStorage.setItem('breeze.list.scripts', JSON.stringify({
+    userId: 'u1', orgId: useOrgStore.getState().currentOrgId, hash: 'q=clean&sort=name.desc&page=3',
+  })));
+
+  it('"Scripts" leads to it with its filter, order and page', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse(detail()));
+    render(<ScriptProposalDetail proposalId="proposal-1" />);
+    await screen.findByText('Restart the print spooler');
+    expect(screen.getByRole('link', { name: 'Scripts' })).toHaveAttribute('href', '/scripts#q=clean&sort=name.desc&page=3');
+  });
+
+  it('so does the link of a proposal that is gone', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({ error: 'not_found' }, 404));
+    render(<ScriptProposalDetail proposalId="proposal-1" />);
+    expect(await screen.findByRole('link', { name: 'Back to Scripts' })).toHaveAttribute('href', '/scripts#q=clean&sort=name.desc&page=3');
   });
 });
