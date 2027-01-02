@@ -490,12 +490,20 @@ async function listBackupVerificationsFromDb(
   }
 }
 
-export async function persistVerificationToDb(row: BackupVerification): Promise<void> {
-  if (!isUuid(row.orgId) || !isUuid(row.deviceId) || !isUuid(row.backupJobId)) return;
-  if (row.snapshotId && !isUuid(row.snapshotId)) return;
+/**
+ * False when nothing was written. `onlyWhileOpen` leaves a stored row alone
+ * that is no longer pending or running: for a writer that does not carry the
+ * agent's answer and must not replace it.
+ */
+export async function persistVerificationToDb(
+  row: BackupVerification,
+  options: { onlyWhileOpen?: boolean } = {},
+): Promise<boolean> {
+  if (!isUuid(row.orgId) || !isUuid(row.deviceId) || !isUuid(row.backupJobId)) return false;
+  if (row.snapshotId && !isUuid(row.snapshotId)) return false;
 
   try {
-    await withSystemDbAccessContextIsolated(() => db.insert(backupVerificationsTable).values({
+    const written = await withSystemDbAccessContextIsolated(() => db.insert(backupVerificationsTable).values({
       id: row.id,
       orgId: row.orgId,
       deviceId: row.deviceId,
@@ -521,10 +529,13 @@ export async function persistVerificationToDb(row: BackupVerification): Promise<
         filesFailed: row.filesFailed,
         sizeBytes: row.sizeBytes ?? null,
         details: row.details ?? null,
-      }
-    }));
+      },
+      ...(options.onlyWhileOpen ? { setWhere: inArray(backupVerificationsTable.status, ['pending', 'running']) } : {}),
+    }).returning({ id: backupVerificationsTable.id }));
+    return written.length > 0;
   } catch (error) {
-    reportBackupDbFallback('[backupVerification] DB verification write failed; keeping memory record only', error);
+    reportBackupDbFallback('[backupVerification] DB verification write failed', error);
+    return false;
   }
 }
 

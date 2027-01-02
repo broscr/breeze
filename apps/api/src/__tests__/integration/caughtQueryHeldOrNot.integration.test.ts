@@ -266,7 +266,7 @@ describe('backup verification with a held context (real PostgreSQL)', () => {
     await inHeldContext(t, () => ensurePostBackupIntegrityChecks(t.orgId));
   });
 
-  runDb('timeoutStaleVerifications: a failed scan falls back and keeps the held commit', async () => {
+  runDb('timeoutStaleVerifications: a failed scan skips the pass and keeps the held commit', async () => {
     const t = await tenant();
     await failStatementsOn('backup_verifications');
     expect(await inHeldContext(t, () => timeoutStaleVerifications())).toBe(0);

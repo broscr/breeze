@@ -44,7 +44,6 @@ import {
   shortestVerificationTimeoutMs,
   verificationCommandType,
   verificationDeadline,
-  verificationTimeoutDetails,
   verificationTimeoutReason,
 } from './verificationTimeout';
 import { isCriticalBackupDevice } from './criticality';
@@ -185,7 +184,8 @@ async function listCompletedJobsFromDb(orgId?: string, forIntegrity = false): Pr
   }
 }
 
-async function listTimedOutVerificationsFromDb(cutoff: Date): Promise<typeof backupVerifications> {
+/** Empty when the read failed: the next pass reads again. */
+async function listTimedOutVerificationsFromDb(cutoff: Date): Promise<BackupVerification[]> {
   try {
     const rows = await withSystemDbAccessContextIsolated(() => db
       .select()
@@ -204,7 +204,7 @@ async function listTimedOutVerificationsFromDb(cutoff: Date): Promise<typeof bac
       return normalized;
     });
   } catch (error) {
-    reportBackupDbFallback('[backupVerification] DB timeout scan failed; falling back to memory', error);
+    reportBackupDbFallback('[backupVerification] DB timeout scan failed; skipping this pass', error);
     return [];
   }
 }
@@ -216,8 +216,10 @@ async function markVerificationFailedAndRefreshReadiness(params: {
   /** Stable marker for lookups (#11813); omitted for every non-timeout failure. */
   reasonCode?: string;
   source: string;
-}): Promise<void> {
-  const { verification, orgId, reason, reasonCode, source } = params;
+  /** Leave a check alone that was settled meanwhile. */
+  onlyWhileOpen?: boolean;
+}): Promise<boolean> {
+  const { verification, orgId, reason, reasonCode, source, onlyWhileOpen } = params;
   verification.status = 'failed';
   // Without a terminal tally, checks in progress are not confirmed successes.
   verification.filesVerified = 0;
@@ -238,7 +240,11 @@ async function markVerificationFailedAndRefreshReadiness(params: {
   verification.details = details;
   verificationOrgById.set(verification.id, orgId);
 
-  await persistVerificationToDb(verification);
+  if (onlyWhileOpen) {
+    if (!(await persistVerificationToDb(verification, { onlyWhileOpen }))) return false;
+  } else {
+    await persistVerificationToDb(verification);
+  }
   releaseVerificationProgress(verificationCommandIdOf(verification));
   recordBackupVerificationResult(verification.verificationType, 'failed');
   await safePublish(
@@ -254,6 +260,7 @@ async function markVerificationFailedAndRefreshReadiness(params: {
     source
   );
   await recomputeRecoveryReadinessForDevice(orgId, verification.deviceId);
+  return true;
 }
 
 /** A verification's device command as the timeout scan observed it. */
@@ -655,13 +662,12 @@ export async function timeoutStaleVerifications(): Promise<number> {
   // it is a superset; the per-row check below is exact.
   const now = Date.now();
   const cutoffDate = new Date(now - shortestVerificationTimeoutMs());
-  const isCandidate = (v: BackupVerification): boolean =>
-    (v.status === 'pending' || v.status === 'running')
-    && new Date(v.startedAt).getTime() <= cutoffDate.getTime();
   let timedOut = 0;
 
-  const dbRows = await listTimedOutVerificationsFromDb(cutoffDate);
-  const pendingRows = (dbRows.length > 0 ? dbRows : backupVerifications).filter(isCandidate);
+  // Only the database knows what is still open. This process's own copies do
+  // not: the worker starts the checks, the API takes in their results, so a
+  // copy here says "running" long after the check was answered (#16219).
+  const pendingRows = await listTimedOutVerificationsFromDb(cutoffDate);
   if (pendingRows.length === 0) return 0;
 
   const commands = await loadVerificationCommands(
@@ -670,7 +676,6 @@ export async function timeoutStaleVerifications(): Promise<number> {
   if (!commands) return 0;
 
   for (const v of pendingRows) {
-    if (v.status !== 'pending' && v.status !== 'running') continue;
     const commandId = verificationCommandIdOf(v);
     const command = commandId ? commands.get(commandId) ?? null : null;
     const { deadlineMs, budgetMs } = verificationDeadline({
@@ -700,31 +705,16 @@ export async function timeoutStaleVerifications(): Promise<number> {
     // Otherwise the command is terminal (failed by the server reaper or the
     // agent, completed long ago) or missing: settle the verification as before.
 
-    const orgId = verificationOrgById.get(v.id) ?? v.orgId;
-    if (orgId) {
-      await markVerificationFailedAndRefreshReadiness({
-        verification: v,
-        orgId,
-        reason,
-        reasonCode: VERIFICATION_TIMEOUT_REASON_CODE,
-        source: 'timeout-check',
-      });
-    } else {
-      // No orgId available — still handle command timeout and persist failure.
-      console.warn(`[backupVerification] Verification ${v.id} timed out but has no orgId; persisting failure without readiness recompute`);
-      v.status = 'failed';
-      v.filesVerified = 0;
-      v.completedAt = new Date().toISOString();
-      const details = (v.details && typeof v.details === 'object' && !Array.isArray(v.details))
-        ? v.details as Record<string, unknown>
-        : {};
-      Object.assign(details, verificationTimeoutDetails(budgetMs));
-      v.details = details;
-      await persistVerificationToDb(v);
-      releaseVerificationProgress(commandId);
-      recordBackupVerificationResult(v.verificationType, 'failed');
-    }
-    timedOut++;
+    // The commands were read before this loop began: a result can have been
+    // stored since then, and it wins.
+    if (await markVerificationFailedAndRefreshReadiness({
+      verification: v,
+      orgId: v.orgId,
+      reason,
+      reasonCode: VERIFICATION_TIMEOUT_REASON_CODE,
+      source: 'timeout-check',
+      onlyWhileOpen: true,
+    })) timedOut++;
   }
   return timedOut;
 }

@@ -11,7 +11,6 @@ import {
   verificationCommandType,
   verificationDeadline,
   verificationStuckAfterMs,
-  verificationTimeoutDetails,
   verificationTimeoutReason,
 } from './verificationTimeout';
 
@@ -122,19 +121,11 @@ describe('verification timeout reason', () => {
     expect(verificationTimeoutReason(395 * MIN)).toBe('Verification timed out after 400 minutes');
     expect(verificationTimeoutReason(2 * HOUR)).not.toBe(LEGACY_VERIFICATION_TIMEOUT_REASON);
   });
-
-  it('builds details carrying the stable reason code', () => {
-    expect(verificationTimeoutDetails(395 * MIN)).toEqual({
-      reason: verificationTimeoutReason(395 * MIN),
-      reasonCode: VERIFICATION_TIMEOUT_REASON_CODE,
-    });
-  });
 });
 
 describe('isVerificationTimeoutDetails', () => {
   it('recognises a row written with the reason code, whatever its text says', () => {
     expect(isVerificationTimeoutDetails({ reasonCode: VERIFICATION_TIMEOUT_REASON_CODE, reason: 'anything' })).toBe(true);
-    expect(isVerificationTimeoutDetails(verificationTimeoutDetails(2 * HOUR))).toBe(true);
   });
 
   it('still recognises rows written before the reason code existed (legacy text)', () => {
