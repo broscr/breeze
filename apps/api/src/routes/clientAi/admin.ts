@@ -25,6 +25,7 @@ import { auditPortalPasswordFallback } from '../../services/portalPasswordFallba
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
 import { putPolicySchema, putTenantMappingSchema } from './schemas';
 import { onlyRetryablePatternCheckIssues } from '@breeze/shared/validators';
+import { clientAiAdminAddinRoutes } from './adminAddins';
 import { clientAiAdminOrgRoutes } from './adminOrgs';
 import { clientAiAdminSessionRoutes } from './adminSessions';
 import { clientAiAdminUsageRoutes } from './adminUsage';
@@ -62,9 +63,10 @@ clientAiAdminRoutes.use('*', authMiddleware);
 // Secondary defense-in-depth: a partner whose AI for Office entitlement is
 // disabled cannot reach the admin config surface. System callers (no partnerId)
 // are not partner-scoped and pass this layer unconditionally.
+// Both answer the same 404 and sentence; the code tells the page which switch it is.
 clientAiAdminRoutes.use('*', async (c, next) => {
   if (!CLIENT_AI_ENTRA_CLIENT_ID) {
-    return c.json({ error: 'Breeze AI for Office is not enabled' }, 404);
+    return c.json({ error: 'Breeze AI for Office is not enabled', code: 'client_ai_not_configured' }, 404);
   }
   const auth = c.get('auth');
   if (auth?.partnerId) {
@@ -87,7 +89,7 @@ clientAiAdminRoutes.use('*', async (c, next) => {
         .limit(1)
     );
     if (!partner?.aiForOfficeEnabled) {
-      return c.json({ error: 'Breeze AI for Office is not enabled' }, 404);
+      return c.json({ error: 'Breeze AI for Office is not enabled', code: 'client_ai_partner_not_enabled' }, 404);
     }
   }
   await next();
@@ -344,6 +346,7 @@ clientAiAdminRoutes.put(
 
 // ── Plan-4 dashboard sub-routers (inherit group auth + dark-gate above) ──────
 clientAiAdminRoutes.route('/', clientAiAdminOrgRoutes);
+clientAiAdminRoutes.route('/', clientAiAdminAddinRoutes);
 clientAiAdminRoutes.route('/', clientAiAdminSessionRoutes);
 clientAiAdminRoutes.route('/', clientAiAdminUsageRoutes);
 clientAiAdminRoutes.route('/', clientAiAdminTemplateRoutes);

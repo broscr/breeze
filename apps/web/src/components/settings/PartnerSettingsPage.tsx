@@ -10,6 +10,7 @@ import { PartnerCallerVerificationPolicy } from '../callerVerification/CallerVer
 import { useJwtClaims } from '../../lib/authScope';
 import { useOrgStore } from '../../stores/orgStore';
 import PartnerSecurityTab from './PartnerSecurityTab';
+import PartnerApprovalSecurityCard from './PartnerApprovalSecurityCard';
 import PartnerNotificationsTab from './PartnerNotificationsTab';
 import PartnerEventLogsTab from './PartnerEventLogsTab';
 import PartnerDefaultsTab from './PartnerDefaultsTab';
@@ -33,7 +34,7 @@ import { isTabVisible } from './sendingDomains/domainView';
 import { TAB_BY_KEY, tabFromHash, visibleTabGroups, type TabKey } from './partnerSettings/tabRegistry';
 import { isFeatureHiddenForViewer } from '../../lib/featureMaturity';
 import { usePartnersMeUnit } from './partnerSettings/usePartnersMeUnit';
-import { isUnitValid, type SaveUnit } from './partnerSettings/saveUnits';
+import { isUnitValid, type SaveUnit, type SaveUnitId } from './partnerSettings/saveUnits';
 import { usePartnerSettingsSave } from './partnerSettings/usePartnerSettingsSave';
 import { usePartnerSettingsDraftStore } from './partnerSettings/partnerSettingsDraftStore';
 import { useCallerVerificationUnit } from './partnerSettings/units/callerVerificationUnit';
@@ -50,6 +51,9 @@ import { PartnerSettingsSaveContext } from './partnerSettings/partnerSettingsSav
 import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { PageHeader } from '../shared/PageHeader';
+import AccessDenied from '../shared/AccessDenied';
+import { usePermissions } from '../../lib/permissions';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import BadgeLegend from './partnerSettings/BadgeLegend';
 import { PartnerInheritanceContext } from './partnerSettings/inheritanceContext';
@@ -59,7 +63,17 @@ import { usePartnerInheritanceUi } from './partnerSettings/usePartnerInheritance
 // Kept on this module's surface: existing callers and tests import it from here.
 export { runPartnerSave } from './partnerSettings/usePartnersMeUnit';
 
+/** The cards of these units say by themselves that they can only be read. */
+const NOTES_OF_THEIR_OWN: ReadonlySet<SaveUnitId> = new Set(['callerVerification', 'trustCenter', 'aiFeatureDefaults', 'aiDataPolicy', 'portalAccessPolicy']);
+
+/** Every tab stands on GET /orgs/partners/me, which asks for organizations:read. */
 export default function PartnerSettingsPage() {
+  const { permissions, can } = usePermissions();
+  if (permissions && !can('organizations', 'read')) return <AccessDenied testId="partner-settings-denied" />;
+  return <PartnerSettings />;
+}
+
+function PartnerSettings() {
   usePageHistory();
   const { t } = useTranslation('settings');
   const { currentPartnerId, isLoading: contextLoading, adoptPartnerId } = useOrgStore();
@@ -77,6 +91,16 @@ export default function PartnerSettingsPage() {
   // A status-line link asks for a field to be focused once its tab has rendered.
   const [focusRequest, setFocusRequest] = useState<string | null>(null);
   const canManagePartnerWide = useAuthStore(s => s.user?.canManagePartnerWide) !== false;
+  // Each save unit is one route, and the routes ask for different permissions.
+  const mayWriteOrganizations = useMayChange('organizations', 'write');
+  const mayManageBilling = useMayChange('billing', 'manage');
+  const mayWriteAiAgents = useMayChange('ai_agents', 'write');
+  // The card for approval security: it has to be read, and its route asks for the whole partner.
+  const mayReadUsers = useMayChange('users', 'read');
+  const mayWriteUsers = useMayChange('users', 'write', { partnerWide: true });
+  const mayChangeApprovalRule = mayReadUsers && mayWriteUsers;
+  const maySaveUnit = (id: SaveUnitId) =>
+    id === 'aiFeatureDefaults' ? mayManageBilling : id === 'aiDataPolicy' ? mayWriteAiAgents : mayWriteOrganizations;
 
   // Drafts of the self-contained units are page-scoped: reset on unmount and on a partner switch.
   const setDraftPartner = usePartnerSettingsDraftStore(s => s.setPartner);
@@ -93,11 +117,14 @@ export default function PartnerSettingsPage() {
     () => [me.unit, callerVerificationUnit, loginBrandingUnit, trustCenterUnit, aiFeatureDefaultsUnit, aiDataPolicyUnit, portalAccessPolicyUnit],
     [me.unit, callerVerificationUnit, loginBrandingUnit, trustCenterUnit, aiFeatureDefaultsUnit, aiDataPolicyUnit, portalAccessPolicyUnit]
   );
+  // Approval security has a Save of its own; the status line and the rail still name it.
+  const [approvalRuleDirty, setApprovalRuleDirty] = useState(false);
   const dirtyTabs = useMemo(() => {
     const dirty: Partial<Record<TabKey, boolean>> = { ...me.dirtyTabs };
     for (const unit of units) if (unit.id !== 'partnersMe' && unit.isDirty()) for (const tab of unit.tabs) dirty[tab] = true;
+    if (approvalRuleDirty) dirty.security = true;
     return dirty;
-  }, [me.dirtyTabs, units]);
+  }, [me.dirtyTabs, units, approvalRuleDirty]);
   const isDirty = units.some(u => u.isDirty());
 
   // Warn before a full or soft navigation away discards unsaved edits.
@@ -208,7 +235,9 @@ export default function PartnerSettingsPage() {
   }, [callerVerificationSettled, callerVerificationVisible, activeTab]);
 
   const { save, saving, failedUnits, otherUnitsSaved, savedAt } = usePartnerSettingsSave(units);
-  const canSave = canManagePartnerWide && !saving && isDirty && units.every(u => !u.isDirty() || isUnitValid(u));
+  const savesSomething = mayWriteOrganizations || mayManageBilling || mayWriteAiAgents || mayChangeApprovalRule;
+  const maySaveEdits = savesSomething && units.every(u => !u.isDirty() || maySaveUnit(u.id));
+  const canSave = canManagePartnerWide && maySaveEdits && !saving && isDirty && units.every(u => !u.isDirty() || isUnitValid(u));
   // The last outcome of an autosave control (ML switches, Modules), for the status line.
   const [autosave, setAutosave] = useState<AutosaveReport | null>(null);
 
@@ -216,7 +245,7 @@ export default function PartnerSettingsPage() {
     units,
     dirtyTabs,
     saving,
-    readOnly: !canManagePartnerWide,
+    readOnly: !canManagePartnerWide || !maySaveEdits,
     failedUnits,
     otherUnitsSaved,
     savedAt,
@@ -233,7 +262,7 @@ export default function PartnerSettingsPage() {
     // Enter on a form that cannot save: take the user to what blocks it.
     if (s.kind === 'invalid') open(s.tab, s.fieldId);
   }, []);
-  const { inheritanceUi, tabState, drill, setDrill, sidePanel } = usePartnerInheritanceUi({
+  const { inheritanceUi, tabState, drill, setDrill, setDrillSearch, sidePanel } = usePartnerInheritanceUi({
     partnerId: currentPartnerId, partner, activeTab, state, baseline: me.baseline,
   });
 
@@ -288,8 +317,16 @@ export default function PartnerSettingsPage() {
 
   const activeDef = TAB_BY_KEY[activeTab];
   // A form card: its fields save with the header Save, and Enter submits it.
-  const card = (node: React.ReactNode) => <FormCard>{node}</FormCard>;
-  const bare = (node: React.ReactNode, className = '') => <FormCard className={className}>{node}</FormCard>;
+  // They are locked by the right of the unit that saves the tab, so an edit that
+  // cannot be saved never holds back the edits of the other tabs.
+  const activeUnit = units.find(u => u.tabs.includes(activeTab));
+  const roleLocks = activeUnit !== undefined && !maySaveUnit(activeUnit.id);
+  const locked = roleLocks || !canManagePartnerWide;
+  const card = (node: React.ReactNode) => <FormCard locked={locked}>{node}</FormCard>;
+  const bare = (node: React.ReactNode, className = '') => <FormCard locked={locked} className={className}>{node}</FormCard>;
+  // The status line speaks for the whole page, and some tabs say it themselves.
+  const approvalOnly = roleLocks && activeTab === 'security' && mayChangeApprovalRule;
+  const saysReadOnly = roleLocks && !approvalOnly && !NOTES_OF_THEIR_OWN.has(activeUnit.id) && statusState.kind !== 'readOnly';
 
   return (
     <UnsavedFormsContext.Provider value={registerForm}>
@@ -301,7 +338,7 @@ export default function PartnerSettingsPage() {
         title={t('partnerSettingsPage.title')}
         description={t('partnerSettingsPage.description', { name: partner.name || t('partnerSettingsPage.yourMsp') })}
         actions={<>
-          <PartnerSettingsStatus state={statusState} onOpenTab={openTab} />
+          <PartnerSettingsStatus state={statusState} onOpenTab={openTab} roleRefuses={!maySaveEdits} />
           <button type="button" data-testid="partner-settings-save" onClick={handleSave} disabled={!canSave}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50">
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
@@ -375,6 +412,12 @@ export default function PartnerSettingsPage() {
                 <p className="max-w-prose text-sm text-muted-foreground">{t(/* i18n-dynamic */ activeDef.description)}</p>
               </div>
               <BadgeLegend tab={activeTab} />
+              <ReadOnlyNote allowed={!saysReadOnly} className="" />
+              {approvalOnly && (
+                <p className="rounded-md border bg-muted/40 px-4 py-2 text-sm text-muted-foreground" data-testid="partner-settings-approval-only">
+                  {t('partnerSettingsPage.approvalOnly', { card: t('orgApprovalSecurityTab.title') })}
+                </p>
+              )}
             {activeTab === 'company' && bare(
                 <PartnerCompanyTab
                   name={state.companyName}
@@ -412,6 +455,8 @@ export default function PartnerSettingsPage() {
             {activeTab === 'security' && card(
               <PartnerSecurityTab data={state.security} onChange={v => update('security', v)} status={me.ipStatus} statusUnavailable={me.ipStatusUnavailable} serverErrors={me.securityServerErrors} />
             )}
+            {/* Approval security: its own route, permission and Save, so beside the form card. */}
+            {activeTab === 'security' && <PartnerApprovalSecurityCard onDirtyChange={setApprovalRuleDirty} />}
             {/* Caller verification (#6354): partner baseline; the rail hides the
                 tab (and the form renders nothing) unless the server flag is on. */}
             {activeTab === 'callerVerification' && bare(<PartnerCallerVerificationPolicy />)}
@@ -489,11 +534,11 @@ export default function PartnerSettingsPage() {
         </div>
 
         {sidePanel && (
-          <InheritanceSidePanel state={tabState} selection={drill} onSelect={setDrill} onClear={() => setDrill(null)} />
+          <InheritanceSidePanel state={tabState} selection={drill} onSelect={setDrill} onSearch={setDrillSearch} onClear={() => setDrill(null)} />
         )}
       </div>
 
-      {!sidePanel && <InheritanceDrawer selection={drill} onClose={() => setDrill(null)} />}
+      {!sidePanel && <InheritanceDrawer selection={drill} onSearch={setDrillSearch} onClose={() => setDrill(null)} />}
     </div>
     </PartnerInheritanceContext.Provider>
     </PartnerSettingsSaveContext.Provider>

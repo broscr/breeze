@@ -35,9 +35,11 @@ vi.mock('../extensions/useExtensionNavigation', () => ({
 // Partner scope so partnerScopeOnly items aren't hidden by scope — the
 // permission gate is what we're exercising here.
 vi.mock('../../lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner' }) }));
-vi.mock('./BrandHeader', () => ({ default: () => null }));
+const brandHeader = vi.hoisted(() => vi.fn((_props: unknown) => null));
+vi.mock('./BrandHeader', () => ({ default: (props: unknown) => brandHeader(props) }));
 
 import Sidebar from './Sidebar';
+import { useFeaturesStore } from '../../stores/featuresStore';
 
 // The seeded role grant sets (apps/api/src/db/seed.ts).
 const PARTNER_BILLING: Perm[] = [
@@ -90,7 +92,10 @@ beforeEach(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  vi.clearAllMocks();
+  useFeaturesStore.setState({ previewFeatures: [] });
+});
 
 describe('Sidebar — permission-aware nav for billing vs technician vs admin', () => {
   it('Partner Billing sees only its billing items, not the admin/fleet sidebar', async () => {
@@ -206,7 +211,6 @@ describe('Sidebar — SSO (sso:admin) and platform-admin gating', () => {
     await waitFor(() => expect(has(container, '/devices')).toBe(true));
 
     expect(has(container, '/admin/account-deletion-requests')).toBe(false);
-    expect(has(container, '/admin/quarantined')).toBe(false);
     expect(has(container, '/admin/third-party-catalog')).toBe(false);
     expect(has(container, '/admin/connected-apps')).toBe(false);
   });
@@ -215,12 +219,58 @@ describe('Sidebar — SSO (sso:admin) and platform-admin gating', () => {
     state.user.isPlatformAdmin = true;
     state.user.permissions = ADMIN;
     const { container } = render(<Sidebar currentPath="/fleet" />);
-    await waitFor(() => expect(has(container, '/admin/quarantined')).toBe(true));
+    await waitFor(() => expect(has(container, '/admin/third-party-catalog')).toBe(true));
 
-    expect(has(container, '/admin/third-party-catalog')).toBe(true);
     expect(has(container, '/admin/connected-apps')).toBe(true);
     expect(hasSectionHeader(container, 'Administration')).toBe(true);
   });
+
+  // Approve and Deny ask for devices:write, and the list for devices:read.
+  describe('Quarantined Devices', () => {
+    const entries = (container: HTMLElement) => [...container.querySelectorAll('a[href="/admin/quarantined"]')];
+
+    it.each([
+      ['a technician who may change devices', false, [{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'write' }]],
+      ['an administrator', false, ADMIN],
+      ['a platform administrator', true, ADMIN],
+    ])('is there once, under Fleet, for %s', async (_, isPlatformAdmin, permissions) => {
+      state.user.isPlatformAdmin = isPlatformAdmin;
+      state.user.permissions = permissions;
+      const { container } = render(<Sidebar currentPath="/fleet" />);
+      await waitFor(() => expect(entries(container)).toHaveLength(1));
+      expect(entries(container)[0]!.textContent).toBe('Quarantined Devices');
+      expect(entries(container)[0]!.closest('[data-testid="nav-section-fleet-management"]')).not.toBeNull();
+    });
+
+    it.each([
+      ['may only read devices', [{ resource: 'devices', action: 'read' }]],
+      ['could not read the list', [{ resource: 'devices', action: 'write' }, { resource: 'sites', action: 'read' }]],
+    ])('is not there for somebody who %s', async (_, permissions) => {
+      state.user.permissions = permissions;
+      const { container } = render(<Sidebar currentPath="/fleet" />);
+      await waitFor(() => expect(hasSectionHeader(container, 'Fleet')).toBe(true));
+      expect(entries(container)).toHaveLength(0);
+    });
+  });
+
+  // Each entry asks for what the reads of its page ask for.
+  it.each<[string, Perm[], Perm[], string]>([
+    ['/security/user-risk', [{ resource: 'users', action: 'read' }], [{ resource: 'devices', action: 'read' }], '/security'],
+    ['/c2c', [{ resource: 'backup', action: 'read' }, { resource: 'organizations', action: 'read' }], [{ resource: 'backup', action: 'read' }], '/backup'],
+    ['/logs', [{ resource: 'devices', action: 'read' }], [{ resource: 'audit', action: 'read' }], '/audit'],
+  ])('%s is there for somebody who can read it, and for nobody else', async (href, enough, tooLittle, neighbour) => {
+    // Cloud Backup is a hidden feature: the menu has it while the server previews it.
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['c2c_backup'] });
+    state.user.permissions = enough;
+    const shown = render(<Sidebar currentPath="/" />);
+    await waitFor(() => expect(has(shown.container, href)).toBe(true));
+    shown.unmount();
+    state.user.permissions = tooLittle;
+    const { container } = render(<Sidebar currentPath="/" />);
+    await waitFor(() => expect(has(container, neighbour)).toBe(true));
+    expect(has(container, href)).toBe(false);
+  });
+
   // #6498: the Wisp entry (was "AI Assistant" at /workspace; W08 #9921) points at /wisp, whose every API call
   // requires ai_sessions:use (#6396). Without the gate a devices:read-only role
   // navigated straight into a composer that 403s on send.
@@ -252,5 +302,23 @@ describe('Sidebar — SSO (sso:admin) and platform-admin gating', () => {
     state.user.permissions = [{ resource: 'contracts', action: 'read' }];
     rerender(<Sidebar currentPath="/" />);
     await waitFor(() => expect(has(container, '/agreements/templates')).toBe(false));
+  });
+});
+
+describe('Sidebar: GET /orgs/partners/me asks for organizations:read', () => {
+  const asked = () => fetchWithAuthMock.mock.calls.filter(([url]) => url === '/orgs/partners/me').length;
+
+  it.each([
+    ['devices:read alone', [{ resource: 'devices', action: 'read' }], 0],
+    ['organizations:read', [{ resource: 'organizations', action: 'read' }], 1],
+    ['everything', ADMIN, 1],
+    ['rights that are not read yet', undefined, 1],
+  ])('with %s', async (_name, permissions, times) => {
+    state.user.permissions = permissions as Perm[];
+    const { container } = render(<Sidebar currentPath="/devices" />);
+    await waitFor(() => expect(has(container, '/')).toBe(true));
+    await waitFor(() => expect(asked()).toBe(times));
+    // No name of the partner is on its way: the header says Breeze at once.
+    if (times === 0) await waitFor(() => expect(brandHeader).toHaveBeenLastCalledWith(expect.objectContaining({ pending: false, name: null })));
   });
 });

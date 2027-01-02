@@ -3,6 +3,8 @@ import { fireEvent, render, within, waitFor, act } from '@testing-library/react'
 
 const fetchWithAuth = vi.fn();
 const viewer = vi.hoisted(() => ({ user: { id: 'viewer', name: 'Sam Reed', permissions: [{ resource: 'users', action: 'read' }] } }));
+// Who may open an organization has its own test (recordLinks.test.tsx).
+vi.mock('@/hooks/useOpensRecords', () => ({ useOpensRecords: () => ({ org: true, site: true }) }));
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
@@ -288,6 +290,15 @@ describe('AiUsagePage effective budget panel (#6004)', () => {
     expect(chip.textContent).toContain('Set by partner');
     expect(chip.getAttribute('href')).toBe('/settings/partner#ai-budgets');
     expect((await findByTestId('ai-effective-budget-value-monthlyBudgetCents')).textContent).toContain('99');
+  });
+
+  it('opens the approvals tab of the partner from the source of Approval mode', async () => {
+    mockOrg({ ...EFFECTIVE_DEFAULTS, approvalMode: 'action_plan' }, ['aiBudgets.approvalMode']);
+    const { findByTestId } = renderPage();
+
+    const chip = await findByTestId('ai-effective-budget-source-approvalMode');
+    expect(chip.textContent).toContain('Set by partner');
+    expect(chip.getAttribute('href')).toBe('/settings/partner#ai-approvals');
   });
 
   it('marks an org-set field as organization-sourced and links to the org AI tab', async () => {

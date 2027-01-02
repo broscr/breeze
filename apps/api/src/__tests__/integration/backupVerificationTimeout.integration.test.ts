@@ -5,9 +5,16 @@ import { describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { getTestDb } from './setup';
 import { createOrganization, createPartner } from './db-utils';
-import { processBackupVerificationResult, timeoutStaleVerifications } from '../../routes/backup/verificationService';
+import {
+  persistVerificationToDb,
+  processBackupVerificationResult,
+  timeoutStaleVerifications,
+} from '../../routes/backup/verificationService';
+import { backupVerifications, verificationOrgById } from '../../routes/backup/store';
+import type { BackupVerification } from '../../routes/backup/types';
 import {
   LEGACY_VERIFICATION_TIMEOUT_REASON,
+  VERIFICATION_RESTART_REASON_CODE,
   VERIFICATION_TIMEOUT_GRACE_MS,
   VERIFICATION_TIMEOUT_REASON_CODE,
   verificationTimeoutReason,
@@ -159,7 +166,8 @@ describe('backup verification timeout (#11813)', () => {
   it.each([
     ['the old literal text only', { reason: LEGACY_VERIFICATION_TIMEOUT_REASON }],
     ['the reason code', { reason: 'Verification timed out after 125 minutes', reasonCode: VERIFICATION_TIMEOUT_REASON_CODE }],
-  ])('applies a late agent result to a timed-out row marked by %s', async (_label, marker) => {
+    ['the code of an agent restart', { reason: 'Run interrupted', reasonCode: VERIFICATION_RESTART_REASON_CODE }],
+  ])('applies a late agent result to an interrupted row marked by %s', async (_label, marker) => {
     const f = await fixture();
     const commandId = randomUUID();
     const id = await insertVerification(f, 'failed', 3 * 60 * 60 * 1000, { commandId, ...marker });
@@ -174,6 +182,50 @@ describe('backup verification timeout (#11813)', () => {
     expect(row?.files_verified).toBe(7);
     expect(row?.details.reason).toBeUndefined();
     expect(row?.details.reasonCode).toBeUndefined();
+  });
+
+  // #16219: the worker starts a check and keeps a copy of it. The result comes
+  // in through the API, another process, so that copy says "running" for good.
+  // Hours later, with no overdue row in the database, the worker failed the
+  // check by its copy and wrote that over the stored result.
+  describe('a check the worker started and another process settled', () => {
+    async function settledCheck(ageMs: number) {
+      const f = await fixture();
+      const commandId = await insertCommand(f.deviceId, ageMs, 'completed');
+      const id = await insertVerification(f, 'running', ageMs, { commandId, timeBudgetSeconds: 12 * 3600 });
+      const startedAt = new Date(Date.now() - ageMs).toISOString();
+      const workerCopy: BackupVerification = {
+        id, orgId: f.orgId, deviceId: f.deviceId, backupJobId: f.jobId, snapshotId: null,
+        verificationType: 'integrity', status: 'running', startedAt, completedAt: null,
+        filesVerified: 0, filesFailed: 0, details: { commandId, timeBudgetSeconds: 12 * 3600 }, createdAt: startedAt,
+      };
+      await getTestDb().execute(sql`
+        UPDATE backup_verifications SET status = 'passed', files_verified = 760000, completed_at = now() WHERE id = ${id}
+      `);
+      return { id, orgId: f.orgId, workerCopy };
+    }
+
+    it('keeps the stored result when the time limit of the copy has passed', async () => {
+      const check = await settledCheck(13 * HOUR);
+      backupVerifications.push(check.workerCopy);
+      verificationOrgById.set(check.id, check.orgId);
+      try {
+        expect(await timeoutStaleVerifications()).toBe(0);
+      } finally {
+        backupVerifications.splice(backupVerifications.indexOf(check.workerCopy), 1);
+        verificationOrgById.delete(check.id);
+      }
+      const row = await verificationRow(check.id);
+      expect(row).toMatchObject({ status: 'passed', files_verified: 760000 });
+      expect(row?.details.reason).toBeUndefined();
+    });
+
+    it('does not write a time-out over a result stored after the scan', async () => {
+      const check = await settledCheck(13 * HOUR);
+      const timedOut: BackupVerification = { ...check.workerCopy, status: 'failed', completedAt: new Date().toISOString() };
+      expect(await persistVerificationToDb(timedOut, { onlyWhileOpen: true })).toBe(false);
+      expect(await verificationRow(check.id)).toMatchObject({ status: 'passed', files_verified: 760000 });
+    });
   });
 
   it('does not reopen a row that failed for another reason', async () => {

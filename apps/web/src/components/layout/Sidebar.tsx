@@ -92,9 +92,12 @@ import MaturityBadge from '../shared/MaturityBadge';
 import { usePreviewFeatures } from '../../lib/featureMaturity';
 import { getJwtClaims } from '../../lib/authScope';
 import { pollWhileVisible } from '../../lib/pollWhileVisible';
+import { claimSamePageHashClick } from '../../lib/samePageHashClick';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { REOPEN_EVENT } from '../whatsNew/WhatsNewSplash';
 import BrandHeader from './BrandHeader';
 import RailSectionFlyout from './RailSectionFlyout';
+import NavCountLink, { COUNTED_ALERTS_HREF, COUNTED_TICKETS_HREF } from './NavCountLink';
 import { useNavCounts } from './useNavCounts';
 import { useNavPins } from './useNavPins';
 import { tabbableNodes } from '../shared/tabbable';
@@ -172,6 +175,48 @@ function useSidebarScrollPersist(): React.RefObject<HTMLElement | null> {
   }, []);
 
   return navRef;
+}
+
+const TAKE_OVER_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown', 'focusin'] as const;
+
+/**
+ * After loading, the open page's entry can lie half under the block at the
+ * menu's lower edge: it is scrolled whole into view, inside the menu only.
+ * The menu still grows after the first paint (areas open with a transition,
+ * permissions arrive), so it looks again until the user takes the menu over or
+ * the page changes, where the kept scroll position counts.
+ */
+function useOpenEntryInView(navRef: React.RefObject<HTMLElement | null>, ready: boolean): void {
+  const done = useRef(false);
+  const look = useCallback(() => {
+    const nav = navRef.current;
+    if (done.current || !nav) return;
+    const entry = nav.querySelector<HTMLElement>('a[aria-current="page"]');
+    // Inside a shut area it is not shown at all.
+    if (!entry || entry.closest('[inert]')) return;
+    const top = nav.getBoundingClientRect().top + nav.clientTop;
+    const rect = entry.getBoundingClientRect();
+    // A pixel of room: browser zoom gives fractions.
+    if (rect.top < top - 1 || rect.bottom > top + nav.clientHeight + 1) scrollWithinNearest(entry);
+  }, [navRef]);
+
+  useEffect(() => {
+    if (ready) look();
+  });
+
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const finish = () => { done.current = true; };
+    for (const name of TAKE_OVER_EVENTS) nav.addEventListener(name, finish, { passive: true });
+    nav.addEventListener('transitionend', look);
+    document.addEventListener('astro:before-swap', finish);
+    return () => {
+      for (const name of TAKE_OVER_EVENTS) nav.removeEventListener(name, finish);
+      nav.removeEventListener('transitionend', look);
+      document.removeEventListener('astro:before-swap', finish);
+    };
+  }, [navRef, look]);
 }
 
 // ---------------------------------------------------------------------------
@@ -339,6 +384,9 @@ export const navSections: NavSection[] = [
       // Parked devices waiting for assignment — full partner admins only; the
       // pre-assignment routes also require devices:write and organizations:write.
       { name: 'Unassigned Devices', labelKey: 'nav.unassignedDevices', href: '/devices/unassigned', icon: Inbox, partnerScopeOnly: true, requiresPreAssignment: true, requiresHoldingArea: true, requiredPermission: { resource: 'devices', action: 'write' } },
+      // Approve and Deny ask for devices:write, the list for devices:read; each
+      // shows a person the devices of their own organizations and sites.
+      { name: 'Quarantined Devices', labelKey: 'nav.quarantinedDevices', href: '/admin/quarantined', icon: Ban, requiredPermission: { resource: 'devices', action: 'write' }, alsoRequiredPermissions: [{ resource: 'devices', action: 'read' }] },
       // The Network page: assets, SNMP templates and check results;
       // checks are authored under Alerts → Monitors (W05e).
       { name: 'Network', labelKey: 'nav.networkMonitor', href: '/monitoring', icon: Activity, requiredPermission: { resource: 'devices', action: 'read' } },
@@ -389,7 +437,7 @@ export const navSections: NavSection[] = [
       { name: 'PAM', labelKey: 'nav.pam', href: '/pam', heading: 'protect', icon: KeyRound, requiredPermission: { resource: 'devices', action: 'read' }, feature: 'pam' },
       { name: 'Peripherals', labelKey: 'nav.peripherals', href: '/peripherals', heading: 'protect', icon: Usb, requiredPermission: { resource: 'devices', action: 'read' }, feature: 'peripheral_control' },
       { name: 'Sensitive Data', labelKey: 'nav.sensitiveData', href: '/sensitive-data', heading: 'protect', icon: ScanSearch, requiredPermission: { resource: 'devices', action: 'read' } },
-      { name: 'User Risk', labelKey: 'nav.userRisk', href: '/security/user-risk', heading: 'protect', icon: UserCheck, requiredPermission: { resource: 'devices', action: 'read' }, feature: 'user_risk' },
+      { name: 'User Risk', labelKey: 'nav.userRisk', href: '/security/user-risk', heading: 'protect', icon: UserCheck, requiredPermission: { resource: 'users', action: 'read' }, feature: 'user_risk' },
       { name: 'CIS Benchmarks', labelKey: 'nav.cisBenchmarks', href: '/cis-hardening', heading: 'comply', icon: ClipboardCheck, requiredPermission: { resource: 'devices', action: 'read' } },
       { name: 'Compliance Baselines', labelKey: 'nav.complianceBaselines', href: '/audit-baselines', heading: 'comply', icon: ListChecks, requiredPermission: { resource: 'devices', action: 'read' } },
     ],
@@ -402,7 +450,7 @@ export const navSections: NavSection[] = [
     // Backup/recovery surfaces are gated on the backup:read grant.
     items: [
       { name: 'Device Backup', labelKey: 'nav.deviceBackup', href: '/backup', icon: HardDrive, requiredPermission: { resource: 'backup', action: 'read' } },
-      { name: 'Cloud Backup', labelKey: 'nav.cloudBackup', href: '/c2c', icon: Cloud, requiredPermission: { resource: 'backup', action: 'read' }, feature: 'c2c_backup' },
+      { name: 'Cloud Backup', labelKey: 'nav.cloudBackup', href: '/c2c', icon: Cloud, requiredPermission: { resource: 'backup', action: 'read' }, alsoRequiredPermissions: [{ resource: 'organizations', action: 'read' }], feature: 'c2c_backup' },
       { name: 'Disaster Recovery', labelKey: 'nav.disasterRecovery', href: '/dr', icon: ShieldEllipsis, requiredPermission: { resource: 'backup', action: 'read' }, feature: 'dr_plans' },
     ],
   },
@@ -465,7 +513,7 @@ export const navSections: NavSection[] = [
       // time-saved report over the same runs, so it sits beside them.
       { name: 'Impact', labelKey: 'nav.impact', href: '/ai-agents/impact', icon: TrendingUp, heading: 'workers', requiredPermission: { resource: 'ai_agents', action: 'read' } },
       // A door for other people (end users in Office), not a worker.
-      { name: 'Breeze AI for Office', labelKey: 'nav.aiForOffice', href: '/ai-for-office', icon: FileSpreadsheet, partnerScopeOnly: true, requiresAiForOffice: true, feature: 'ai_for_office' },
+      { name: 'Breeze AI for Office', labelKey: 'nav.aiForOffice', href: '/ai-for-office', icon: FileSpreadsheet, partnerScopeOnly: true, requiresAiForOffice: true, requiredPermission: { resource: 'organizations', action: 'read' }, feature: 'ai_for_office' },
       // Governance of the AI's own actions (tool tiers, guardrails, approvals history); un-headed so it sits after the Workers group.
       { name: 'AI governance', labelKey: 'nav.aiRisk', href: '/ai-risk', icon: BrainCircuit, requiredPermission: { resource: 'devices', action: 'read' } },
     ],
@@ -486,7 +534,7 @@ export const navSections: NavSection[] = [
       { name: 'Fleet Posture', labelKey: 'nav.fleetPosture', href: '/devices/posture', icon: Radar, requiredPermission: { resource: 'devices', action: 'read' } },
       { name: 'Time Sync', labelKey: 'nav.timeSync', href: '/devices/time', icon: Radar, requiredPermission: { resource: 'devices', action: 'read' } },
       { name: 'Audit Trail', labelKey: 'nav.auditTrail', href: '/audit', heading: 'records', icon: FileText, requiredPermission: { resource: 'audit', action: 'read' } },
-      { name: 'Event Logs', labelKey: 'nav.eventLogs', href: '/logs', heading: 'records', icon: ScrollText, requiredPermission: { resource: 'audit', action: 'read' } },
+      { name: 'Event Logs', labelKey: 'nav.eventLogs', href: '/logs', heading: 'records', icon: ScrollText, requiredPermission: { resource: 'devices', action: 'read' } },
     ],
   },
   {
@@ -498,7 +546,6 @@ export const navSections: NavSection[] = [
     icon: ShieldEllipsis,
     items: [
       { name: 'Deletion Requests', labelKey: 'nav.deletionRequests', href: '/admin/account-deletion-requests', icon: UserX, badgeKind: 'deletion-requests', platformAdminOnly: true },
-      { name: 'Quarantined Devices', labelKey: 'nav.quarantinedDevices', href: '/admin/quarantined', icon: Ban, platformAdminOnly: true },
       { name: 'Third-Party Catalog', labelKey: 'nav.thirdPartyCatalog', href: '/admin/third-party-catalog', icon: Boxes, platformAdminOnly: true },
       { name: 'LLM Provider Catalog', labelKey: 'nav.llmProviderCatalog', href: '/admin/llm-provider-catalog', icon: Cpu, platformAdminOnly: true },
       { name: 'AI Models', labelKey: 'nav.aiModels', href: '/admin/ai-models', icon: Sparkles, platformAdminOnly: true },
@@ -785,10 +832,12 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   // server had; real values apply on the next commit.
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => { setHydrated(true); }, []);
+  useOpenEntryInView(navScrollRef, hydrated);
   const permissions = hydrated ? storedPermissions : undefined;
   const canManagePartnerWide = hydrated ? storedCanManagePartnerWide : undefined;
   // accessToken is the cache key for the decode (getJwtClaims reads the store, not React state).
   const jwtScope = useMemo(() => (hydrated ? getJwtClaims().scope : null), [hydrated, accessToken]);
+  const partnerReadRefused = permissions !== undefined && !hasPermission(permissions, 'organizations', 'read');
 
   // Runtime-extension navigation (see the comment above `navSections`).
   // `useExtensionNavigation` never throws — an empty list here (registry
@@ -887,6 +936,11 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     // org-scoped user would otherwise fire it before the token lands and take a
     // 403 on every page. Gate the request, don't swallow the 403.
     if (jwtScope !== 'partner') return;
+    // Refused without organizations:read: no name is on its way.
+    if (partnerReadRefused) {
+      setBrandAnswered(true);
+      return;
+    }
 
     let cancelled = false;
     // Shared with the other islands reading partners/me at load (#9172).
@@ -928,7 +982,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
       })
       .finally(() => { if (!cancelled) setBrandAnswered(true); });
     return () => { cancelled = true; };
-  }, [jwtScope]);
+  }, [jwtScope, partnerReadRefused]);
 
   useEffect(() => {
     const mqTablet = window.matchMedia('(max-width: 1023px)');
@@ -1258,12 +1312,17 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     const isActive = item.href === activeHref;
     // The pinned link carries the highlight of a page that is in both places.
     const isFilled = isActive && !(placement === 'section' && activeIsPinned);
-    const linkHref = navItemHref(item, flowsEnabled);
     const labels = surface === 'sidebar' ? showLabels : true;
     const { count: badgeCount, label: badgeLabel, unknown: countFailed } = badgeOf(item.badgeKind);
     const showBadge = badgeCount !== undefined && badgeCount > 0;
     // Work that is there anyway, not a decision someone waits for: no color, no dot.
     const isQuietBadge = item.badgeKind === 'alerts' || item.badgeKind === 'tickets';
+    const shownCount = badgeCount !== undefined && badgeCount > 99 ? '99+' : String(badgeCount);
+    const linkHref = item.badgeKind === 'alerts' && showBadge ? COUNTED_ALERTS_HREF : navItemHref(item, flowsEnabled);
+    // The word opens the whole queue, the number the person's own tickets. The
+    // icon rail and the phone menu have no room for a second target.
+    const ownCountLink = item.badgeKind === 'tickets' && surface === 'sidebar';
+    const showCountLink = ownCountLink && labels && showBadge;
     const label = item.labelKey ? t(/* i18n-dynamic */ item.labelKey, { defaultValue: item.name }) : item.name;
     // #10135 (Review Focus 1): Wisp is never hidden and never plain chat — when
     // the server has it off the entry stays, locked, with the reason. The link
@@ -1295,7 +1354,11 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
           if (text && text.scrollWidth > text.clientWidth) event.currentTarget.title = label;
           else event.currentTarget.removeAttribute('title');
         } : undefined}
-        onClick={surface === 'mobile' ? () => closeMobileMenu() : undefined}
+        onClick={(event) => {
+          // On the open page the address alone changes: no swap closes the tablet's menu.
+          if (claimSamePageHashClick(event, linkHref)) setPeek(false);
+          if (surface === 'mobile') closeMobileMenu();
+        }}
         data-nav-row={placement === 'section' ? 'page' : 'main'}
         className={cn(
           'relative flex min-w-0 flex-1 items-center gap-3 rounded-md text-[13px]/5 transition-colors',
@@ -1314,6 +1377,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
           // Pages inside an area line up under its name; only areas and daily
           // pages carry an icon.
           placement === 'section' && surface !== 'flyout' && 'pl-11',
+          showCountLink && 'pr-11',
           isFilled
             ? 'bg-primary text-primary-foreground focus-visible:outline-primary-foreground'
             : isActive
@@ -1352,7 +1416,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
             <MaturityBadge feature={item.feature} variant="nav" iconRail={!labels} />
           </span>
         )}
-        {labels && showBadge && (
+        {labels && showBadge && !showCountLink && (
           <span
             className={cn(
               'inline-flex h-5 min-w-5 items-center justify-center text-xs tabular-nums',
@@ -1364,7 +1428,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
             aria-label={badgeLabel}
             title={isQuietBadge ? badgeLabel : undefined}
           >
-            {badgeCount > 99 ? '99+' : badgeCount}
+            {shownCount}
           </span>
         )}
         {countFailed && (
@@ -1393,6 +1457,15 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
         )}
       </a>
     );
+    // Also without a number: the row's link must not lose the focus when one comes.
+    if (ownCountLink) {
+      return (
+        <div key={item.name} className="relative flex">
+          {link}
+          {showCountLink && <NavCountLink href={COUNTED_TICKETS_HREF} label={badgeLabel ?? ''} shown={shownCount} filled={isFilled} onSamePage={() => setPeek(false)} />}
+        </div>
+      );
+    }
     if (!canPin) return link;
     return (
       <div key={item.name} className="group/nav relative flex">

@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SendingDomainDto } from '@breeze/shared';
 import DomainStatusPanel from './DomainStatusPanel';
+import { CHIP_TONE } from '../../shared/chipTones';
+import { expectReadable, PANE_BASES } from '@/testUtils/themeContrast';
+import { expectReady, expectWaiting } from '@/testUtils/waitingButton';
 
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -157,6 +160,14 @@ describe('DomainStatusPanel — failed, suspended, removing', () => {
     expect(screen.queryByTestId('sending-domain-d-1-remove')).toBeNull();
   });
 
+  it('keeps the words of a domain that is being removed as strong as those of any other', () => {
+    const { container } = renderPanel(domain({ status: 'removing', dnsRecords: RECORDS, lastSendError: '550 5.7.60 sender not allowed' }));
+    expect(container.querySelector('[class*="opacity-"]')).toBeNull();
+    const badge = screen.getByTestId('sending-domain-d-1-status');
+    expect(badge).toHaveClass(...CHIP_TONE.neutral.split(' '));
+    expectReadable('removing', badge.className, [], PANE_BASES);
+  });
+
   it('disables the actions while the tab is busy', () => {
     renderPanel(domain({ status: 'pending', dnsRecords: RECORDS }), { busy: true });
     expect((screen.getByTestId('sending-domain-d-1-check') as HTMLButtonElement).disabled).toBe(true);
@@ -187,5 +198,41 @@ describe('DomainStatusPanel: the test message', () => {
   ] as const)('verifiesByDns %s, status %s: offered %s', (verifiesByDns, status, offered) => {
     renderPanel(domain({ status }), { verifiesByDns, children: <button type="button">Send test</button> });
     expect(screen.queryByRole('button', { name: 'Send test' }) !== null).toBe(offered);
+  });
+});
+
+describe('DomainStatusPanel: the focus while a request runs', () => {
+  const panel = (d: SendingDomainDto, busy: boolean, onPress: () => void) => (
+    <DomainStatusPanel domain={d} verifiesByDns busy={busy} nowMs={CREATED_MS} onCheckNow={onPress} onRemove={onPress} />
+  );
+
+  it.each([['check', 'pending'], ['retry', 'failed'], ['remove', 'verified']] as const)('"%s" keeps it and takes no second press', async (name, status) => {
+    const onPress = vi.fn();
+    const user = userEvent.setup();
+    const d = domain({ status });
+    const { rerender } = render(panel(d, false, onPress));
+    const button = screen.getByTestId(`sending-domain-d-1-${name}`);
+    button.focus();
+    await user.keyboard('{Enter}');
+    rerender(panel(d, true, onPress));
+    expectWaiting(button);
+    await user.keyboard('{Enter}');
+    expect(onPress).toHaveBeenCalledTimes(1);
+    rerender(panel(d, false, onPress));
+    expectReady(button);
+
+    const held = createEvent.keyDown(button, { key: 'Enter', repeat: true });
+    fireEvent(button, held);
+    expect(held.defaultPrevented).toBe(true);
+  });
+
+  it('a "Try again" that makes way for "Check now" leaves the focus in the domain', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(panel(domain({ status: 'failed' }), false, vi.fn()));
+    await user.click(screen.getByTestId('sending-domain-d-1-retry'));
+    rerender(panel(domain({ status: 'pending' }), false, vi.fn()));
+    expect(screen.queryByTestId('sending-domain-d-1-retry')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('sending-domain-row-d-1')).toHaveFocus());
+    expect(screen.getByTestId('sending-domain-row-d-1')).toHaveAccessibleName('mail.acme.test');
   });
 });

@@ -2,12 +2,15 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AssistRecipient, AssistStartRefusal } from '@breeze/shared';
 import SendMessageDialog from '@/components/endpointMessages/SendMessageDialog';
+import { useDiscardGuard } from '@/components/settings/useDiscardGuard';
 import { Dialog } from '@/components/shared/Dialog';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { EntityLink, entityHref } from '@/components/shared/EntityLink';
 import { showToast } from '@/components/shared/Toast';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
 import { getAssistRecipients, startAssistRequest } from '@/lib/assistRecipients';
 import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
+import { formatNumber } from '@/lib/i18n/format';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
 import { randomUuid } from '@/lib/randomUuid';
@@ -63,6 +66,7 @@ export default StartChatDialog;
 function Compose({ device, onClose, onMessage }: Omit<Props, 'open'> & { onMessage: () => void }) {
   const { t } = useTranslation('devices');
   const { can } = usePermissions();
+  const opens = useOpensRecords();
   const heading = useId();
   const mounted = useRef(false);
   useEffect(() => {
@@ -102,6 +106,12 @@ function Compose({ device, onClose, onMessage }: Omit<Props, 'open'> & { onMessa
     });
     return () => { active = false; };
   }, [device.id, reload]);
+
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: message.trim() !== '' || (manualSubject ?? '').trim() !== '',
+    busy: sending,
+    onClose,
+  });
 
   function retry() {
     setSelected(null);
@@ -200,18 +210,19 @@ function Compose({ device, onClose, onMessage }: Omit<Props, 'open'> & { onMessa
   }
 
   return (
-    <Dialog open title={t('startChat.title')} labelledBy={heading} onClose={() => { if (!sending) onClose(); }}>
+    <>
+    <Dialog open title={t('startChat.title')} labelledBy={heading} onClose={requestClose}>
       <div data-testid="start-chat-dialog" className="max-h-[90vh] space-y-4 overflow-y-auto p-6 text-sm">
         <header>
           <h2 id={heading} className="text-base font-semibold">{t('startChat.title')}</h2>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <EntityLink kind="org" id={device.orgId} name={device.orgName} tone="muted" />
+            <EntityLink kind="org" id={opens.org ? device.orgId : ''} name={device.orgName} tone="muted" />
             {device.siteId && device.siteName && <>
               <span aria-hidden>/</span>
-              <EntityLink kind="site" id={device.siteId} name={device.siteName} tone="muted" />
+              <EntityLink kind="site" id={opens.site ? device.siteId : ''} name={device.siteName} tone="muted" />
             </>}
             <span aria-hidden>/</span>
-            <EntityLink kind="device" id={device.id} name={device.name} />
+            <EntityLink kind="device" id={can('devices', 'read') ? device.id : ''} name={device.name} />
           </div>
         </header>
         {notice === 'recipient_changed' && <p role="status" data-testid="start-chat-accounts-changed">{t('startChat.accountsChanged')}</p>}
@@ -253,7 +264,7 @@ function Compose({ device, onClose, onMessage }: Omit<Props, 'open'> & { onMessa
               <textarea data-testid="start-chat-message" className={field + ' py-2'} rows={4} disabled={sending}
                 value={message} onChange={e => setMessage(e.target.value)} aria-invalid={tooLong} />
               {tooLong && <span className="text-xs text-destructive">
-                {message.length.toLocaleString()} / {messageLimit.toLocaleString()}
+                {formatNumber(message.length)} / {formatNumber(messageLimit)}
               </span>}
             </label>
             <label className="block">
@@ -275,7 +286,7 @@ function Compose({ device, onClose, onMessage }: Omit<Props, 'open'> & { onMessa
           <p role="status" data-testid="start-chat-maybe-sent">{t('startChat.maybeSent')}</p>
         )}
         <footer className="flex justify-end gap-3">
-          <button type="button" disabled={sending} className={secondary} onClick={onClose}>{t('common:actions.cancel')}</button>
+          <button type="button" disabled={sending} className={secondary} onClick={requestClose}>{t('common:actions.cancel')}</button>
           {accounts.state === 'ready' && (
             <button type="button" data-testid="start-chat-send" disabled={disabled} onClick={() => void send()}
               className="h-10 rounded-md bg-primary px-4 font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50">
@@ -285,5 +296,7 @@ function Compose({ device, onClose, onMessage }: Omit<Props, 'open'> & { onMessa
         </footer>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

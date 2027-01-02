@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Activity, AlertTriangle, CheckCircle2, Loader2, RefreshCw, Save, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { CHIP_TONE } from "../shared/chipTones";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { showToast } from "../shared/Toast";
 import {
@@ -21,6 +22,7 @@ import {
 } from "@/lib/edrProviders";
 import { formatRelativeTime } from "@/lib/dateTimeFormat";
 import { ActionError, handleActionError } from "@/lib/runAction";
+import { useUnsavedForm } from "../settings/unsavedForms";
 import "@/lib/i18n";
 
 export type { EdrConnection, EdrConnectionTestResult };
@@ -62,20 +64,20 @@ function StatusBadge({ status, isActive }: { status: EdrConnection["status"]; is
   }
   if (status === "connected") {
     return (
-      <span data-testid="edr-connection-badge-connected" className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700">
+      <span data-testid="edr-connection-badge-connected" className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.success}`}>
         <CheckCircle2 className="h-3.5 w-3.5" /> {t("edrProviders.status.connected")}
       </span>
     );
   }
   if (status === "reauth_required") {
     return (
-      <span data-testid="edr-connection-badge-reauth" className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700">
+      <span data-testid="edr-connection-badge-reauth" className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.warning}`}>
         <AlertTriangle className="h-3.5 w-3.5" /> {t("edrProviders.status.reauth_required")}
       </span>
     );
   }
   return (
-    <span data-testid="edr-connection-badge-error" className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs text-red-700">
+    <span data-testid="edr-connection-badge-error" className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.danger}`}>
       <AlertTriangle className="h-3.5 w-3.5" /> {t("edrProviders.status.error")}
     </span>
   );
@@ -139,14 +141,17 @@ export default function EdrProviderConnectionCard({
   onTestResult: (result: EdrConnectionTestResult) => void;
 }) {
   const { t } = useTranslation("integrations");
-  const [name, setName] = useState(connection.name);
-  const [isActive, setIsActive] = useState(connection.isActive);
-  const [detectionInterval, setDetectionInterval] = useState(
-    connection.detectionIntervalMinutes != null ? String(connection.detectionIntervalMinutes) : "",
-  );
-  const [inventoryInterval, setInventoryInterval] = useState(
-    connection.inventoryIntervalMinutes != null ? String(connection.inventoryIntervalMinutes) : "",
-  );
+  // What the form was filled with or last saved as: only a difference from it is unsaved text.
+  const [kept, setKept] = useState({
+    name: connection.name,
+    isActive: connection.isActive,
+    detectionInterval: connection.detectionIntervalMinutes != null ? String(connection.detectionIntervalMinutes) : "",
+    inventoryInterval: connection.inventoryIntervalMinutes != null ? String(connection.inventoryIntervalMinutes) : "",
+  });
+  const [name, setName] = useState(kept.name);
+  const [isActive, setIsActive] = useState(kept.isActive);
+  const [detectionInterval, setDetectionInterval] = useState(kept.detectionInterval);
+  const [inventoryInterval, setInventoryInterval] = useState(kept.inventoryInterval);
   const [editingCredentials, setEditingCredentials] = useState(false);
   const [creds, setCreds] = useState<Record<string, string>>({});
   const [baseUrl, setBaseUrl] = useState("");
@@ -154,12 +159,19 @@ export default function EdrProviderConnectionCard({
   const [confirmActions, setConfirmActions] = useState(false);
   const [confirmReplacePush, setConfirmReplacePush] = useState(false);
   const [testSent, setTestSent] = useState(false);
+  useUnsavedForm(
+    canManage && (name !== kept.name || isActive !== kept.isActive
+      || detectionInterval !== kept.detectionInterval || inventoryInterval !== kept.inventoryInterval
+      || (editingCredentials && [baseUrl, ...Object.values(creds)].some((typed) => typed !== ""))),
+  );
 
   const providerLabel = edrProviderLabel(connection.provider) ?? provider?.label ?? connection.provider;
   const fields = provider?.credentialFields ?? [];
   const detection = parseInterval(detectionInterval);
   const inventory = parseInterval(inventoryInterval);
   const enteredCreds = editingCredentials && fields.some((f) => (creds[f.name] ?? "").trim() !== "");
+  // The test uses what is stored, so its answer would not be about these.
+  const credentialsTyped = enteredCreds || (editingCredentials && baseUrl.trim() !== "");
   const missingRequired = enteredCreds && fields.some((f) => f.required && (creds[f.name] ?? "").trim() === "");
   const saveDisabled = busy !== null || !name.trim() || detection === undefined || inventory === undefined || missingRequired;
   const actions = Array.isArray(connection.capabilitiesSnapshot?.actions)
@@ -230,6 +242,7 @@ export default function EdrProviderConnectionCard({
         errorFallback: t("edrProviders.errorSave"),
         successMessage: t("edrProviders.savedToast"),
       });
+      setKept({ name, isActive, detectionInterval, inventoryInterval });
       setEditingCredentials(false);
       setCreds({});
       setBaseUrl("");
@@ -365,14 +378,14 @@ export default function EdrProviderConnectionCard({
       </div>
 
       {connection.status === "reauth_required" && (
-        <div data-testid="edr-connection-reauth-banner" className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+        <div data-testid="edr-connection-reauth-banner" className={`mt-4 rounded-md border p-3 text-sm ${CHIP_TONE.warning}`}>
           <p className="font-medium">{t("edrProviders.reauthRequired")}</p>
           {canManage && (
             <button
               type="button"
               data-testid="edr-connection-reauth"
               onClick={() => setEditingCredentials(true)}
-              className="mt-2 rounded-md border border-amber-400 bg-white px-3 py-1.5 text-xs font-medium text-amber-900"
+              className="mt-2 rounded-md border border-warning/40 bg-background px-3 py-1.5 text-xs font-medium text-warning-ink"
             >
               {t("edrProviders.reenterCredentials")}
             </button>
@@ -613,11 +626,16 @@ export default function EdrProviderConnectionCard({
             </div>
           )}
 
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" data-testid="edr-connection-test" disabled={busy !== null} onClick={() => void handleTest()} className="inline-flex items-center gap-2 rounded-md border bg-card px-3 py-1.5 text-sm font-medium disabled:opacity-50">
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <button type="button" data-testid="edr-connection-test" disabled={busy !== null || credentialsTyped} aria-describedby={credentialsTyped ? `edr-test-needs-save-${connection.id}` : undefined} onClick={() => void handleTest()} className="inline-flex items-center gap-2 rounded-md border bg-card px-3 py-1.5 text-sm font-medium disabled:opacity-50">
               {busy === "test" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Activity className="h-4 w-4" />}
               {t("edrProviders.test")}
             </button>
+            {credentialsTyped && (
+              <p id={`edr-test-needs-save-${connection.id}`} data-testid="edr-connection-test-needs-save" className="text-xs text-muted-foreground">
+                {t("connectionCard.testNeedsSave")}
+              </p>
+            )}
             <button type="button" data-testid="edr-connection-sync" disabled={busy !== null} onClick={() => void handleSync()} className="inline-flex items-center gap-2 rounded-md border bg-card px-3 py-1.5 text-sm font-medium disabled:opacity-50">
               <RefreshCw className="h-4 w-4" /> {t("edrProviders.syncNow")}
             </button>

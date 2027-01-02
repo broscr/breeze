@@ -7,7 +7,7 @@ import { useOrgStore } from '@/stores/orgStore';
 import { parseListHash } from '../shared/list/useListHashState';
 import { referencedGroupId } from './deviceGroupMenuData';
 import DeviceEffectiveConfigTab from './DeviceEffectiveConfigTab';
-import { tableScreen } from '../history/tableScreen.testUtils';
+import { tableScreen } from '../shared/history/tableScreen.testUtils';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/stores/auth')>(),
@@ -179,6 +179,13 @@ describe('DeviceEffectiveConfigTab, where a policy is assigned', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(await within(await card('Warranty')).findByRole('link', { name: 'Headquarters' })).toBeInTheDocument();
     logged.mockRestore();
+  });
+
+  it('leads to the policies of the organization of the device, whatever the header stands on', async () => {
+    const org = '00000000-0000-4000-8000-000000000901';
+    serve({});
+    render(<RecordOrgProvider value={org}><DeviceEffectiveConfigTab deviceId="dev-1" /></RecordOrgProvider>);
+    expect(await screen.findByRole('link', { name: /go to config policies/i })).toHaveAttribute('href', `/configuration-policies#org=${org}`);
   });
 
   it('keeps the level alone when a name cannot be read', async () => {

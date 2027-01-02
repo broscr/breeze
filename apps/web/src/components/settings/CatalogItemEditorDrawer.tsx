@@ -29,6 +29,8 @@ import { Drawer } from '../shared/Drawer';
 import { formatMoney } from '../billing/shared/format';
 import CatalogEnrichButton from '../catalog/CatalogEnrichButton';
 import PolishButton from '../catalog/PolishButton';
+import { OrgName } from './OrgName';
+import { SortedList } from './SortedList';
 import { useUnsavedForm } from './unsavedForms';
 import { useDiscardGuard } from './useDiscardGuard';
 
@@ -902,7 +904,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
                           value={r.unitPrice}
                           onChange={(e) => patchPriceRow(idx, { unitPrice: e.target.value })}
                           inputMode="decimal"
-                          aria-label={t('catalogItemEditorDrawer.unitPrice')}
+                          aria-label={t('catalogItemEditorDrawer.unitPriceIn', { currency: r.currencyCode })}
                           className={`${fieldCls} flex-1 text-right tabular-nums`}
                           placeholder="0.00"
                           data-testid={`catalog-form-price-${idx}`}
@@ -1025,6 +1027,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
                       ref={imageInputRef}
                       type="file"
                       accept="image/png,image/jpeg"
+                      aria-label={t('catalogItemEditorDrawer.productImage')}
                       disabled={imageBusy}
                       onChange={(e) => { const f = e.target.files?.[0]; if (f) void uploadImage(f); }}
                       className="block w-full text-xs file:mr-2 file:rounded-md file:border file:bg-muted file:px-2 file:py-1 file:text-xs file:font-medium disabled:opacity-50"
@@ -1045,6 +1048,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
                       value={imageUrl}
                       onChange={(e) => setImageUrl(e.target.value)}
                       disabled={imageBusy}
+                      aria-label={t('catalogItemEditorDrawer.productImageUrl')}
                       placeholder={t('catalogItemEditorDrawer.httpsExampleComProductPng')}
                       className={`${fieldCls} text-xs disabled:opacity-50`}
                       data-testid="catalog-form-image-url"
@@ -1125,13 +1129,16 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
                   {components.map((c, idx) => {
                     // Options: eligible items not already chosen, plus this row's own choice.
                     const opts = eligible.filter((e) => !selectedIds.has(e.id) || e.id === c.componentItemId);
+                    const rowNumber = t('catalogItemEditorDrawer.componentNumber', { number: idx + 1 });
+                    const rowName = c.componentItemId ? itemName(c.componentItemId) : rowNumber;
                     return (
                       <li key={idx} className="space-y-1.5 rounded-md border bg-background p-2" data-testid={`catalog-bundle-row-${idx}`}>
                         <div className="flex items-center gap-2">
                           <select
                             value={c.componentItemId}
                             onChange={(e) => patchComponent(idx, { componentItemId: e.target.value })}
-                            className="h-9 flex-1 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                            aria-label={rowNumber}
+                            className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                             data-testid={`catalog-bundle-item-${idx}`}
                           >
                             <option value="">{t('catalogItemEditorDrawer.selectItem')}</option>
@@ -1146,7 +1153,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
                             value={c.quantity}
                             onChange={(e) => patchComponent(idx, { quantity: e.target.value })}
                             inputMode="decimal"
-                            aria-label={t('catalogItemEditorDrawer.quantity')}
+                            aria-label={t('catalogItemEditorDrawer.quantityOf', { item: rowName })}
                             className="h-9 w-16 rounded-md border bg-background px-2 text-right text-sm tabular-nums focus:outline-hidden focus:ring-2 focus:ring-ring"
                             data-testid={`catalog-bundle-qty-${idx}`}
                           />
@@ -1155,7 +1162,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
                               type="button"
                               onClick={() => removeComponent(idx)}
                               className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-destructive"
-                              aria-label={t('catalogItemEditorDrawer.removeComponent')}
+                              aria-label={t('catalogItemEditorDrawer.removeComponentNamed', { item: rowName })}
                               data-testid={`catalog-bundle-remove-${idx}`}
                             >
                               <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -1169,6 +1176,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
                             type="checkbox"
                             checked={c.showOnInvoice}
                             onChange={(e) => patchComponent(idx, { showOnInvoice: e.target.checked })}
+                            aria-label={t('catalogItemEditorDrawer.showThisLineOnTheInvoiceOf', { item: rowName })}
                             data-testid={`catalog-bundle-showoninvoice-${idx}`}
                           />
                           {t('catalogItemEditorDrawer.showThisLineOnTheInvoice')}</label>
@@ -1197,38 +1205,44 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
                 <p className="py-2 text-center text-xs text-muted-foreground" data-testid="catalog-org-pricing-empty">
                   {t('catalogItemEditorDrawer.noOverridesEveryOrganizationIsBilledTheBasePrice')}</p>
               ) : (
-                <ul className="space-y-1.5">
-                  {overrides.map((o) => (
-                    <li
-                      key={o.orgId}
-                      className="flex items-center gap-2 rounded-md border bg-background p-2 text-sm"
-                      data-testid={`catalog-override-row-${o.orgId}`}
-                    >
-                      <a href={`/organizations/${o.orgId}`} className="min-w-0 flex-1 truncate text-primary hover:underline">{orgNameFor(o.orgId)}</a>
-                      <span className="tabular-nums" data-testid={`catalog-override-price-${o.orgId}`}>{formatMoney(o.unitPrice, o.currencyCode)}</span>
-                      <button
-                        type="button"
-                        onClick={() => void deleteOverride(o.orgId)}
-                        disabled={overrideBusy}
-                        aria-label={t('catalogItemEditorDrawer.removeOverride', { organization: orgNameFor(o.orgId) })}
-                        data-testid={`catalog-override-remove-${o.orgId}`}
-                        className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-destructive disabled:opacity-50"
-                      >
-                        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="M3 6h18M8 6V4h8v2m-9 0v14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <SortedList rows={overrides} testId="catalog-overrides" inAddress={false}
+                  valueOf={{ organization: (o) => orgNameFor(o.orgId) }} labels={{ organization: t('common:labels.organization') }}>
+                  {(shown) => (
+                    <ul className="space-y-1.5">
+                      {shown.map((o) => (
+                        <li
+                          key={o.orgId}
+                          className="flex items-center gap-2 rounded-md border bg-background p-2 text-sm"
+                          data-testid={`catalog-override-row-${o.orgId}`}
+                        >
+                          <span className="flex min-w-0 flex-1"><OrgName id={o.orgId} name={orgNameFor(o.orgId)} /></span>
+                          <span className="tabular-nums" data-testid={`catalog-override-price-${o.orgId}`}>{formatMoney(o.unitPrice, o.currencyCode)}</span>
+                          <button
+                            type="button"
+                            onClick={() => void deleteOverride(o.orgId)}
+                            disabled={overrideBusy}
+                            aria-label={t('catalogItemEditorDrawer.removeOverride', { organization: orgNameFor(o.orgId) })}
+                            data-testid={`catalog-override-remove-${o.orgId}`}
+                            className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-destructive disabled:opacity-50"
+                          >
+                            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                              <path d="M3 6h18M8 6V4h8v2m-9 0v14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6" strokeLinecap="round" strokeLinejoin="round" />
+                            </svg>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </SortedList>
               )}
 
               {!detailLoading && !detailLoadFailed && (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={newOverrideOrgId}
                   onChange={(e) => pickOverrideOrg(e.target.value)}
-                  className="h-9 flex-1 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                  aria-label={t('catalogItemEditorDrawer.overrideOrganization')}
+                  className="h-9 min-w-0 flex-1 basis-28 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   data-testid="catalog-override-org"
                 >
                   <option value="">{t('catalogItemEditorDrawer.selectOrganization')}</option>

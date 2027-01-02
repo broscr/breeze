@@ -541,8 +541,8 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           diskWriteOps: { type: 'integer' },
           networkIn: { type: 'integer' },
           networkOut: { type: 'integer' },
-          bandwidthInBps: { type: 'integer' },
-          bandwidthOutBps: { type: 'integer' },
+          bandwidthInBps: { type: 'integer', description: 'Average inbound rate in bytes per second (not bits)' },
+          bandwidthOutBps: { type: 'integer', description: 'Average outbound rate in bytes per second (not bits)' },
           processCount: { type: 'integer' }
         }
       },
@@ -566,6 +566,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           deviceId: { type: 'string', format: 'uuid' },
           type: { type: 'string', enum: ['script', 'reboot', 'shutdown', 'lock', 'update'] },
           status: { type: 'string', enum: ['pending', 'sent', 'completed', 'failed', 'cancelled'] },
+          scriptName: { type: 'string', description: 'In the list only: the name of the script that a script command runs. Sent to callers with scripts:read, and left out when the script is not visible to the caller or no longer exists in the database.' },
           payload: { type: 'object' },
           result: { type: 'object', nullable: true },
           createdAt: { type: 'string', format: 'date-time' },
@@ -1658,7 +1659,11 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                   email: { type: 'string', format: 'email' },
                   password: { type: 'string', minLength: 8 },
                   name: { type: 'string', minLength: 1, maxLength: 255 },
-                  acceptTerms: { type: 'boolean', description: 'Must be true' }
+                  acceptTerms: { type: 'boolean', description: 'Must be true' },
+                  timezone: {
+                    type: 'string',
+                    description: 'IANA time zone of the browser, such as America/Denver. Written to the company and to its first site. Any other value is ignored and never refuses the registration.'
+                  }
                 },
                 required: ['companyName', 'email', 'password', 'name', 'acceptTerms']
               }

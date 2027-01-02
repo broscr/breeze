@@ -8,7 +8,7 @@ import PolicyKeysCheckboxes, {
   type PolicyDecidableKeyOption,
 } from '../PolicyKeysCheckboxes';
 import ScriptAuthorizationPicker from '../ScriptAuthorizationPicker';
-import { listField, numberField, RecipientRolesFieldset, type RoleOption } from '../agentFields';
+import { DollarField, listField, numberField, RecipientRolesFieldset, type RoleOption } from '../agentFields';
 import { allowsRunScript, toggle, type Draft } from '../agentDraft';
 
 // Re-exported so `AgentCreateFlow.tsx`'s `import { type RoleOption } from
@@ -44,6 +44,8 @@ export interface SafetyStepProps {
    *  meaningful there: a brand-new org draft holds no keys and the grant path
    *  it points at (the Graduation panel) is mounted by the drawer alone. */
   editing?: boolean;
+  /** False for a person who may only look: the scripts can still be searched. */
+  mayChange?: boolean;
 }
 
 /**
@@ -88,6 +90,7 @@ export default function SafetyStep({
   policyKeys,
   policyKeysFailed,
   editing = false,
+  mayChange = true,
 }: SafetyStepProps) {
   const { t } = useTranslation('settings');
   const limitsBudgetId = useId();
@@ -146,7 +149,7 @@ export default function SafetyStep({
 
   return (
     <div className="space-y-3" data-testid="agent-step-safety">
-      <fieldset className="space-y-2 rounded-md border p-3">
+      <fieldset disabled={!mayChange} className="space-y-2 rounded-md border p-3">
         <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
           {t('aiAgentsPage.flow.protectedResourcesLegend')}
         </legend>
@@ -159,7 +162,7 @@ export default function SafetyStep({
       </fieldset>
 
       {showPolicyDecide && (
-        <fieldset className="space-y-2 rounded-md border p-3" data-testid="ai-agent-policy-decide">
+        <fieldset disabled={!mayChange} className="space-y-2 rounded-md border p-3" data-testid="ai-agent-policy-decide">
           <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
             {t('aiAgentsPage.sections.policyDecide')}
           </legend>
@@ -209,39 +212,49 @@ export default function SafetyStep({
           ceilingUnavailable={draft.ownerScope === 'organization' && ceilingFailed}
           runScriptAllowed={allowsRunScript(draft.toolAllowlist)}
           selectedIds={draft.scriptIds}
+          mayChange={mayChange}
           onChange={(scriptIds) => patch({ scriptIds })}
         />
       )}
 
-      <fieldset className="space-y-3 rounded-md border p-3">
+      <fieldset disabled={!mayChange} className="space-y-3 rounded-md border p-3">
         <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
           {t('aiAgentsPage.sections.limits')}
         </legend>
         <div role="group" aria-labelledby={limitsBudgetId} className="space-y-1.5">
           <p id={limitsBudgetId} className="text-xs font-medium">{t('aiAgentsPage.sections.limitsBudget')}</p>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {numberField('ai-agent-limit-runs', t('aiAgentsPage.fields.maxRunsPerHour'), draft.limits.maxRunsPerHour, 1, 500, (v) => patch({ limits: { ...draft.limits, maxRunsPerHour: v } }))}
-            {numberField('ai-agent-limit-budget', t('aiAgentsPage.fields.maxBudgetCentsPerDay'), draft.limits.maxBudgetCentsPerDay, 1, 100000, (v) => patch({ limits: { ...draft.limits, maxBudgetCentsPerDay: v } }))}
+            <DollarField
+              testId="ai-agent-limit-budget"
+              label={t('aiAgentsPage.fields.maxBudgetCentsPerDay')}
+              cents={draft.limits.maxBudgetCentsPerDay}
+              min={1}
+              max={100000}
+              onChange={(v) => patch({ limits: { ...draft.limits, maxBudgetCentsPerDay: v } })}
+            />
             {numberField('ai-agent-limit-fleet', t('aiAgentsPage.fields.maxFleetPercentPerDay'), draft.limits.maxFleetPercentPerDay, 1, 100, (v) => patch({ limits: { ...draft.limits, maxFleetPercentPerDay: v } }))}
           </div>
         </div>
         <div role="group" aria-labelledby={limitsTimingId} className="space-y-1.5">
           <p id={limitsTimingId} className="text-xs font-medium">{t('aiAgentsPage.sections.limitsTiming')}</p>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid items-end gap-3 sm:grid-cols-2">
             {numberField('ai-agent-limit-wallclock', t('aiAgentsPage.fields.wallClockSeconds'), draft.limits.wallClockSeconds, 30, 1800, (v) => patch({ limits: { ...draft.limits, wallClockSeconds: v } }))}
             {numberField('ai-agent-cooldown', t('aiAgentsPage.fields.cooldownSeconds'), draft.cooldownSeconds, 0, 86400, (v) => patch({ cooldownSeconds: v }))}
           </div>
         </div>
       </fieldset>
 
-      <RecipientRolesFieldset
-        className="space-y-2 rounded-md border p-3"
-        t={t}
-        roles={roles}
-        rolesFailed={rolesFailed}
-        roleIds={draft.roleIds}
-        onToggleRole={(id) => patch({ roleIds: toggle(draft.roleIds, id) })}
-      />
+      <fieldset disabled={!mayChange} className="contents">
+        <RecipientRolesFieldset
+          className="space-y-2 rounded-md border p-3"
+          t={t}
+          roles={roles}
+          rolesFailed={rolesFailed}
+          roleIds={draft.roleIds}
+          onToggleRole={(id) => patch({ roleIds: toggle(draft.roleIds, id) })}
+        />
+      </fieldset>
     </div>
   );
 }

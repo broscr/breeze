@@ -169,7 +169,7 @@
       "cronExpression": "Expressão cron",
       "eventType": "Tipo de evento",
       "webhookUrl": "URL do webhook",
-      "webhookSecret": "Segredo do webhook (opcional)",
+      "webhookSecret": "Segredo do webhook",
       "mode": "Modo",
       "script": "Script",
       "runAs": "Executar como",
@@ -195,7 +195,6 @@
     "placeholders": {
       "name": "Verificação diária de manutenção",
       "description": "Descreva o que esta automação faz...",
-      "webhookSecret": "Deixe em branco para gerar automaticamente",
       "value": "Valor",
       "selectScript": "Selecione um script...",
       "selectChannel": "Selecione um canal...",
@@ -212,7 +211,13 @@
     },
     "webhook": {
       "generatedAfterSaving": "Uma URL de webhook será gerada após salvar.",
-      "postHint": "Envie uma requisição POST para esta URL para acionar a automação"
+      "postHint": "Envie uma requisição POST para esta URL para acionar a automação",
+      "secretNeeded": "Um job com webhook precisa de um segredo. Digite um ou escolha “Criar um”.",
+      "makeSecret": "Criar um",
+      "copySecret": "Copiar segredo",
+      "copyFailed": "Não foi possível copiar o segredo. Selecione-o e copie-o manualmente.",
+      "newSecretHint": "Obrigatório. O remetente assina cada chamada com ele. Copie-o antes de salvar: ele não será mostrado de novo.",
+      "storedSecretHint": "Deixe vazio para manter o segredo atual. Um novo o substitui, e o remetente também precisará do novo."
     },
     "manual": {
       "hint": "Esta automação só será executada quando acionada manualmente pela UI ou API."
@@ -333,10 +338,9 @@
       "partnerScopeTooltip": "Esta execução se aplica a todas as organizações da sua conta de parceiro. Peça a um administrador de parceiro completo para cancelá-la, ou interrompa execuções individuais nos seus próprios dispositivos.",
       "confirmCancelRunTitle": "Cancelar esta execução?",
       "confirmCancelRunMessage": "O Breeze interromperá cada execução de script que esta execução ainda estiver aguardando. Ações já em andamento podem terminar antes de poderem ser interrompidas.",
-      "uncancellableActions_one": "{{count}} ação não pôde ser interrompida e pode continuar em execução por conta própria.",
-      "uncancellableActions_other": "{{count}} ações não puderam ser interrompidas e podem continuar em execução por conta própria.",
-      "cancelRunSuccess_one": "Cancelado — {{count}} execução interrompida.",
-      "cancelRunSuccess_other": "Cancelado — {{count}} execuções interrompidas.",
+      "cancelRunDone": "Execução cancelada.",
+      "uncancellableActions_one": "Execução iniciada em {{date}}: {{count}} ação não pôde ser interrompida e pode continuar em execução por conta própria.",
+      "uncancellableActions_other": "Execução iniciada em {{date}}: {{count}} ações não puderam ser interrompidas e podem continuar em execução por conta própria.",
       "loadMore": "Carregar mais"
     },
     "timestamps": {
@@ -453,6 +457,16 @@
     "deleteDialog": {
       "title": "Excluir job",
       "message": "Excluir “{{name}}”? Esta ação não pode ser desfeita."
+    },
+    "runDialog": {
+      "title": "Executar job",
+      "message": "Executar “{{name}}” agora? O job começa imediatamente.",
+      "confirm": "Executar agora",
+      "groups": "Grupos de dispositivos: {{names}}",
+      "filter": "Dispositivos que correspondem ao filtro",
+      "conditions_one": "Os dispositivos que atendem à sua {{count}} condição",
+      "conditions_other": "Os dispositivos que atendem às suas {{count}} condições",
+      "unknownTarget": "O destino salvo neste job"
     },
     "tabs": {
       "ariaLabel": "Tipos de job",
@@ -669,8 +683,8 @@
       "title": "Aprovação obrigatória",
       "approve": "Aprovar",
       "reject": "Negar",
-      "policyRefused": "A política de aprovação da sua organização exige uma verificação mais forte para aprovar esta ação. Ela continua pendente: aprove-a na página Aprovações.",
-      "openInApprovals": "Abrir em Aprovações"
+      "policyRefused": "A política de aprovação da sua organização exige uma verificação mais forte para aprovar esta ação. Ela continua pendente: aprove-a na página Aprovações de ações.",
+      "openInApprovals": "Abrir em Aprovações de ações"
     },
     "empty": {
       "title": "Breeze AI",
@@ -687,53 +701,11 @@
       "dismiss": "Dispensar"
     }
   },
-  "scriptCategoryTree": {
-    "errors": {
-      "fetch": "Falha ao buscar scripts",
-      "generic": "Ocorreu um erro",
-      "rename": "Falha ao renomear categoria"
-    },
-    "allScripts": "Todos os scripts",
-    "selectedCategory": "Categoria selecionada",
-    "loading": "Carregando categorias...",
-    "title": "Categorias de scripts",
-    "description": "Organize scripts em pastas aninhadas.",
-    "actions": {
-      "newCategory": "Nova categoria",
-      "rename": "Renomear",
-      "addSubcategory": "Adicionar subcategoria"
-    },
-    "empty": {
-      "categories": "Nenhuma categoria encontrada. Crie uma para começar.",
-      "scripts": "Nenhum script encontrado."
-    },
-    "highlightDescription": "Scripts marcados em {{category}} e suas subcategorias",
-    "selectDescription": "Selecione uma categoria para destacar seus scripts.",
-    "idLabel": "ID: {{id}}",
-    "renameDialog": {
-      "title": "Renomear categoria",
-      "description": "Atualize o título da categoria."
-    },
-    "newDialog": {
-      "title": "Nova categoria",
-      "subcategoryTitle": "Adicionar subcategoria",
-      "description": "Crie uma nova categoria de nível superior.",
-      "subcategoryDescription": "Nomeie a nova subcategoria."
-    },
-    "deleteDialog": {
-      "title": "Excluir categoria",
-      "message": "Excluir \"{{name}}\" e suas subcategorias? Os scripts permanecem, mas ficam sem categoria."
-    },
-    "status": {
-      "active": "Ativo",
-      "draft": "Rascunho",
-      "archived": "Arquivado"
-    }
-  },
   "scriptEditPage": {
     "errors": {
       "fetch": "Falha ao buscar script",
       "save": "Falha ao salvar script",
+      "noOwner": "O script não foi salvo. Selecione uma organização em “{{picker}}”.",
       "duplicate": "Falha ao duplicar script"
     },
     "toast": {
@@ -821,11 +793,12 @@
       "removedOutside_other": "{{count}} dispositivos selecionados fora dos filtros foram removidos da seleção.",
       "tooManyConditions": "Filtros avançados pode ter aqui no máximo {{left}} condições. Um filtro tem no máximo {{max}}, e a pesquisa, o status e o sistema operacional usam as demais. Remova algumas condições."
     },
-    "matchCount": "{{count}} correspondência",
+    "matchCount_one": "{{count}} correspondência",
+    "matchCount_other": "{{count}} correspondências",
     "empty": {
       "noCompatibleDevices": "Nenhum dispositivo compatível encontrado. Este script requer {{os}}.",
-      "offlineFiltered_one": "Nenhum dispositivo {{status}} corresponde. {{count}} dispositivo compatível está oculto pelo filtro de status — mostrar todos os dispositivos para incluí-lo.",
-      "offlineFiltered_other": "Nenhum dispositivo {{status}} corresponde. {{count}} dispositivos compatíveis estão ocultos pelo filtro de status — mostrar todos os dispositivos para incluí-los.",
+      "offlineFiltered_one": "Nenhum dispositivo com o status “{{status}}” corresponde. {{count}} dispositivo compatível está oculto pelo filtro de status — mostrar todos os dispositivos para incluí-lo.",
+      "offlineFiltered_other": "Nenhum dispositivo com o status “{{status}}” corresponde. {{count}} dispositivos compatíveis estão ocultos pelo filtro de status — mostrar todos os dispositivos para incluí-los.",
       "showAllDevices": "Mostrar todos os dispositivos"
     },
     "leftOut": {
@@ -835,9 +808,11 @@
     },
     "orSeparator": " ou ",
     "progress": {
-      "submitting": "Enviando para {{count}} dispositivos...",
+      "submitting_one": "Enviando para {{count}} dispositivo...",
+      "submitting_other": "Enviando para {{count}} dispositivos...",
       "submitted": "Enviado para {{count}} dispositivos",
-      "admitted": "{{admitted}} de {{count}} dispositivos admitidos na fila",
+      "admitted_one": "{{admitted}} de {{count}} dispositivo admitido na fila",
+      "admitted_other": "{{admitted}} de {{count}} dispositivos admitidos na fila",
       "submittingTarget": "Enviando"
     },
     "admission": {
@@ -845,6 +820,15 @@
       "partiallyAdmitted": "Alguns dispositivos foram admitidos e colocados na fila. Revise os destinos restantes.",
       "rejected": "Nenhum dispositivo foi admitido. Revise os motivos abaixo.",
       "queued": "Na fila",
+      "notQueued": {
+        "excluded": "Excluído",
+        "suppressed": "Ignorado",
+        "denied": "Recusado"
+      },
+      "judged": {
+        "excluded": "O servidor deixou este dispositivo fora da execução",
+        "suppressed": "O servidor ignorou este dispositivo"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Dispositivo não encontrado ou inacessível",
         "site_access_denied": "Você não tem acesso ao site deste dispositivo",
@@ -870,10 +854,15 @@
     },
     "confirm": {
       "title": "Confirmar execução",
-      "description": "Executar “{{name}}” em {{count}} dispositivo(s) como {{runAs}}. Os scripts são enfileirados e começam a executar imediatamente.",
-      "descriptionOffline": "Executar “{{name}}” em {{count}} dispositivo(s) como {{runAs}}. Os scripts são enfileirados agora: dispositivos online começam imediatamente e {{offline}} dispositivo(s) offline serão executados quando voltarem a ficar online."
+      "question_one": "Executar “{{name}}” em {{count}} dispositivo como {{runAs}}.",
+      "question_other": "Executar “{{name}}” em {{count}} dispositivos como {{runAs}}.",
+      "startsNow": "Os scripts são enfileirados e começam a executar imediatamente.",
+      "offlineLater_one": "Os scripts são enfileirados agora: dispositivos online começam imediatamente e {{count}} dispositivo offline será executado quando voltar a ficar online.",
+      "offlineLater_other": "Os scripts são enfileirados agora: dispositivos online começam imediatamente e {{count}} dispositivos offline serão executados quando voltarem a ficar online.",
+      "offlineUnknown": "Os scripts são enfileirados agora: dispositivos online começam imediatamente e dispositivos offline serão executados quando voltarem a ficar online."
     },
-    "selectedCount": "{{count}} dispositivo(s) selecionado(s)",
+    "selectedCount_one": "{{count}} dispositivo selecionado",
+    "selectedCount_other": "{{count}} dispositivos selecionados",
     "executeBlocked": "A execução não está disponível: um dispositivo selecionado não pode executar este script aqui (ele pode pertencer a uma organização diferente da exibida ou não estar mais acessível).",
     "languages": {
       "powershell": "PowerShell",
@@ -902,38 +891,54 @@
     "groups": {
       "title": "Selecionar grupos de dispositivos",
       "searchPlaceholder": "Pesquisar grupos",
-      "selectedCount": "{{count}} grupo(s) selecionado(s)",
+      "selectedCount_one": "{{count}} grupo selecionado",
+      "selectedCount_other": "{{count}} grupos selecionados",
       "dynamic": "Dinâmico",
-      "deviceCount": "{{count}} dispositivo(s)",
+      "deviceCount_one": "{{count}} dispositivo",
+      "deviceCount_other": "{{count}} dispositivos",
       "loading": "Carregando grupos de dispositivos...",
       "loadFailed": "Não foi possível carregar os grupos de dispositivos.",
       "retry": "Tentar novamente",
       "empty": "Nenhum grupo de dispositivos encontrado.",
+      "allOrganizationsHint": "Os grupos de todas as organizações aparecem quando o cabeçalho mostra Todas as organizações.",
       "tooManyGroups": "Uma execução pode ter no máximo {{max}} grupos como alvo.",
       "countingMembers": "Contando membros...",
       "countFailed": "Não foi possível contar os membros dos grupos selecionados. O servidor verifica o limite ao executar.",
       "detailsFailed": "Não foi possível ler quais destes dispositivos correspondem ao sistema operacional do script e quais estão offline.",
-      "summaryUnique": "{{count}} dispositivo(s) único(s) nos grupos selecionados",
-      "summaryCompatible": "{{count}} podem executar este script (sistema operacional compatível)",
-      "summaryOffline": "{{count}} deles estão offline e serão executados quando o dispositivo estiver online",
+      "summaryUnique_one": "{{count}} dispositivo único nos grupos selecionados",
+      "summaryUnique_other": "{{count}} dispositivos únicos nos grupos selecionados",
+      "summaryCompatible_one": "{{count}} pode executar este script (sistema operacional compatível)",
+      "summaryCompatible_other": "{{count}} podem executar este script (sistema operacional compatível)",
+      "summaryOffline_one": "{{count}} deles está offline e será executado quando o dispositivo estiver online",
+      "summaryOffline_other": "{{count}} deles estão offline e serão executados quando o dispositivo estiver online",
       "membershipNote": "A participação em grupos dinâmicos reflete a última avaliação e é lida novamente quando a execução começa.",
       "overCap": "Estes grupos contêm {{count}} dispositivos únicos, acima do limite de {{max}} por execução. Desmarque um grupo ou divida a execução.",
-      "submitting": "Enviando para {{count}} grupo(s)...",
+      "submitting_one": "Enviando para {{count}} grupo...",
+      "submitting_other": "Enviando para {{count}} grupos...",
       "warningsTitle": "Observações do servidor",
-      "confirmDescription": "Executar “{{name}}” em {{groups}} grupo(s) de dispositivos como {{runAs}}. Os scripts entram na fila e começam a ser executados imediatamente.",
-      "confirmDescriptionOffline": "Executar “{{name}}” em {{groups}} grupo(s) de dispositivos como {{runAs}}. Os scripts são enfileirados agora: dispositivos online começam imediatamente e {{offline}} dispositivo(s) offline serão executados quando voltarem a ficar online.",
-      "confirmDescriptionUnknown": "Executar “{{name}}” em {{groups}} grupo(s) de dispositivos como {{runAs}}. Os scripts são enfileirados agora: dispositivos online começam imediatamente e dispositivos offline serão executados quando voltarem a ficar online.",
-      "confirmMembers": "No momento, {{count}} dispositivo(s) único(s) fazem parte destes grupos; a participação é lida novamente ao confirmar.",
+      "question_one": "Executar “{{name}}” em {{count}} grupo de dispositivos como {{runAs}}.",
+      "question_other": "Executar “{{name}}” em {{count}} grupos de dispositivos como {{runAs}}.",
+      "confirmMembers_one": "No momento, {{count}} dispositivo único faz parte destes grupos; a participação é lida novamente ao confirmar.",
+      "confirmMembers_other": "No momento, {{count}} dispositivos únicos fazem parte destes grupos; a participação é lida novamente ao confirmar.",
       "confirmMembersUnknown": "A quantidade de dispositivos ainda não é conhecida; a participação é lida ao confirmar.",
+      "notReadAgain": "Não foi possível ler novamente os grupos selecionados, e eles podem ter mudado. O servidor decide em quais dispositivos o script é executado.",
       "errors": {
         "selectGroup": "Selecione pelo menos um grupo de dispositivos",
         "tooManyTargets": "Estes grupos resultam em {{count}} dispositivos, acima do limite de {{max}} por execução. Desmarque um grupo ou divida a execução.",
         "perGroup": "Dispositivos por grupo: {{groups}}.",
-        "groupNotFound": "{{count}} grupo(s) selecionado(s) não existem mais ou não estão acessíveis. Recarregue a lista e tente novamente.",
+        "groupNotFound_one": "{{count}} grupo selecionado não existe mais ou não está acessível. Verifique os grupos selecionados e tente novamente.",
+        "groupNotFound_other": "{{count}} grupos selecionados não existem mais ou não estão acessíveis. Verifique os grupos selecionados e tente novamente.",
+        "takenOut_one": "Este grupo não existe mais ou você não tem acesso a ele: {{groups}}. Ele foi retirado da sua seleção.",
+        "takenOut_other": "Estes grupos não existem mais ou você não tem acesso a eles: {{groups}}. Eles foram retirados da sua seleção.",
         "noTargets": "Os grupos selecionados não contêm dispositivos que esta execução possa atingir; nada foi executado.",
         "partnerGroupNeedsAllOrgs": "Para executar um script em um grupo de dispositivos de todo o parceiro, é necessário ter acesso a todas as organizações do parceiro.",
         "partnerGroupNotForThisRun": "Grupos de dispositivos de todo o parceiro não podem ser usados nesta execução."
-      }
+      },
+      "otherOrganizations": "Outras organizações",
+      "unknownGroup": "Grupo de dispositivos desconhecido",
+      "andMore_one": "e mais {{count}}",
+      "andMore_other": "e mais {{count}}",
+      "showFewer": "Mostrar menos"
     },
     "overDeviceCap": "{{count}} dispositivos estão selecionados, acima do limite de {{max}} por execução. Desmarque dispositivos ou divida a execução."
   },
@@ -982,14 +987,17 @@
     "editor": {
       "loadError": "Falha ao carregar o editor de código. Tente atualizar a página.",
       "refreshPage": "Atualizar página",
+      "leaveHint": "No editor, Tab insere um recuo. Pressione {{shortcut}} para que Tab saia do editor, e de novo para que insira um recuo.",
       "loading": "Carregando editor..."
     },
     "unsavedConfirm": "Você tem alterações não salvas. Sair desta página?",
     "actions": {
       "saveScript": "Salvar script",
       "removeParameter": "Remover parâmetro",
+      "removeParameterNamed": "Remover parâmetro: {{name}}",
       "addParameter": "Adicionar parâmetro",
       "removeMapping": "Remover mapeamento",
+      "removeMappingNamed": "Remover mapeamento: código de saída {{code}}",
       "addExitCode": "Adicionar código de saída"
     },
     "availability": {
@@ -1000,6 +1008,10 @@
       "selectOrganization": "Selecione uma organização",
       "requiresFullPartnerAccess": "Requer acesso completo às organizações do parceiro. Procure um administrador do parceiro com acesso a todas as organizações.",
       "partnerWideReadOnly": "Este script se aplica a todas as suas organizações. Editá-lo requer acesso completo às organizações do parceiro."
+    },
+    "readOnly": {
+      "noWrite": "Somente leitura. Para fazer alterações aqui, você precisa de permissão para editar scripts.",
+      "provider": "Somente leitura. Seu provedor de serviços compartilha este script com a sua organização, portanto só ele pode alterá-lo."
     },
     "fields": {
       "name": "Nome do script",
@@ -1043,14 +1055,15 @@
       "exitCodeSeverity": "Gravidade por código de saída"
     },
     "ai": {
-      "toggleTitle": "Alternar Breeze AI (⌘⇧I)",
+      "toggleTitle": "Alternar Breeze AI ({{shortcut}})",
       "button": "Breeze AI"
     },
     "parameters": {
       "emptyPrefix": "Ainda não há parâmetros. Parâmetros permitem que usuários informem valores em tempo de execução — referencie-os no script como",
       "emptyMiddle": "(PowerShell/Bash) ou",
       "emptySuffix": "(Python).",
-      "sourceAriaLabel": "Origem do parâmetro {{index}}"
+      "sourceAriaLabel": "Origem do parâmetro {{index}}",
+      "rowLabel": "Parâmetro {{index}}"
     },
     "execution": {
       "timeoutHint": "O script é encerrado após essa duração. O padrão de 300s (5 min) é adequado para a maioria das tarefas. Máximo de 3600s (1 hora).",
@@ -1175,8 +1188,7 @@
       "daysAgo": "há {{count}} d"
     },
     "filters": {
-      "allCategories": "Todas as categorias",
-      "allLanguages": "Todas as linguagens"
+      "allCategories": "Todas as categorias"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1200,8 +1212,6 @@
     },
     "bulk": {
       "changeCategory": "Alterar categoria",
-      "deleteTitle": "Excluir scripts",
-      "deleteMessage": "Excluir os scripts selecionados ({{formatted}})? Os scripts que não podem ser excluídos são ignorados e citados depois.",
       "categoryTitle": "Alterar categoria",
       "categoryMessage": "Defina a categoria dos scripts selecionados ({{formatted}}).",
       "categoryPlaceholder": "Escolha ou digite uma categoria",
@@ -1232,61 +1242,6 @@
       "deviceCustomField": "Fornecido automaticamente pelo campo personalizado do dispositivo {{key}}",
       "builtin": "Fornecido automaticamente por {{key}}",
       "tenantSecret": "Fornecido com segurança pela variável secreta {{key}} como variável de ambiente"
-    }
-  },
-  "scriptTagManager": {
-    "errors": {
-      "fetch": "Falha ao buscar scripts",
-      "generic": "Ocorreu um erro",
-      "add": "Falha ao adicionar tag",
-      "delete": "Falha ao excluir tag",
-      "assign": "Falha ao atribuir tags"
-    },
-    "loading": "Carregando tags...",
-    "title": "Tags de script",
-    "summary": "{{tagCount}} tags em {{scriptCount}} scripts",
-    "description": "Gerencie rótulos reutilizáveis",
-    "sections": {
-      "allTags": "Todas as tags",
-      "addNew": "Adicionar nova tag",
-      "bulkAssign": "Atribuição em massa de tags"
-    },
-    "empty": {
-      "tags": "Nenhuma tag encontrada. Crie uma abaixo.",
-      "scripts": "Nenhum script encontrado."
-    },
-    "usedOn": "Usada em {{count}} scripts",
-    "actions": {
-      "deleteTag": "Excluir tag",
-      "applyTags": "Aplicar tags aos scripts selecionados"
-    },
-    "placeholders": {
-      "tagName": "Nome da tag"
-    },
-    "bulkDescription": "Selecione scripts e depois escolha as tags a aplicar.",
-    "deleteDialog": {
-      "title": "Excluir tag",
-      "message": "Excluir a tag \"{{name}}\"? Ela será removida de todos os scripts."
-    }
-  },
-  "scriptTemplateGallery": {
-    "errors": {
-      "fetch": "Falha ao buscar modelos",
-      "load": "Falha ao carregar modelos"
-    },
-    "title": "Galeria de modelos",
-    "description": "Navegue por modelos de script reutilizáveis.",
-    "searchPlaceholder": "Pesquisar modelos",
-    "languages": {
-      "powershell": "PowerShell",
-      "bash": "Bash",
-      "python": "Python",
-      "cmd": "CMD"
-    },
-    "empty": "Nenhum modelo encontrado para os critérios informados.",
-    "downloadCount": "{{count}} baixamentos",
-    "actions": {
-      "useTemplate": "Usar modelo"
     }
   },
   "scriptVersionHistory": {
@@ -1324,9 +1279,6 @@
       "linkForbidden": "Você não tem a permissão que este link exige."
     },
     "toast": {
-      "deleting": "Excluindo \"{{name}}\"...",
-      "deleteCancelled": "Exclusão do script cancelada",
-      "deleteTooLate": "Tarde demais para desfazer: “{{name}}” já está sendo excluído",
       "deleted": "\"{{name}}\" excluído"
     },
     "loading": "Carregando scripts...",
@@ -1340,12 +1292,27 @@
     },
     "empty": {
       "title": "Ainda não há scripts",
-      "description": "Crie seu primeiro script para automatizar tarefas na sua frota."
+      "description": "Importe um script pronto da biblioteca ou escreva o seu.",
+      "askAdmin": "Peça a um administrador para adicionar um."
     },
-    "deleteDialog": {
-      "title": "Excluir script",
-      "confirmPrefix": "Tem certeza de que deseja excluir",
-      "confirmSuffix": "Esta ação não pode ser desfeita."
+    "deletion": {
+      "title_one": "Excluir script",
+      "title_other": "Excluir {{formatted}} scripts",
+      "question_one": "Excluir “{{name}}”?",
+      "question_other": "Excluir estes {{formatted}} scripts?",
+      "consequence_one": "Os jobs e fluxos que o usam não poderão mais executá-lo. Você pode desfazer por 20 segundos depois de confirmar.",
+      "consequence_other": "Os jobs e fluxos que os usam não poderão mais executá-los. Você pode desfazer por 20 segundos depois de confirmar.",
+      "skipped": "Os scripts que não podem ser excluídos são ignorados e informados depois.",
+      "waiting_one": "Excluindo “{{name}}”…",
+      "waiting_other": "Excluindo {{formatted}} scripts…",
+      "undone_one": "“{{name}}” não foi excluído.",
+      "undone_other": "Os {{formatted}} scripts não foram excluídos.",
+      "tooLate_one": "Tarde demais para desfazer: “{{name}}” já está sendo excluído.",
+      "tooLate_other": "Tarde demais para desfazer: os {{formatted}} scripts já estão sendo excluídos."
+    },
+    "copy": {
+      "target": "Copiar para",
+      "message": "A cópia pertence a uma única organização. Escolha qual."
     },
     "library": {
       "target": "Importar em",
@@ -1370,6 +1337,9 @@
     "exportTitle": "Exportar pacote de scripts",
     "exportDescription": "Selecione scripts para baixar como um pacote JSON portátil.",
     "exportSelected": "Exportar {{count}} selecionados",
+    "exportSearch": "Pesquisar scripts",
+    "exportChosen": "Selecionados: {{chosen}} de {{total}}. Um pacote contém no máximo {{max}} scripts.",
+    "exportObjects": "scripts",
     "exportEmpty": "Nenhum script disponível para exportar.",
     "incomplete": "Esta lista não está completa: mostra {{shown}} scripts e há mais. “Selecionar tudo” inclui apenas os scripts mostrados.",
     "loadFailed": "Não foi possível carregar os scripts",
@@ -1465,6 +1435,89 @@
     "approvedBy": "Aprovado por",
     "evidenceErased": "Evidência da revisão apagada"
   },
+  "scriptPatterns": {
+    "name": {
+      "delete_root": "Exclusão recursiva do diretório raiz",
+      "delete_root_wildcard": "Exclusão recursiva de todo o conteúdo do diretório raiz",
+      "delete_system_directory": "Exclusão recursiva de um diretório do sistema",
+      "make_filesystem": "Comando de formatação de um sistema de arquivos",
+      "disk_write": "Gravação direta em um dispositivo de bloco",
+      "redirect_to_disk": "Redirecionamento da saída para um dispositivo de bloco",
+      "chmod_root": "chmod recursivo perigoso no diretório raiz",
+      "chown_root": "chown recursivo perigoso no diretório raiz",
+      "fork_bomb": "Padrão de bomba fork",
+      "passwd_destroy": "Tentativa de destruir o arquivo passwd",
+      "shadow_modify": "Tentativa de modificar o arquivo shadow",
+      "windows_format": "Comando de formatação de disco",
+      "windows_file_delete": "Exclusão de arquivos do sistema Windows",
+      "windows_directory_delete": "Exclusão do diretório do Windows",
+      "program_files_delete": "Exclusão de \"Program Files\"",
+      "windows_attributes": "Modificação dos atributos de arquivos do Windows",
+      "powershell_windows_delete": "Exclusão do Windows com PowerShell",
+      "powershell_root_delete": "Exclusão do diretório raiz com PowerShell",
+      "powershell_format_volume": "Formatação de um volume com PowerShell",
+      "powershell_clear_disk": "Limpeza de um disco com PowerShell",
+      "powershell_initialize_disk": "Inicialização de um disco com PowerShell",
+      "curl_pipe_bash": "Execução de código remoto via curl",
+      "wget_pipe_bash": "Execução de código remoto via wget",
+      "curl_pipe_sh": "Execução de código remoto via curl",
+      "wget_pipe_sh": "Execução de código remoto via wget",
+      "powershell_remote_execution": "Execução de código remoto com PowerShell",
+      "powershell_download_cradle": "Download e execução com PowerShell (download cradle)",
+      "powershell_download_string": "Download de uma string com PowerShell",
+      "credential_dumping_tool": "Ferramenta de despejo de credenciais",
+      "credential_extraction": "Extração de credenciais",
+      "lsa_secrets": "Despejo do LSA",
+      "powershell_credential_prompt": "Solicitação de credenciais com PowerShell",
+      "powershell_secure_string": "SecureString do PowerShell (pode ser legítimo)",
+      "scheduled_task_create": "Criação de uma tarefa agendada",
+      "at_job_create": "Criação de um trabalho at",
+      "crontab_modify": "Modificação do crontab",
+      "powershell_scheduled_task": "Tarefa agendada com PowerShell",
+      "powershell_service_create": "Criação de um serviço com PowerShell",
+      "setuid": "Manipulação de setuid",
+      "setgid": "Manipulação de setgid",
+      "setuid_setgid_chmod": "chmod com setuid/setgid",
+      "hklm_add": "Modificação do registro em HKLM",
+      "powershell_hklm_set": "Modificação em HKLM com PowerShell",
+      "powershell_hklm_new": "Criação de uma propriedade em HKLM com PowerShell",
+      "sudoers_edit": "Modificação do sudoers",
+      "sudoers_access": "Acesso ao arquivo sudoers",
+      "password_remove": "Remoção de uma senha",
+      "sudo_group_modify": "Modificação do grupo sudo",
+      "windows_admin_group": "Modificação do grupo de administradores do Windows"
+    },
+    "explanation": {
+      "curl_pipe_bash": "Baixa um script remoto com curl e o envia direto para um shell. O que o servidor remoto entregar no momento da execução é executado com os privilégios deste script.",
+      "wget_pipe_bash": "Baixa um script remoto com wget e o envia direto para um shell. O que o servidor remoto entregar no momento da execução é executado com os privilégios deste script.",
+      "curl_pipe_sh": "Baixa um script remoto com curl e o envia direto para um shell. O que o servidor remoto entregar no momento da execução é executado com os privilégios deste script.",
+      "wget_pipe_sh": "Baixa um script remoto com wget e o envia direto para um shell. O que o servidor remoto entregar no momento da execução é executado com os privilégios deste script.",
+      "powershell_remote_execution": "Busca conteúdo remoto e o avalia como PowerShell. O código executado é o que o host remoto retornar no momento da execução, não o que é revisado aqui.",
+      "powershell_download_cradle": "O método clássico do PowerShell para baixar e executar. É legítimo em instaladores, mas executa código que não é visível neste script.",
+      "powershell_download_string": "Obtém uma string de uma URL remota, geralmente como a primeira parte de uma cadeia de download e execução.",
+      "credential_dumping_tool": "Faz referência a uma ferramenta conhecida de despejo de credenciais. Reconheça apenas para um exercício de segurança deliberado e autorizado: ela extrai senhas e hashes da memória.",
+      "credential_extraction": "Faz referência a uma técnica conhecida de extração de credenciais. Reconheça apenas para um exercício de segurança deliberado e autorizado.",
+      "lsa_secrets": "Extrai o conteúdo do repositório de segredos LSA do Windows, que guarda credenciais em cache e senhas de contas de serviço.",
+      "powershell_credential_prompt": "Solicita credenciais. Em uma execução autônoma do agente não há ninguém para responder, então geralmente fica parado até o tempo limite.",
+      "powershell_secure_string": "Cria um SecureString, geralmente a partir de uma senha em texto simples incluída no script. Prefira um parâmetro secreto a uma credencial escrita no corpo do script.",
+      "scheduled_task_create": "Cria uma tarefa agendada do Windows, que continua em execução depois que este script termina e sobrevive a reinicializações.",
+      "at_job_create": "Agenda um trabalho para mais tarde. Também corresponde a texto comum que contém um horário, por isso aparece em alguns scripts inofensivos.",
+      "crontab_modify": "Lê ou edita um crontab. A edição instala tarefas que continuam em execução depois que este script termina.",
+      "powershell_scheduled_task": "Registra uma tarefa agendada do Windows, que continua em execução depois que este script termina e sobrevive a reinicializações.",
+      "powershell_service_create": "Cria um serviço do Windows, que é executado como SYSTEM e inicia automaticamente na inicialização.",
+      "setuid": "Mexe no bit setuid, que permite que um binário seja executado como o proprietário, e não como quem o chama.",
+      "setgid": "Mexe no bit setgid, que permite que um binário seja executado com o próprio grupo, e não com o de quem o chama.",
+      "setuid_setgid_chmod": "Um modo de chmod com o bit setuid/setgid ativado. Também corresponde a alguns modos comuns de quatro dígitos, por isso aparece também em scripts inofensivos.",
+      "hklm_add": "Grava um valor de registro que vale para toda a máquina. É gerenciamento de configuração de rotina: reconheça-o se o script deve alterar HKLM.",
+      "powershell_hklm_set": "Define um valor de registro que vale para toda a máquina. É gerenciamento de configuração de rotina: reconheça-o se o script deve alterar HKLM.",
+      "powershell_hklm_new": "Cria um valor de registro que vale para toda a máquina. É gerenciamento de configuração de rotina: reconheça-o se o script deve alterar HKLM.",
+      "sudoers_edit": "Edita o arquivo sudoers, que decide quem pode agir como root no dispositivo.",
+      "sudoers_access": "Lê ou grava o arquivo sudoers, que decide quem pode agir como root no dispositivo.",
+      "password_remove": "Remove a senha de uma conta local, que passa a poder entrar sem senha.",
+      "sudo_group_modify": "Adiciona uma conta ao grupo sudo, concedendo a ela root no dispositivo.",
+      "windows_admin_group": "Lê ou altera o grupo local de administradores. Alterá-lo concede ou remove a administração local no dispositivo."
+    }
+  },
   "scriptProposalDetail": {
     "loadError": "Não foi possível carregar esta proposta.",
     "object": "proposta de script",
@@ -1490,11 +1543,7 @@
     "noDevices": "Nenhum dispositivo alvo que você possa ver.",
     "visibleDevicesOnly": "Aqui e em Execuções aparecem apenas os dispositivos alvo que você pode ver. Pode haver outros.",
     "deviceUnnamed": "Dispositivo sem nome",
-    "riskLow": "Baixo",
-    "riskMedium": "Médio",
-    "riskHigh": "Alto",
-    "riskCritical": "Crítico",
-    "reviewInApprovals": "Revisar em Aprovações",
+    "reviewInApprovals": "Revisar em Aprovações de ações",
     "status": {
       "proposed": "Aguardando revisão",
       "scan_rejected": "Rejeitado pela verificação de segurança",

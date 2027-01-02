@@ -279,6 +279,8 @@ x-api-env: &api-env
   # stays dark (env.ts defaults to ''). Threaded through compose so the feature
   # can be enabled from .env. Same gap class as IS_HOSTED above.
   CLIENT_AI_ENTRA_CLIENT_ID: ${CLIENT_AI_ENTRA_CLIENT_ID:-}
+  # Optional: where the four add-ins are served from, shown in the setup of AI for Office.
+  CLIENT_AI_ADDIN_URLS: ${CLIENT_AI_ADDIN_URLS:-}
   # Customer portal "Sign in with Microsoft" (the portal's own Entra app). Off
   # unless both the client ID and secret are set; the callback base is optional
   # (defaults to the origin of PUBLIC_URL).
@@ -828,6 +830,7 @@ x-api-env: &api-env
   TICKET_MAILBOX_M365_CLIENT_ID: ${TICKET_MAILBOX_M365_CLIENT_ID:-}
   TICKET_MAILBOX_M365_CLIENT_SECRET: ${TICKET_MAILBOX_M365_CLIENT_SECRET:-}
   TICKET_MAILBOX_IMAP_ALLOWED_HOSTS: ${TICKET_MAILBOX_IMAP_ALLOWED_HOSTS:-}
+  TICKET_MAILBOX_IMAP_AUTHSERV_IDS: ${TICKET_MAILBOX_IMAP_AUTHSERV_IDS:-}
   TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
   TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
   TWILIO_MESSAGING_SERVICE_SID: ${TWILIO_MESSAGING_SERVICE_SID:-}

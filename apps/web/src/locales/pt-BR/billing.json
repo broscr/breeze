@@ -250,7 +250,10 @@
         "qty": "Qtd.",
         "tax": "Imposto",
         "empty": "Ainda não há linhas. Adicione uma linha recorrente abaixo.",
-        "edit": "Editar"
+        "edit": "Editar",
+        "editNamed": "Editar: {{item}}",
+        "removeNamed": "Remover: {{item}}",
+        "listName": "Linhas do contrato"
       },
       "addLine": {
         "integrationHint": "Adicione de uma integração — ela preenche uma linha.",
@@ -318,7 +321,10 @@
       "actions": {
         "createContract": "Criar contrato",
         "activateContract": "Ativar contrato",
-        "activateHint": "Adicione pelo menos uma linha para ativar."
+        "activateHint": "Adicione pelo menos uma linha para ativar.",
+        "activateUnsaved": "Este contrato tem uma alteração não salva. Ativar o contrato sem ela?",
+        "activateUnread": "O contrato não foi ativado: não foi possível lê-lo após a última alteração. Tente novamente.",
+        "activeUnread": "Este contrato está ativo, mas a página não conseguiu lê-lo novamente."
       },
       "removeLineConfirm": {
         "title": "Remover linha",
@@ -328,6 +334,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "Este contrato tem uma alteração não salva. Sair desta página e descartá-la?",
       "errors": {
         "missingContractId": "ID do contrato ausente",
         "notFound": "Contrato não encontrado.",
@@ -345,7 +352,8 @@
     },
     "contractsList": {
       "currencyBanner": {
-        "count": "{{count}} contratos são faturados em uma moeda diferente da moeda da organização.",
+        "count_one": "{{count}} contrato é faturado em uma moeda diferente da moeda da organização.",
+        "count_other": "{{count}} contratos são faturados em uma moeda diferente da moeda da organização.",
         "countPlus": "{{count}}+ contratos são faturados em uma moeda diferente da moeda da organização.",
         "review": "Revisar"
       },
@@ -501,7 +509,7 @@
       "includeArchived": "Mostrar arquivados",
       "object": "modelos de acordo",
       "search": "Pesquisar modelos por nome, descrição ou proprietário",
-      "allOrgs": "Todas as orgs",
+      "allOrgs": "Todas as organizações",
       "ownerOrg": "Organização",
       "noVersions": "Ainda sem versões",
       "versionLabel": "v{{number}} · {{status}}",
@@ -536,7 +544,6 @@
         "descriptionPlaceholder": "Resumo opcional deste modelo",
         "scope": "Propriedade",
         "allOrganizations": "Todas as organizações",
-        "partnerWide": "Modelo para todo o parceiro",
         "thisOrgOnly": "Apenas esta organização",
         "organization": "Organização",
         "selectOrg": "Selecione uma organização",
@@ -603,6 +610,11 @@
         "version": "Este texto parte do texto da versão {{number}}. Salvar cria uma nova versão a partir dele.",
         "new": "Este é um texto novo. Salvar cria uma nova versão a partir dele.",
         "empty": "O editor contém um texto vazio. Escreva aqui e salve para criar uma nova versão."
+      },
+      "reading": {
+        "source": "Este é o texto da versão {{number}}.",
+        "empty": "Este modelo não tem texto escrito.",
+        "showText": "Mostrar texto"
       },
       "previewExamples": "Os nomes, datas e valores nesta visualização são exemplos. Um orçamento preenche os próprios.",
       "preview": "Pré-visualização",
@@ -937,6 +949,8 @@
       "expiryBlankHint": "Deixe em branco para usar o padrão de Configurações de faturamento → Acordos.",
       "label": "Rótulo (opcional)",
       "labelHint": "Somente interno. Os clientes veem o nome do modelo.",
+      "templatesUnpublished_one": "{{count}} modelo não tem uma versão publicada. Ele poderá ser enviado depois de publicado.",
+      "templatesUnpublished_other": "{{count}} modelos não têm uma versão publicada. Eles poderão ser enviados depois de publicados.",
       "createDraft": "Criar rascunho e visualizar",
       "creating": "Criando…",
       "preview": {
@@ -1068,6 +1082,7 @@
       "addSection": {
         "captionPlaceholder": "Legenda (opcional)",
         "headingPlaceholder": "Texto do título",
+        "imageFileLabel": "Arquivo de imagem",
         "imageHelp": "PNG ou JPEG, até 5 MB.",
         "imageUrlPlaceholder": "https://example.com/photo.png",
         "insertHere": "Adicionar seção",
@@ -1138,14 +1153,14 @@
         "software": "Software"
       },
       "confirm": {
-        "removeLineMessage": "Isso remove \"{{name}}\" da cotação. Isso não pode ser desfeito.",
+        "removeLineMessage": "Isso remove \"{{name}}\" da cotação. Você pode desfazer por alguns segundos.",
         "removeLineTitle": "Remover linha",
-        "removeSectionMessage": "Isso remove esta seção. Isso não pode ser desfeito.",
+        "removeSectionMessage": "Isso remove esta seção. Você pode desfazer por alguns segundos.",
         "removeSectionTitle": "Remover seção",
-        "removeSectionWithLines_one": "Isso remove a tabela de preços e seu {{count}} item de linha. Isso não pode ser desfeito.",
-        "removeSectionWithLines_other": "Isso remove a tabela de preços e seus {{count}} itens de linha. Isso não pode ser desfeito.",
+        "removeSectionWithLines_one": "Isso remove a tabela de preços e seu {{count}} item de linha. Você pode desfazer por alguns segundos.",
+        "removeSectionWithLines_other": "Isso remove a tabela de preços e seus {{count}} itens de linha. Você pode desfazer por alguns segundos.",
         "thisLine": "esta linha",
-        "removeSectionWithLines": "Remover seção com linhas"
+        "removeSectionWithLines": "Isso remove a tabela de preços e suas linhas. Você pode desfazer por alguns segundos."
       },
       "customer": {
         "confirmLabel": "Mover orçamento",
@@ -1210,7 +1225,8 @@
         "lineAddedListStale": "Linha adicionada, mas não foi possível atualizar a lista. Recarregue a página para vê-la.",
         "saveExpiry": "Não foi possível salvar a data de vencimento.",
         "saveIntroNotes": "Não foi possível salvar as notas de introdução.",
-        "atMostTwoDecimals": "Use no máximo 2 casas decimais."
+        "atMostTwoDecimals": "Use no máximo 2 casas decimais.",
+        "lineGone": "Outra pessoa excluiu esta linha nesse meio-tempo."
       },
       "image": {
         "alt": "Imagem da cotação",
@@ -1374,7 +1390,7 @@
       "contract": {
         "templateLabel": "Modelo de acordo",
         "templatePlaceholder": "Selecione um modelo…",
-        "noTemplates": "Ainda não há modelos de acordo. <templatesLink>Crie um</templatesLink> em Contratos → Modelos de acordo.",
+        "noTemplates": "Ainda não há modelos de acordo. <templatesLink>Crie um</templatesLink> em Acordos → Modelos de acordo.",
         "noPublishedVersion": "Este modelo ainda não tem uma versão publicada. Publique-a antes de adicioná-lo a um orçamento.",
         "pinnedVersion": "Fixado na v{{version}}",
         "autoVariablesTitle": "Preenchido automaticamente a partir do orçamento",
@@ -1491,7 +1507,7 @@
         "paymentNoteNoStripe": "Quando o cliente aceitar, não haverá opção de pagamento on-line. Conecte o Stripe em <integrationsLink>Configurações → Integrações</integrationsLink> para oferecê-la.",
         "paymentWarningDeposit": "Esta proposta pede um depósito, mas os clientes ainda não podem pagar on-line — conecte o Stripe em <integrationsLink>Configurações → Integrações</integrationsLink> para cobrar o depósito na aceitação.",
         "recipientRequired": "Informe pelo menos um destinatário para enviar.",
-        "signaturePreviewLabel": "Assinatura (definida em Configurações → Marca):",
+        "signaturePreviewLabel": "Assinatura (definida em Configurações → Parceiro → Empresa):",
         "subjectLabel": "Assunto",
         "subjectPartnerFallback": "sua empresa",
         "subjectPlaceholder": "Proposta {{number}} de {{partner}}",
@@ -1601,7 +1617,8 @@
           "newContract": "Novo rascunho desta proposta",
           "existingContract": "Contrato existente",
           "done": "Concluído"
-        }
+        },
+        "signerNameHelp": "O nome da pessoa da {{company}} que concordou."
       },
       "declineOnBehalf": {
         "button": "Recusar em nome do cliente",
@@ -1616,7 +1633,9 @@
         "error": "Não foi possível registrar a recusa."
       },
       "staleHint": "Em espera até que esta cotação possa ser lida novamente: o cliente ou o status pode ter mudado, ou ela pode já ter sido enviada.",
-      "sentMeanwhile": "Esta cotação já está sendo enviada ou já foi enviada. A mensagem foi fechada e nada foi enviado de novo."
+      "sentMeanwhile": "Esta cotação já está sendo enviada ou já foi enviada. A mensagem foi fechada e nada foi enviado de novo.",
+      "stoppedSaveFailed": "Uma alteração não pôde ser salva, então nada mais foi feito. Verifique-a e tente novamente.",
+      "stoppedStillSaving": "Suas alterações ainda estão sendo salvas, então nada mais foi feito. Tente novamente quando tudo estiver salvo."
     },
     "detail": {
       "addContentInEditor": "Adicionar conteúdo no Editor",
@@ -1771,7 +1790,9 @@
         "draftHint_other": "{{count}} rascunhos não faturam nada até serem ativados. Revise-os e ative-os para começar a faturar.",
         "ready": "Pronto para ativar",
         "unavailable": "Não foi possível carregar os contratos criados por esta cotação. Recarregue a página para tentar novamente."
-      }
+      },
+      "viewInvoiceNumber": "Ver fatura {{number}}",
+      "viewInvoiceDraft": "Ver rascunho da fatura"
     },
     "currency": {
       "actions": {
@@ -1826,7 +1847,11 @@
       "syncedUnknown": "horário de sincronização desconhecido",
       "toBeDiscontinued": "Será descontinuado",
       "warehouses": "Depósitos: {{list}}",
-      "limitReached": "Mostrando os primeiros {{shown}} produtos. Refine a busca para encontrar outros."
+      "limitReached": "Mostrando os primeiros {{shown}} produtos. Refine a busca para encontrar outros.",
+      "found_one": "{{count}} produto encontrado",
+      "found_other": "{{count}} produtos encontrados",
+      "sellPriceNamed": "Preço de venda: {{item}}",
+      "importAndAddNamed": "Importar e adicionar: {{item}}"
     },
     "document": {
       "deviceSet": {
@@ -1836,6 +1861,7 @@
       },
       "additionalItems": "Itens adicionais",
       "contract": {
+        "attachedOnPaper": "O documento “{{name}}” está anexado como um arquivo separado.",
         "unavailable": "Arquivo do acordo indisponível",
         "versionFooter": "{{name}} — versão {{version}}"
       },
@@ -1946,7 +1972,8 @@
       "term": "Prazo",
       "noResults": "Nenhum produto encontrado.",
       "pricingUnread": "Não foi possível ler os preços deste produto.",
-      "noPrices": "A Pax8 não lista preços para este produto."
+      "noPrices": "A Pax8 não lista preços para este produto.",
+      "termNamed": "Prazo: {{item}}"
     },
     "recurrence": {
       "one_time": "Único",
@@ -2060,7 +2087,8 @@
       "searchCatalog": "Pesquisar no catálogo por nome ou SKU",
       "sourceAria": "Origem da linha a adicionar",
       "catalogLoadFailed": "Não foi possível carregar o catálogo, então nenhum item pode ser exibido.",
-      "retry": "Tentar novamente"
+      "retry": "Tentar novamente",
+      "addNamed": "Adicionar: {{item}}"
     },
     "billTo": {
       "addInSettings": "Adicione um contato nas configurações da organização",
@@ -2176,7 +2204,8 @@
       "skipped_one": "{{count}} linha ignorada: o apontamento foi faturado em outra fatura, removido ou não é mais faturável neste rascunho.",
       "skipped_other": "{{count}} linhas ignoradas: os apontamentos foram faturados em outra fatura, removidos ou não são mais faturáveis neste rascunho.",
       "summary": "Atualizadas: {{refreshed}} · Já atualizadas: {{unchanged}}"
-    }
+    },
+    "removeNamed": "Remover: {{item}}"
   },
   "invoiceActions": {
     "composer": {
@@ -2196,6 +2225,9 @@
       "tooManyRecipients": "Até {{max}} endereços.",
       "recipientRequired": "Adicione pelo menos um destinatário.",
       "noBillingContactHint": "Esta empresa ainda não tem contato de faturamento — <orgLink>adicione um</orgLink> ou digite um endereço acima.",
+      "viewLinkNote": "O e-mail inclui um link seguro para o cliente ver e baixar esta fatura — sem login.",
+      "connectPayments": "Para que os clientes também possam pagar on-line, conecte o Stripe em <integrationsLink>Configurações → Integrações</integrationsLink>.",
+      "connectPaymentsAsk": "Para que os clientes também possam pagar on-line, peça a um administrador para conectar o Stripe.",
       "payLinkNote": "O e-mail inclui um link seguro para o cliente ver, baixar e pagar esta fatura — sem login.",
       "deviceAppendixUnread": "Não foi possível ler o seu padrão. A fatura é enviada exatamente como esta caixa mostra."
     },
@@ -2204,7 +2236,10 @@
     "copyingPaymentLink": "Copiando…",
     "deleteConfirm": {
       "message": "Esta ação exclui permanentemente a fatura em rascunho. Não é possível desfazê-la.",
-      "title": "Excluir fatura em rascunho"
+      "title": "Excluir fatura em rascunho",
+      "contractMessage": "Esta ação exclui permanentemente a fatura em rascunho. Ela cobra um contrato: o período de faturamento do contrato continua faturado e nenhuma fatura nova é criada para ele. Para faturar o período, corrija este rascunho em vez de excluí-lo. Não é possível desfazer esta ação.",
+      "quoteMessage": "Esta ação exclui permanentemente a fatura em rascunho. Ela substituiu a fatura de um orçamento aceito. Essa fatura está anulada, portanto as linhas do orçamento não podem ser faturadas novamente com \"{{reissue}}\". Para faturá-las, corrija este rascunho em vez de excluí-lo. Não é possível desfazer esta ação.",
+      "quoteContractMessage": "Esta ação exclui permanentemente a fatura em rascunho. Ela substituiu a fatura de um orçamento aceito. Essa fatura está anulada, portanto as linhas do orçamento não podem ser faturadas novamente com \"{{reissue}}\". O rascunho também cobra um contrato: o período de faturamento do contrato continua faturado e nenhuma fatura nova é criada para ele. Para faturar as linhas e o período, corrija este rascunho em vez de excluí-lo. Não é possível desfazer esta ação."
     },
     "deleteDraft": "Excluir rascunho",
     "deleteError": "Não foi possível excluir o rascunho.",
@@ -2256,19 +2291,32 @@
     "staleHint": "Em espera até que esta fatura possa ser lida novamente: ela pode já ter sido emitida ou enviada, ou pode ter mudado.",
     "sentMeanwhile": "Esta fatura foi enviada nesse meio-tempo. A mensagem foi fechada e nada foi enviado de novo.",
     "timeChanges": {
-      "title": "Há apontamentos de tempo que mudaram desde a criação deste rascunho",
-      "intro": "Estas linhas faturam horas diferentes das que a folha de horas mostra agora. A folha de horas foi corrigida, ou a quantidade foi editada aqui. Marque as linhas que assumem as horas da folha de horas.",
+      "title": "Há tempo ou peças que mudaram desde a criação deste rascunho",
+      "intro": "Estas linhas faturam algo diferente do que a folha de horas ou a peça mostra agora: houve uma mudança depois, ou a linha foi editada aqui. Marque as linhas a atualizar.",
       "line": "Linha",
       "onInvoice": "Na fatura",
-      "onTimesheet": "Na folha de horas",
+      "onTimesheet": "Agora na folha de horas ou na peça",
       "hours": "{{hours}} h ({{amount}})",
-      "takeOver": "Usar as horas da folha de horas",
-      "keep": "Manter as horas da fatura",
-      "takenOver_one": "{{count}} linha agora fatura as horas da folha de horas",
-      "takenOver": "{{count}} linhas agora faturam as horas da folha de horas",
-      "error": "Não foi possível assumir as horas",
-      "changedAgain": "Um apontamento de tempo mudou de novo. Estas são as horas agora.",
-      "notChecked": "Não foi possível verificar se apontamentos de tempo mudaram desde a criação deste rascunho."
+      "takeOver": "Atualizar as linhas marcadas",
+      "keep": "Manter a fatura como está",
+      "takenOver_one": "{{count}} linha atualizada",
+      "takenOver": "{{count}} linhas atualizadas",
+      "error": "Não foi possível atualizar as linhas",
+      "changedAgain": "O tempo ou as peças mudaram de novo. Confira o que está diferente agora.",
+      "notChecked": "Não foi possível verificar se o tempo ou as peças mudaram desde a criação deste rascunho.",
+      "price": "Preço: {{price}}",
+      "notBillable": "Não é mais faturado",
+      "noRate": "Não tem mais valor por hora",
+      "gone": "Excluído ou movido para outra organização",
+      "comesOff": "A atualização remove esta linha.",
+      "mustComeOff": "A atualização remove esta linha. A fatura não pode ser emitida com ela.",
+      "needsEditor": "Alguém que possa editar faturas precisa remover estas linhas primeiro.",
+      "nothingLeft": "Não sobraria nada nesta fatura. Exclua o rascunho."
+    },
+    "refused": {
+      "title": "A fatura não foi emitida",
+      "alreadyBilled": "Parte do trabalho deste rascunho já foi faturada em outra fatura ou é coberta por um contrato. Remova essas linhas do rascunho e emita-o de novo.",
+      "notFound": "Parte do trabalho deste rascunho foi excluída ou movida para outra organização. Remova essas linhas do rascunho e emita-o de novo."
     }
   },
   "invoiceDetail": {
@@ -2304,7 +2352,9 @@
       "aria": "Data de vencimento",
       "display": "Vencimento em {{date}}",
       "updateError": "Não foi possível atualizar a data de vencimento.",
-      "updateSuccess": "Data de vencimento atualizada"
+      "updateSuccess": "Data de vencimento atualizada",
+      "books": "A nova data não é enviada para {{provider}}. Altere-a também no {{provider}}.",
+      "updateSuccessBooks": "Data de vencimento atualizada. Altere-a também no {{provider}}."
     },
     "from": "De",
     "lines": {
@@ -2419,7 +2469,9 @@
       "reissue": "Reemitir como novo rascunho",
       "reissuedSuccess": "Fatura anulada e reemitida como rascunho",
       "success": "Fatura anulada",
-      "title": "Anular fatura"
+      "title": "Anular fatura",
+      "quoteDescription": "Esta fatura veio de um orçamento aceito, e o orçamento não pode ser aceito novamente. A anulação não libera as linhas do orçamento. Para faturá-las novamente, escolha \"{{reissue}}\" abaixo. Não é possível desfazer esta ação.",
+      "quoteContractDescription": "Esta fatura veio de um orçamento aceito, e o orçamento não pode ser aceito novamente. Ela também cobra um contrato. A anulação libera o tempo e as peças incluídos nela, mas não as linhas do orçamento, e o período de faturamento do contrato continua faturado: nenhuma fatura nova é criada para ele. Para faturar as linhas e o período novamente, escolha \"{{reissue}}\" abaixo. Não é possível desfazer esta ação."
     },
     "empty": "Esta fatura ainda não tem linhas.",
     "addContentInEditor": "Adicionar linhas no Editor",
@@ -2477,6 +2529,11 @@
         "fixCustomerHint": "Corrija o cliente no {{provider}}, ou vincule esta organização a esse cliente no Breeze. Depois procure novamente.",
         "lookAgain": "Procurar novamente"
       }
+    },
+    "reissue": {
+      "replaces": "Substitui a fatura {{number}}",
+      "replacedBy": "Substituída pela fatura {{number}}",
+      "replacedByDraft": "Substituída por um novo rascunho"
     }
   },
   "invoiceDocument": {
@@ -2512,7 +2569,60 @@
     },
     "fromContract": "Do contrato {{name}}"
   },
+  "missingRate": {
+    "listLabel": "Lançamentos de tempo sem valor por hora",
+    "hours": "Horas: {{hours}}",
+    "setRate": "Definir valor",
+    "setRateFor": "Definir valor para {{description}} (abre em uma nova aba)",
+    "whoCan": "Um administrador pode definir todos estes valores. Um técnico cuja função permita gerenciar o faturamento dos lançamentos de tempo pode definir os dos próprios lançamentos até que sejam aprovados."
+  },
+  "leftOutWork": {
+    "older_one": "{{count}} lançamento de tempo é anterior ao período escolhido. Para faturá-lo, monte uma fatura para as datas dele.",
+    "older_other": "{{count}} lançamentos de tempo são anteriores ao período escolhido. Para faturá-los, monte uma fatura para as datas deles.",
+    "waiting_one": "{{count}} lançamento de tempo aguarda a aprovação do cliente.",
+    "waiting_other": "{{count}} lançamentos de tempo aguardam a aprovação do cliente.",
+    "running_one": "{{count}} cronômetro ainda está em andamento.",
+    "running_other": "{{count}} cronômetros ainda estão em andamento.",
+    "notListed_one": "Mais {{count}} lançamento de tempo não está listado aqui.",
+    "notListed_other": "Mais {{count}} lançamentos de tempo não estão listados aqui.",
+    "open": "Abrir",
+    "openFor": "Abrir {{description}} (abre em uma nova aba)",
+    "draftMade": "O rascunho foi criado. O trabalho abaixo não está nele e continua não faturado.",
+    "nothingMade": "Nada pôde ser faturado. O trabalho abaixo ainda não pode ser faturado."
+  },
+  "workOnDraft": {
+    "title": "Este trabalho já está em um rascunho",
+    "one": "Este trabalho já está em um rascunho de {{date}}. Deseja abri-lo?",
+    "several_one": "Este trabalho já está em {{count}} rascunho. Deseja abri-lo?",
+    "several_other": "Este trabalho já está em {{count}} rascunhos. Deseja abrir um deles?",
+    "hiddenOnly_one": "Este trabalho já está em {{count}} rascunho que você não pode abrir.",
+    "hiddenOnly_other": "Este trabalho já está em {{count}} rascunhos que você não pode abrir.",
+    "hiddenToo_one": "Mais {{count}} rascunho contém este trabalho e você não pode abri-lo.",
+    "hiddenToo_other": "Mais {{count}} rascunhos contêm este trabalho e você não pode abri-los.",
+    "partTitle": "Parte deste trabalho já está em um rascunho",
+    "partOne": "Um rascunho de {{date}} já contém {{shared}} de {{total}} itens; o restante não está em nenhum rascunho. Deseja abri-lo?",
+    "partSeveral_one": "{{count}} rascunho já contém {{shared}} de {{total}} itens; o restante não está em nenhum rascunho. Deseja abri-lo?",
+    "partSeveral_other": "{{count}} rascunhos já contêm {{shared}} de {{total}} itens; o restante não está em nenhum rascunho. Deseja abrir um deles?",
+    "partHiddenOnly_one": "{{count}} rascunho que você não pode abrir já contém {{shared}} de {{total}} itens; o restante não está em nenhum rascunho.",
+    "partHiddenOnly_other": "{{count}} rascunhos que você não pode abrir já contêm {{shared}} de {{total}} itens; o restante não está em nenhum rascunho.",
+    "issuedOnce": "Só um rascunho com o mesmo trabalho pode ser emitido.",
+    "makeAnother": "Criar outro",
+    "open": "Abrir o rascunho",
+    "listLabel": "Rascunhos com este trabalho",
+    "notMade": "Nenhuma fatura foi criada: este trabalho já está em um rascunho."
+  },
+  "ticketInvoices": {
+    "heading": "Faturas com trabalho deste chamado:",
+    "failed": "Não foi possível carregar as faturas deste chamado."
+  },
   "invoicesPage": {
+    "leftOut": {
+      "title_one": "{{count}} lançamento de tempo não está no rascunho",
+      "title_other": "{{count}} lançamentos de tempo não estão no rascunho",
+      "explanation": "O rascunho foi criado, mas este trabalho não tem valor por hora, por isso ficou de fora e continua não faturado. Primeiro defina um valor. Depois exclua o rascunho e monte-o novamente, ou emita o rascunho e monte o restante como uma segunda fatura.",
+      "notAssembled": "Os lançamentos de tempo abaixo não têm valor por hora, por isso não foram incluídos. Defina um valor e monte a fatura novamente.",
+      "openDraft": "Abrir o rascunho"
+    },
     "accessDenied": "Você não tem permissão para visualizar faturas.",
     "bulk": {
       "deleteDrafts": "Excluir rascunhos",
@@ -2534,20 +2644,41 @@
     },
     "bulkDelete": {
       "message": "Excluir {{count}} fatura(s) selecionada(s)? Somente faturas em RASCUNHO serão excluídas; esta ação não pode ser desfeita.",
-      "title": "Excluir faturas em rascunho"
+      "title": "Excluir faturas em rascunho",
+      "contractNote": "Estes rascunhos estão relacionados a um contrato: {{names}}. Se algum deles faturou o período do contrato, excluí-lo não libera esse período: ele continua faturado e nenhuma fatura nova é criada para ele. Para faturar o período, corrija esse rascunho em vez de excluí-lo.",
+      "contractUnknown": "Não foi possível verificar se algum destes rascunhos cobra um contrato. Se for o caso, o período de faturamento do contrato continua faturado após a exclusão e nenhuma fatura nova é criada para ele.",
+      "quoteNote": "Estes rascunhos substituíram a fatura de um orçamento aceito: {{names}}. Essa fatura está anulada, portanto as linhas do orçamento não podem ser faturadas novamente com \"{{reissue}}\". Para faturá-las, corrija esse rascunho em vez de excluí-lo.",
+      "quoteUnknown": "Não foi possível verificar se algum destes rascunhos substituiu a fatura de um orçamento aceito. Se for o caso, as linhas do orçamento não podem ser faturadas novamente com \"{{reissue}}\" após a exclusão."
     },
     "bulkIssue": {
       "title": "Emitir as faturas selecionadas?",
       "message_one": "{{count}} fatura está selecionada. Um rascunho recebe seu número de fatura e não pode mais ser editado, exceto a data de vencimento. Depois disso, só pode ser anulado. Isso não envia a fatura por e-mail, mas um cliente com pagamento automático recebe o aviso da próxima cobrança. Uma fatura que não é rascunho ou que não pode ser emitida é ignorada.",
       "message_other": "{{count}} faturas estão selecionadas. Cada rascunho recebe seu número de fatura e não pode mais ser editado, exceto a data de vencimento. Depois disso, só podem ser anuladas. Isso não envia as faturas por e-mail, mas clientes com pagamento automático recebem o aviso da próxima cobrança. Faturas que não são rascunhos ou que não podem ser emitidas são ignoradas.",
-      "confirm": "Emitir faturas"
+      "confirm": "Emitir faturas",
+      "notIssuedNamed": "Não emitidas: {{names}}",
+      "hours": {
+        "title_one": "O tempo ou as peças de {{count}} rascunho mudaram desde a criação",
+        "title_other": "O tempo ou as peças de {{count}} rascunhos mudaram desde a criação",
+        "intro": "Escolha para cada rascunho o que ele fatura. Um rascunho sem escolha fica de fora e continua sendo um rascunho.",
+        "forAll": "Para todos:",
+        "choiceFor": "Escolha para {{name}}",
+        "leaveOut": "Deixar de fora, não emitir agora",
+        "tickHint": "As linhas marcadas são atualizadas. As outras ficam como estão na fatura.",
+        "checking": "Verificando se o tempo ou as peças mudaram desde a criação destes rascunhos…",
+        "leftOut_one": "{{count}} rascunho fica de fora e não é emitido.",
+        "leftOut_other": "{{count}} rascunhos ficam de fora e não são emitidos.",
+        "notChecked": "Não foi possível verificar se o tempo ou as peças mudaram desde a criação destes rascunhos. Nada pode ser emitido antes dessa verificação.",
+        "takenNotIssued": "Estes rascunhos foram atualizados, mas não puderam ser emitidos: {{names}}",
+        "leftOutNamed": "Deixados de fora e não emitidos, porque o tempo ou as peças mudaram: {{names}}"
+      }
     },
     "bulkVoid": {
       "contractNote": "O período de faturamento de um contrato continua faturado. Para faturá-lo novamente, abra a fatura e anule-a lá com \"{{reissue}}\".",
       "description": "A anulação libera o trabalho faturado para que possa ser faturado novamente. Não é possível desfazer esta ação.",
       "reason": "Motivo",
       "submit": "Anular faturas",
-      "title": "Anular faturas"
+      "title": "Anular faturas",
+      "quoteNote": "As linhas de um orçamento não são liberadas. Para faturá-las novamente, abra a fatura e anule-a lá com \"{{reissue}}\"."
     },
     "deposit": {
       "paid": "Entrada paga",
@@ -2555,7 +2686,7 @@
     },
     "dialog": {
       "allBlockedByCurrency": "Todo o trabalho não faturado neste período está precificado em outra moeda, então nada pôde ser montado. Em vez disso, monte um rascunho nessa moeda:",
-      "allSites": "Todos os sites",
+      "noSite": "Nenhum local",
       "assemble": "Montar",
       "assembleError": "Não foi possível montar uma fatura para esse período.",
       "assembleFromWork": "Montar a partir do trabalho",
@@ -2572,7 +2703,7 @@
       "description": "Monte o trabalho não faturado em um rascunho ou inicie uma fatura em branco.",
       "from": "De",
       "selectOrganization": "Selecione uma organização…",
-      "siteOptional": "Site (opcional)",
+      "siteOnInvoice": "Local na fatura",
       "sourceAria": "Origem da fatura",
       "title": "Nova fatura",
       "to": "Até",
@@ -2589,7 +2720,8 @@
       "loadSites": "Falha ao carregar sites."
     },
     "filters": {
-      "searchPlaceholder": "Buscar número ou organização"
+      "searchPlaceholder": "Buscar número ou organização",
+      "issuedNotSent": "Emitida, não enviada"
     },
     "newInvoice": "Nova fatura",
     "stats": {
@@ -2802,8 +2934,13 @@
   "billingConnectionsTab": {
     "accounting": {
       "title": "Contabilidade",
-      "description": "Stripe, QuickBooks e Xero se conectam em Integrações — gerencie-os lá.",
+      "description": "QuickBooks e Xero se conectam em Integrações — gerencie-os lá.",
       "cta": "Gerenciar conexões contábeis →"
+    },
+    "payments": {
+      "title": "Pagamentos on-line",
+      "description": "O Stripe recebe pagamentos com cartão de faturas e sinais de orçamentos. A conexão fica em Integrações.",
+      "cta": "Abrir a conexão do Stripe →"
     },
     "catalog": {
       "title": "Catálogo e distribuidores",
@@ -2926,7 +3063,8 @@
     "restoreTitle": "Restaurar o perfil de faturamento?",
     "restoreConfirm": "“{{name}}” pode ser escolhido novamente.",
     "restoreUsedBy_one": "{{count}} organização ainda o tem atribuído e volta às tarifas dele:",
-    "restoreUsedBy_other": "{{count}} organizações ainda o têm atribuído e voltam às tarifas dele:"
+    "restoreUsedBy_other": "{{count}} organizações ainda o têm atribuído e voltam às tarifas dele:",
+    "restoreNamed": "Restaurar: {{name}}"
   },
   "autopay": {
     "chargeConfirmTitle": "Confirmar pagamento automático",
@@ -3179,12 +3317,18 @@
     "invalidAttestation": "Marque as duas declarações ou nenhuma.",
     "listUnread": "Não foi possível ler a lista.",
     "listStale": "Não foi possível ler a lista novamente. Os status abaixo podem estar desatualizados.",
+    "sendUnknown": "Nenhuma resposta chegou, então não se sabe se a solicitação foi enviada a {{names}}. Confira o status na lista antes de enviar novamente.",
     "sendNowConfirm": {
       "title": "Enviar as solicitações agora?",
       "message_one": "{{count}} organização receberá um e-mail que solicita o pagamento automático:",
-      "message_other": "{{count}} organizações receberão um e-mail que solicita o pagamento automático:"
+      "message_other": "{{count}} organizações receberão um e-mail que solicita o pagamento automático:",
+      "linkEnds": "Qualquer link enviado antes deixa de funcionar."
     },
-    "selectFirst": "Selecione pelo menos uma organização."
+    "selectFirst": "Selecione pelo menos uma organização.",
+    "stripePermission": {
+      "write": "{{resource}} (gravação)",
+      "read": "{{resource}} (leitura)"
+    }
   },
   "reminders": {
     "title": "Lembretes de pagamento",
@@ -3213,5 +3357,9 @@
     "loadFailed": "Não foi possível carregar as configurações de lembretes",
     "retry": "Tentar novamente",
     "loading": "Carregando configurações de pagamento…"
+  },
+  "draftRemovals": {
+    "stillShown": "O que você acabou de remover ainda aparece neste documento.",
+    "showWithout": "Mostrar sem o item removido"
   }
 }

@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EntityLink } from '../shared/EntityLink';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
-import { formatTimeAgo } from '@/lib/formatTime';
+import { formatDateTime } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Drawer } from '../shared/Drawer';
 import ReadFailed from '../shared/ReadFailed';
@@ -22,6 +23,8 @@ type MonitorLastState = 'ok' | 'breach' | 'unknown';
 export interface MonitorActivityRow {
   deviceId: string;
   deviceName: string;
+  /** Whose device it is; an older server does not say it. */
+  orgId?: string;
   /** False where the policy that wins on the device switches the monitor off. */
   enabled: boolean;
   sourcePolicyId: string | null;
@@ -83,19 +86,42 @@ function sortEpisodesNewestFirst(episodes: MonitorEpisodeView[]): MonitorEpisode
 }
 
 /** A list answer. Another shape is not a read, so it is not shown as "nothing yet". */
-async function loadRows<T>(url: string, signal: AbortSignal): Promise<T[]> {
-  const body = await readBody<{ data?: unknown }>(await fetchWithAuth(url, { signal }));
+async function loadList<T>(url: string, signal: AbortSignal): Promise<{ data: T[]; hasMore?: unknown }> {
+  const body = await readBody<{ data?: unknown; hasMore?: unknown }>(await fetchWithAuth(url, { signal }));
   if (!Array.isArray(body?.data)) throw new Error('monitor activity response has no list');
-  return body.data as T[];
+  return { data: body.data as T[], hasMore: body.hasMore };
 }
 
-/** The route answers at most this many devices, and does not say whether there are more. */
+/** The server looks at this many devices, and lists those of them that the monitor covers. */
 export const MAX_COVERED_DEVICES = 1000;
 
-/** The devices a monitor covers, evaluated or not. */
-export const loadCoveredDevices = (url: string, signal: AbortSignal) => loadRows<MonitorActivityRow>(url, signal);
+export interface CoveredDevices {
+  devices: MonitorActivityRow[];
+  /** There are devices that the server did not look at: the monitor may cover more. */
+  hasMore: boolean;
+}
+
+/** The devices a monitor covers, evaluated or not. An older server does not say `hasMore`; there the length tells. */
+export async function loadCoveredDevices(url: string, signal: AbortSignal): Promise<CoveredDevices> {
+  const { data, hasMore } = await loadList<MonitorActivityRow>(url, signal);
+  return { devices: data, hasMore: typeof hasMore === 'boolean' ? hasMore : data.length >= MAX_COVERED_DEVICES };
+}
 const loadEpisodes = async (url: string, signal: AbortSignal) =>
-  sortEpisodesNewestFirst(await loadRows<MonitorEpisodeView>(url, signal));
+  sortEpisodesNewestFirst((await loadList<MonitorEpisodeView>(url, signal)).data);
+
+const EPISODE_COLUMNS = ['startedAt', 'endReason', 'response', 'alert'] as const;
+/** The columns of an episode; on a phone its values stand one below the other. */
+const EPISODE_GRID = 'gap-x-3 gap-y-1 text-xs sm:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_minmax(0,5fr)_minmax(0,4fr)]';
+
+/** A value under its heading: beside it on a phone, and from `sm` up read out with it. */
+function EpisodeValue({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-baseline justify-between gap-3 sm:block">
+      <span className="shrink-0 text-muted-foreground sm:sr-only">{label}</span>{' '}
+      <span className="min-w-0 break-words text-right sm:text-left">{children}</span>
+    </div>
+  );
+}
 
 /** The episodes of the opened device, read each time it is opened. */
 function DeviceEpisodes({ monitorId, deviceId }: { monitorId: string; deviceId: string }) {
@@ -117,34 +143,46 @@ function DeviceEpisodes({ monitorId, deviceId }: { monitorId: string; deviceId: 
       ) : episodes.length === 0 ? (
         <p className="text-xs text-muted-foreground">{t('activity.episodes.empty')}</p>
       ) : (
-        <ul className="space-y-1">
-          {episodes.map((ep) => (
-            <li
-              key={ep.id}
-              data-testid={`monitor-activity-episode-${ep.id}`}
-              className="flex flex-wrap items-center justify-between gap-2 border-b py-1.5 text-xs last:border-b-0"
-            >
-              <span>{formatTimeAgo(ep.startedAt)}</span>
-              <span>
-                {ep.endReason
-                  ? END_REASON_KEYS[ep.endReason]
-                    ? t(/* i18n-dynamic */ `activity.episodes.endReason.${END_REASON_KEYS[ep.endReason]}`)
-                    : ep.endReason
-                  : '—'}
-              </span>
-              <span>
-                {ep.responseOutcome
-                  ? OUTCOME_KEYS[ep.responseOutcome]
-                    ? t(/* i18n-dynamic */ `activity.episodes.outcome.${OUTCOME_KEYS[ep.responseOutcome]}`)
-                    : ep.responseOutcome
-                  : '—'}
-              </span>
-              {ep.alertId
-                ? <EntityLink kind="alert" id={ep.alertId} name={t('activity.episodes.openAlert')} />
-                : <span>{t('activity.episodes.noAlert')}</span>}
-            </li>
-          ))}
-        </ul>
+        <>
+          {/* Each value below has its heading for a screen reader. */}
+          <div aria-hidden="true" data-testid="monitor-activity-episodes-columns" className={`hidden border-b pb-1.5 font-medium text-muted-foreground sm:grid ${EPISODE_GRID}`}>
+            {EPISODE_COLUMNS.map((column) => (
+              <span key={column} className="min-w-0 break-words">{t(/* i18n-dynamic */ `activity.episodes.columns.${column}`)}</span>
+            ))}
+          </div>
+          <ul>
+            {episodes.map((ep) => (
+              <li
+                key={ep.id}
+                data-testid={`monitor-activity-episode-${ep.id}`}
+                className={`grid items-baseline border-b py-2 last:border-b-0 ${EPISODE_GRID}`}
+              >
+                <EpisodeValue label={t('activity.episodes.columns.startedAt')}>
+                  {formatDateTime(ep.startedAt, { dateStyle: 'medium', timeStyle: 'short' })}
+                </EpisodeValue>
+                <EpisodeValue label={t('activity.episodes.columns.endReason')}>
+                  {ep.endReason
+                    ? END_REASON_KEYS[ep.endReason]
+                      ? t(/* i18n-dynamic */ `activity.episodes.endReason.${END_REASON_KEYS[ep.endReason]}`)
+                      : ep.endReason
+                    : '—'}
+                </EpisodeValue>
+                <EpisodeValue label={t('activity.episodes.columns.response')}>
+                  {ep.responseOutcome
+                    ? OUTCOME_KEYS[ep.responseOutcome]
+                      ? t(/* i18n-dynamic */ `activity.episodes.outcome.${OUTCOME_KEYS[ep.responseOutcome]}`)
+                      : ep.responseOutcome
+                    : '—'}
+                </EpisodeValue>
+                <EpisodeValue label={t('activity.episodes.columns.alert')}>
+                  {ep.alertId
+                    ? <EntityLink kind="alert" id={ep.alertId} name={t('activity.episodes.openAlert')} />
+                    : t('activity.episodes.noAlert')}
+                </EpisodeValue>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </StateRegion>
   );
@@ -152,7 +190,7 @@ function DeviceEpisodes({ monitorId, deviceId }: { monitorId: string; deviceId: 
 
 export default function MonitorActivityTab({ monitorId, orgId = null, recurrenceThreshold }: MonitorActivityTabProps) {
   const { t } = useTranslation('monitoring');
-  const read = useRead(`/monitor-definitions/${monitorId}/devices`, loadCoveredDevices, { keepOnFailure: (rows) => rows.length > 0 });
+  const read = useRead(`/monitor-definitions/${monitorId}/devices`, loadCoveredDevices, { keepOnFailure: ({ devices }) => devices.length > 0 });
   const [episodesOf, setEpisodesOf] = useState<MonitorActivityRow | null>(null);
   // The device the question was asked for, whatever the list reads meanwhile.
   const [resetOf, setResetOf] = useState<MonitorActivityRow | null>(null);
@@ -179,9 +217,11 @@ export default function MonitorActivityTab({ monitorId, orgId = null, recurrence
 
   return (
     <ReadRegion read={read} label={t('activity.title')} errorTitle={t('activity.loadFailed')} layout="rows" testId="monitor-activity">
-      {(devices) => devices.length === 0 ? (
+      {({ devices, hasMore }) => devices.length === 0 ? (
         <div className="rounded-lg border bg-card p-8 text-center" data-testid="monitor-activity-empty">
-          <p className="text-sm font-medium">{t('devices.empty')}</p>
+          <p className="text-sm font-medium">
+            {hasMore ? t('devices.noneOfFirst', { formatted: formatNumber(MAX_COVERED_DEVICES) }) : t('devices.empty')}
+          </p>
         </div>
       ) : (
         <div className="space-y-4" data-testid="monitor-activity-tab">
@@ -189,7 +229,7 @@ export default function MonitorActivityTab({ monitorId, orgId = null, recurrence
             key={monitorId}
             monitorId={monitorId}
             devices={devices}
-            atLimit={devices.length >= MAX_COVERED_DEVICES}
+            hasMore={hasMore}
             orgId={orgId}
             recurrenceThreshold={recurrenceThreshold}
             onShowEpisodes={setEpisodesOf}
@@ -201,7 +241,14 @@ export default function MonitorActivityTab({ monitorId, orgId = null, recurrence
             title={t('activity.episodes.titleOf', { device: episodesOf?.deviceName ?? '' })}
             dataTestId="monitor-activity-episodes"
           >
-            {episodesOf && <DeviceEpisodes monitorId={monitorId} deviceId={episodesOf.deviceId} />}
+            <div
+              role="region"
+              aria-label={episodesOf?.deviceName ?? ''}
+              tabIndex={0}
+              className="min-h-0 flex-1 overflow-y-auto px-5 py-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+            >
+              {episodesOf && <DeviceEpisodes monitorId={monitorId} deviceId={episodesOf.deviceId} />}
+            </div>
           </Drawer>
           <ConfirmDialog
             open={resetOf !== null}

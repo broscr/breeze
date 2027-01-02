@@ -78,6 +78,12 @@
     "back": "Zurück zu den Abläufen",
     "trigger": "Auslöser",
     "inputs": "Eingaben",
+    "inputType": {
+      "string": "Freitext",
+      "number": "Nummer",
+      "boolean": "Ja oder Nein",
+      "uuid": "Kennung"
+    },
     "steps": "Schritte",
     "version": "Revision {{version}}",
     "quietPeriod": "Ruhezeit: {{duration}}",
@@ -316,7 +322,7 @@
     "title": "Ablaufausführung",
     "object": "Ablaufausführung",
     "awaitingApproval": "Diese Ausführung ist angehalten, bis jemand einen Schritt freigibt.",
-    "openApprovals": "Freigaben öffnen",
+    "openApprovals": "Aktionsfreigaben öffnen",
     "openRequest": "Anfrage öffnen",
     "openRequestOfItem": "Anfrage von {{step}}, Element {{index}} öffnen",
     "cancel": {
@@ -390,6 +396,11 @@
       "output": "Ausgabe",
       "records": {
         "script": "Skript:",
+        "result": {
+          "label": "Ergebnis:",
+          "withScript": "Dieser Schritt sagt nur, dass das Skript gesendet wurde. Wie es geendet hat, steht beim Skript.",
+          "open": "Alle Ausführungen dieses Skripts ansehen"
+        },
         "devices": {
           "all": "Geräte:",
           "sent": "Gesendet an:",
@@ -927,6 +938,7 @@
     "notFormShaped": "Das Formular kann nicht alles in diesem Dokument darstellen und ist hier daher schreibgeschützt. Bearbeiten Sie stattdessen das Dokument.",
     "openDocument": "Dokument öffnen",
     "validateFailed": "Das Dokument konnte nicht geprüft werden: {{message}}",
+    "validateNoReason": "Der Server hat keinen Grund genannt",
     "conflict": "Jemand anderes hat diesen Ablauf gespeichert, während Sie ihn bearbeitet haben. Ihre Änderungen sind noch vorhanden. Laden Sie neu, um die neueste Version zu erhalten; beim Neuladen gehen Ihre Änderungen verloren.",
     "reload": "Neu laden",
     "saveInvalid": "Der Ablauf wurde nicht gespeichert, weil das Dokument Fehler enthält. Beheben Sie die aufgeführten Probleme und speichern Sie erneut.",

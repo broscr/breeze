@@ -3,17 +3,34 @@ import '@/lib/i18n';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceOverviewState from './DeviceOverviewState';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
 
 const jsonResponse = (body: unknown, ok = true) =>
   ({ ok, status: ok ? 200 : 500, json: async () => body }) as Response;
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 
+const signIn = (...resources: string[]) =>
+  useAuthStore.setState({ user: { permissions: resources.map((resource) => ({ resource, action: 'read' })) } as never });
+
 describe('DeviceOverviewState (#9029)', () => {
+  it('has no link on an alert that the person cannot open', async () => {
+    signIn('devices');
+    vi.mocked(fetchWithAuth).mockResolvedValue(jsonResponse({ data: [{ id: 'a1', title: 'Disk almost full', severity: 'critical', status: 'active' }] }));
+    render(<DeviceOverviewState deviceId="dev-1" status="online" lastSeen={minutesAgo(1)} alertCount={1} ticketCount={0} onOpenTab={vi.fn()} />);
+    const alert = await screen.findByTestId('device-overview-alert-a1');
+    expect(alert).toHaveTextContent('Disk almost full');
+    expect(within(alert).queryByRole('link')).toBeNull();
+  });
+
   beforeEach(() => {
+    signIn('devices', 'alerts');
     vi.mocked(fetchWithAuth).mockReset();
+    window.location.hash = '';
   });
 
   it('leaves the offline line to the header pill and lists the open alerts with severity', async () => {
@@ -53,7 +70,11 @@ describe('DeviceOverviewState (#9029)', () => {
 
     const ticketsLink = screen.getByTestId('device-overview-open-tickets');
     expect(ticketsLink).toHaveTextContent('1 open ticket');
-    expect(ticketsLink).toHaveAttribute('href', '#tickets');
+    expect(ticketsLink).toHaveAttribute('href', '#tickets&ticketStatus=group-open');
+    fireEvent.click(ticketsLink);
+    // The tickets that were counted, not the whole history.
+    expect(window.location.hash).toBe('#tickets&ticketStatus=group-open');
+    expect(onOpenTab).toHaveBeenCalledTimes(1);
   });
 
   it('never claims "No open alerts" when the read failed and no count is known', async () => {

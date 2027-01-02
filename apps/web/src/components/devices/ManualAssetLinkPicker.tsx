@@ -13,16 +13,18 @@ interface Props {
   kind: 'device' | 'asset';
   /** The asset's organization: only its devices can be linked. */
   orgId: string;
+  /** The asset's saved site: the server links nothing of another one. */
+  siteId: string;
   busy: boolean;
   onLink: (targetId: string) => void;
 }
 
 /**
  * Chooses what a manual asset is linked to, among every device of its
- * organization: the server searches, not the page of the list behind the
+ * site: the server searches, not the page of the list behind the
  * dialog. Says how many matches it does not show.
  */
-export function ManualAssetLinkPicker({ kind, orgId, busy, onLink }: Props) {
+export function ManualAssetLinkPicker({ kind, orgId, siteId, busy, onLink }: Props) {
   const { t } = useTranslation('devices');
   const [search, setSearch] = useState('');
   const [rows, setRows] = useState<DeviceRow[]>([]);
@@ -40,7 +42,7 @@ export function ManualAssetLinkPicker({ kind, orgId, busy, onLink }: Props) {
     const timer = setTimeout(async () => {
       try {
         const page = await loadDevicePage(
-          { scope: { orgIds: [orgId] }, class: kind === 'device' ? 'agent' : 'network', page: 1, pageSize: PAGE_SIZE, ...(query ? { search: query } : {}) },
+          { scope: { orgIds: [orgId], siteIds: [siteId] }, class: kind === 'device' ? 'agent' : 'network', page: 1, pageSize: PAGE_SIZE, ...(query ? { search: query } : {}) },
           controller.signal,
         );
         if (controller.signal.aborted) return;
@@ -58,7 +60,7 @@ export function ManualAssetLinkPicker({ kind, orgId, busy, onLink }: Props) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [kind, orgId, query, attempt]);
+  }, [kind, orgId, siteId, query, attempt]);
 
   const placeholder = kind === 'device' ? t('manualAssetModal.linkDevicePlaceholder') : t('manualAssetModal.linkAssetPlaceholder');
   const searchLabel = kind === 'device' ? t('manualAssetModal.linkSearchDevices') : t('manualAssetModal.linkSearchAssets');
@@ -70,7 +72,8 @@ export function ManualAssetLinkPicker({ kind, orgId, busy, onLink }: Props) {
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder={searchLabel}
+          // The full name does not fit in the box.
+          placeholder={t('common:actions.search')}
           aria-label={searchLabel}
           data-testid={`manual-asset-link-${kind}-search`}
           className="w-40 rounded-md border bg-background px-2 py-1 text-sm"
@@ -94,9 +97,13 @@ export function ManualAssetLinkPicker({ kind, orgId, busy, onLink }: Props) {
         <button
           type="button"
           data-testid={`manual-asset-link-${kind}-button`}
-          onClick={() => onLink(chosen)}
-          disabled={!chosen || busy || state !== 'ready'}
-          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+          onClick={() => {
+            if (!busy) onLink(chosen);
+          }}
+          disabled={!chosen || state !== 'ready'}
+          // Not `disabled`: the button keeps the focus while the link runs.
+          aria-disabled={busy || undefined}
+          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           {kind === 'device' ? t('manualAssetModal.linkToDevice') : t('manualAssetModal.linkToAsset')}
         </button>

@@ -28,6 +28,8 @@ export function useUnsavedForms(options: {
   dirty?: boolean;
   view?: string;
   viewOf?: (hash: string) => string;
+  /** What `leaveView` asks. Defaults to the sentence about switching to another section. */
+  message?: string;
 } = {}) {
   const { t } = useTranslation('settings');
   const [dirtyForms, setDirtyForms] = useState<readonly string[]>([]);
@@ -42,10 +44,11 @@ export function useUnsavedForms(options: {
   const change = useRef<() => void>(() => {});
   const { requestClose, discardDialog } = useDiscardGuard({
     dirty: dirtyForms.length > 0,
+    holdsPage: false,
     onClose: () => change.current(),
     question: {
       title: t('discardChanges.title'),
-      message: t('orgSettingsPage.confirmDiscard'),
+      message: options.message ?? t('orgSettingsPage.confirmDiscard'),
       confirmLabel: t('discardChanges.confirm'),
     },
   });

@@ -1,17 +1,18 @@
 import '@/lib/i18n';
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ScriptExecutionModal, { type Device } from './ScriptExecutionModal';
 import type { Script } from './ScriptList';
 import { fetchWithAuth } from '../../stores/auth';
 
+const auth = vi.hoisted(() => ({ user: null, tokens: null as { accessToken: string } | null }));
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   getAmbientOrgId: () => null,
-  useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }),
+  useAuthStore: (selector: (s: typeof auth) => unknown) => selector(auth),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -52,6 +53,7 @@ function preview(init: RequestInit | undefined, executionOf: (groupId: string) =
 beforeEach(() => {
   vi.clearAllMocks();
   verdictStatus = 200;
+  auth.tokens = null;
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url === '/scripts/group-target/preview') {
       // Where the verdicts cannot be read, the preview still answers, and takes the group.
@@ -90,7 +92,7 @@ describe('script run group verdicts', () => {
     await choose('g-named');
     expect((await screen.findByTestId('group-execution-notice-g-named')).textContent).toContain('Hostname');
     await waitFor(() => expect(summary()).toContain('0 unique device'));
-    await waitFor(() => expect(execute().disabled).toBe(true));
+    await waitFor(() => expect(execute().getAttribute('aria-disabled')).toBe('true'));
   });
 
   it('keeps the run button when another chosen group runs, and counts only that group', async () => {
@@ -99,7 +101,7 @@ describe('script run group verdicts', () => {
     await screen.findByTestId('group-execution-notice-g-named');
     await waitFor(() => expect(summary()).toContain('1 unique device'));
     expect(screen.queryByTestId('group-execution-notice-g-ok')).toBeNull();
-    expect(execute().disabled).toBe(false);
+    expect(execute().getAttribute('aria-disabled')).toBeNull();
   });
 
   it('words a refusal that names no deciding group neutrally and does not count the group', async () => {
@@ -117,7 +119,7 @@ describe('script run group verdicts', () => {
     await choose('g-named');
     await waitFor(() => expect(summary()).toContain('2 unique device'));
     expect(screen.queryByTestId('group-execution-notice-g-named')).toBeNull();
-    expect(execute().disabled).toBe(false);
+    expect(execute().getAttribute('aria-disabled')).toBeNull();
   });
 
   it('gives the reason of a newer preview over an older verdict, in both directions', async () => {
@@ -139,13 +141,13 @@ describe('script run group verdicts', () => {
     });
     await choose('g-ok');
     expect((await screen.findByTestId('group-execution-notice-g-ok')).textContent).toContain('Hostname');
-    await waitFor(() => expect(execute().disabled).toBe(true));
+    await waitFor(() => expect(execute().getAttribute('aria-disabled')).toBe('true'));
 
     refusedNow = false;
     fireEvent.click(screen.getByTestId('group-checkbox-g-named'));
     await waitFor(() => expect(summary()).toContain('3 unique device'));
     expect(screen.queryByTestId('group-execution-notice-g-named')).toBeNull();
-    expect(execute().disabled).toBe(false);
+    expect(execute().getAttribute('aria-disabled')).toBeNull();
   });
 
   it("gives the preview's reason when only the verdict cannot be read", async () => {
@@ -159,7 +161,7 @@ describe('script run group verdicts', () => {
     });
     await choose('g-named');
     expect((await screen.findByTestId('group-execution-notice-g-named')).textContent).toContain('Hostname');
-    await waitFor(() => expect(execute().disabled).toBe(true));
+    await waitFor(() => expect(execute().getAttribute('aria-disabled')).toBe('true'));
   });
 });
 
@@ -215,7 +217,12 @@ describe('script run reviewed-group notice', () => {
     expect(confirm.textContent).toContain('offline devices run when they come back online');
   });
 
-  it('shows the counts without a review link for a partner-wide group', async () => {
+  it('links a partner-wide group to its review list, not for a person of one organization', async () => {
+    auth.tokens = { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.y` };
+    await choose('g-prev');
+    expect((await screen.findByTestId('group-execution-notice-g-prev')).querySelector('[data-testid="group-execution-review-link"]')).not.toBeNull();
+    cleanup();
+    auth.tokens = { accessToken: `x.${btoa(JSON.stringify({ scope: 'organization' }))}.y` };
     await choose('g-prev');
     const notice = await screen.findByTestId('group-execution-notice-g-prev');
     expect(notice.textContent).toContain('Runs on 2 admitted devices');

@@ -1,13 +1,15 @@
 import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { postScriptExecute, type ScriptExecuteResult, type ScriptRunTarget } from '@/lib/scriptExecute';
 import { useTranslation } from 'react-i18next';
-import { Plus, Download, Search, Upload, X, Loader2, Check, FileCode, ArrowRight } from 'lucide-react';
+import { Plus, Download, Search, Upload, X, Loader2, Check, FileCode } from 'lucide-react';
 import ScriptList, { type Script, type ScriptLanguage, type OSType } from './ScriptList';
 import { ScriptBundleExportModal, ScriptBundleImportModal } from './ScriptBundleImport';
+import { ScriptCopyWindow, ScriptTargetField, useCopyOwner } from './ScriptTarget';
 import ScriptExecutionModal from './ScriptExecutionModal';
 import { useRunSites } from './useRunSites';
+import { useRightsReadAgain, useScriptOwnerLock } from './useScriptLock';
 import { followRun } from './followRun';
-import { sendAfterUndo, UNDO_MS } from './sendAfterUndo';
+import { deleteScriptsAfterUndo, ScriptDeleteDialog, SCRIPTS_DELETED_EVENT } from './deleteScripts';
 import type { ScriptParameter } from './ScriptForm';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { usePermissions } from '@/lib/permissions';
@@ -15,14 +17,15 @@ import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { useJwtClaims } from '@/lib/authScope';
 import { useOrgStore } from '../../stores/orgStore';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
+import { useRememberedList } from '../../lib/listAddress';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
 import { useListSetChange } from '../shared/list/useListSetChange';
 import { SCRIPT_LEGACY_KEYS, scriptsHashAcrossOrgSwitch, withoutLibraryLink } from './scriptFilterQuery';
 import { showToast } from '../shared/Toast';
 import { PageHeader } from '../shared/PageHeader';
-import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
+import { EmptyState } from '../shared/EmptyState';
 import ReadFailed from '../shared/ReadFailed';
 import { loadErrorFromStatus, loadErrorFromThrown, LoadingState, readBody, ReadRegion, StateRegion, useRead, type LoadError } from '../shared/states';
 import { cn } from '@/lib/utils';
@@ -39,6 +42,7 @@ type ModalMode =
   | 'closed'
   | 'execute'
   | 'delete'
+  | 'duplicate'
   | 'import-library'
   | 'bundle-export'
   | 'bundle-import';
@@ -79,6 +83,9 @@ function writeDialogLink(link: DialogLink | null) {
   if (next !== window.location.hash) replaceUrl(window.location.pathname + window.location.search + next);
 }
 
+/** The list behind a dialog of the page. */
+const listHash = (hash: string): string => writeHashKeys(withoutLibraryLink(hash) ?? hash, { open: null, run: null }, []);
+
 const NO_SCRIPTS: SystemScript[] = [];
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -89,7 +96,7 @@ async function loadLibrary(url: string): Promise<SystemScript[]> {
 }
 
 export default function ScriptsPage() {
-  const { t } = useTranslation('scripts');
+  const { t } = useTranslation(['scripts', 'common']);
   const { can, permissions } = usePermissions();
   const canWrite = can('scripts', 'write'); // UX gate; API enforces scripts.write
   const [scripts, setScripts] = useState<ScriptWithDetails[]>([]);
@@ -196,29 +203,39 @@ export default function ScriptsPage() {
     setModalMode('execute', script.id);
   };
 
-  const handleEdit = (script: Script) => {
-    void navigateTo(`/scripts/${script.id}`);
-  };
-
   // #4887: one-click same-scope duplicate from the list row. Landing on the
   // new draft (rather than refreshing the list in place) is the point of
   // duplicating — the user is about to edit it.
-  const handleDuplicate = async (script: Script) => {
-    if (duplicatingId) return;
+  const handleDuplicate = async (script: Script, orgId?: string) => {
+    if (working.current.has('duplicate')) return;
     setDuplicatingId(script.id);
+    working.current.add('duplicate');
     try {
       const cloned = await runAction<{ id: string }>({
-        request: () => cloneScript(script.id),
+        request: () => cloneScript(script.id, orgId ? { orgId } : undefined),
         errorFallback: t('scriptsPage.errors.duplicate'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
+      if (shown.current.mode === 'duplicate') handleCloseModal();
       if (cloned?.id) void navigateTo(`/scripts/${cloned.id}`);
       else await fetchScripts();
     } catch (err) {
       handleActionError(err, t('scriptsPage.errors.duplicate'));
     } finally {
       setDuplicatingId(null);
+      working.current.delete('duplicate');
     }
+  };
+  const ownerLock = useScriptOwnerLock();
+  // A right for all organizations that is newer than the sign-in: a copy must not be narrowed to one of them.
+  useRightsReadAgain(scripts.some((script) => ownerLock(script) === 'partnerWide'));
+  const copyOwner = useCopyOwner();
+  const startDuplicate = (script: Script) => {
+    if (working.current.has('duplicate')) return;
+    const owner = copyOwner(script);
+    if (owner !== 'ask') return void handleDuplicate(script, owner.orgId);
+    setSelectedScript(script);
+    setModalMode('duplicate');
   };
 
   const handleDelete = (script: Script) => {
@@ -233,7 +250,7 @@ export default function ScriptsPage() {
   // A question, and a Run still on its way, are about a row of the list as it was.
   useListSetChange(() => {
     asked.current++;
-    if (modalMode === 'delete') handleCloseModal();
+    if (modalMode === 'delete' || (modalMode === 'duplicate' && !duplicatingId)) handleCloseModal();
   }, { legacyKeys: SCRIPT_LEGACY_KEYS });
 
   const handleExecute = async (
@@ -268,37 +285,15 @@ export default function ScriptsPage() {
 
   const handleConfirmDelete = () => {
     if (!selectedScript) return;
-
-    const scriptToDelete = selectedScript;
+    deleteScriptsAfterUndo([selectedScript], { t });
     handleCloseModal();
-
-    // The request waits 5 seconds, so that Undo can stop it; leaving the page sends it at once.
-    const undo = sendAfterUndo(async (leaving) => {
-      try {
-        await runAction({
-          request: () => fetchWithAuth(`/scripts/${scriptToDelete.id}`, { method: 'DELETE', keepalive: leaving }),
-          errorFallback: t('scriptsPage.errors.delete'),
-          successMessage: t('scriptsPage.toast.deleted', { name: scriptToDelete.name }),
-          onUnauthorized: () => void navigateTo('/login', { replace: true }),
-        });
-        await fetchScripts({ silent: true });
-      } catch (err) {
-        handleActionError(err, t('scriptsPage.errors.deleteTryAgain'));
-      }
-    });
-    showToast({
-      type: 'undo',
-      message: t('scriptsPage.toast.deleting', { name: scriptToDelete.name }),
-      duration: UNDO_MS,
-      onUndo: () => {
-        if (!undo()) {
-          showToast({ type: 'warning', message: t('scriptsPage.toast.deleteTooLate', { name: scriptToDelete.name }) });
-          return;
-        }
-        showToast({ type: 'success', message: t('scriptsPage.toast.deleteCancelled'), duration: 2000 });
-      }
-    });
   };
+  // Also for one that was confirmed on the page of the script, or on this list before it was opened again.
+  useEffect(() => {
+    const onDeleted = () => void fetchScripts({ silent: true });
+    window.addEventListener(SCRIPTS_DELETED_EVENT, onDeleted);
+    return () => window.removeEventListener(SCRIPTS_DELETED_EVENT, onDeleted);
+  }, [fetchScripts]);
 
   const handleOpenLibrary = () => {
     setImportTarget(currentOrgId ?? (isPartner && canManagePartnerWide ? 'partner' : organizations.length === 1 ? organizations[0].id : ''));
@@ -307,6 +302,7 @@ export default function ScriptsPage() {
     setLibraryCategoryFilter('all');
   };
 
+  useRememberedList('scripts', listHash, currentOrgId);
   useEffect(() => keepHashAcrossOrgSwitch(() => scriptsHashAcrossOrgSwitch(window.location.hash)), []);
 
   // A dialog that a link asked for, until it can open.
@@ -504,27 +500,40 @@ export default function ScriptsPage() {
       {!linkRead ? (
         <LoadingState layout="rows" label={t('scriptsPage.loading')} testId="scripts-loading" />
       ) : !loading && !error && scripts.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-16 text-center">
-          <div className="rounded-full bg-primary/10 p-4 mb-4">
-            <FileCode className="h-8 w-8 text-primary" />
-          </div>
-          <h2 className="text-lg font-semibold text-foreground mb-1">{t('scriptsPage.empty.title')}</h2>
-          <p className="text-sm text-muted-foreground max-w-md mb-6">
-            {t('scriptsPage.empty.description')}
-          </p>
-{canWrite && (
-          <a href="/scripts/new" className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors">
-            {t('scriptsPage.actions.createScript')}
-            <ArrowRight className="h-4 w-4" />
-          </a>
+        <EmptyState
+          icon={<FileCode className="h-7 w-7" />}
+          headingLevel={2}
+          title={t('scriptsPage.empty.title')}
+          // Nothing while the permissions are not known: whom to ask may not be true.
+          description={canWrite ? t('scriptsPage.empty.description') : permissions ? t('scriptsPage.empty.askAdmin') : undefined}
+          action={canWrite && (
+            <div className="flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={handleOpenLibrary}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+                data-testid="scripts-empty-library"
+              >
+                <Download className="h-4 w-4" />
+                {t('scriptsPage.actions.importFromLibrary')}
+              </button>
+              <a
+                href="/scripts/new"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium transition hover:bg-muted"
+                data-testid="scripts-empty-create"
+              >
+                <Plus className="h-4 w-4" />
+                {t('scriptsPage.actions.createScript')}
+              </a>
+            </div>
           )}
-        </div>
+          testId="scripts-empty"
+        />
       ) : (
         <ScriptList
           scripts={scripts}
           onRun={can('scripts', 'execute') ? handleRun : undefined}
-          onEdit={handleEdit}
-          onDuplicate={(script) => void handleDuplicate(script)}
+          onDuplicate={startDuplicate}
           onDelete={handleDelete}
           onOpenLibrary={canWrite ? handleOpenLibrary : undefined}
           onQuestion={onBulkQuestion}
@@ -552,16 +561,20 @@ export default function ScriptsPage() {
       )}
 
       {/* Delete confirmation (the delete itself waits out an undo window) */}
-      <ConfirmDialog
-        open={modalMode === 'delete' && selectedScript !== null}
+      <ScriptDeleteDialog
+        scripts={modalMode === 'delete' && selectedScript ? [selectedScript] : null}
         onClose={handleCloseModal}
         onConfirm={handleConfirmDelete}
-        title={t('scriptsPage.deleteDialog.title')}
-        message={`${t('scriptsPage.deleteDialog.confirmPrefix')} ${selectedScript?.name ?? ''}? ${t('scriptsPage.deleteDialog.confirmSuffix')}`}
-        confirmLabel={t('common:actions.delete')}
-        confirmTestId="script-delete-confirm"
-        dialogTestId="script-delete-dialog"
+        testId="script-delete"
       />
+
+      {modalMode === 'duplicate' && selectedScript && (
+        <ScriptCopyWindow
+          busy={duplicatingId !== null}
+          onCopy={(orgId) => void handleDuplicate(selectedScript, orgId)}
+          onClose={handleCloseModal}
+        />
+      )}
 
       {/* Bundle export/import (#3245) */}
       {modalMode === 'bundle-export' && (
@@ -598,27 +611,16 @@ export default function ScriptsPage() {
 
             {canWrite && isPartner && (
               <div className="space-y-2 border-b px-6 py-3">
-                <label htmlFor="scripts-library-target" className="block text-sm font-medium">
-                  {t('scriptsPage.library.target')}
-                </label>
-                <select
+                <ScriptTargetField
                   id="scripts-library-target"
-                  data-testid="scripts-library-target"
+                  label={t('scriptsPage.library.target')}
                   value={importTarget}
-                  onChange={event => setImportTarget(event.target.value)}
+                  onChange={setImportTarget}
+                  organizations={organizations}
+                  allOrgs={canManagePartnerWide}
                   disabled={importingId !== null}
-                  aria-describedby={!canManagePartnerWide ? 'scripts-library-target-help' : undefined}
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
-                >
-                  {canManagePartnerWide && <option value="partner">{t('scriptsPage.library.allOrgs')}</option>}
-                  <option value="" disabled>{t('scriptsPage.library.chooseOrg')}</option>
-                  {organizations.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
-                </select>
-                {!canManagePartnerWide && (
-                  <p id="scripts-library-target-help" data-testid="scripts-library-target-help" className="text-sm text-muted-foreground">
-                    {t('scriptsPage.library.partnerPermission')}
-                  </p>
-                )}
+                  help={canManagePartnerWide ? undefined : t('scriptsPage.library.partnerPermission')}
+                />
               </div>
             )}
 
@@ -691,7 +693,7 @@ export default function ScriptsPage() {
                             <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5">
                               {script.category}
                             </span>
-                            <span>{script.osTypes.join(', ')}</span>
+                            <span>{script.osTypes.map((os) => t(/* i18n-dynamic */ `scriptExecutionModal.os.${os}`, { defaultValue: os })).join(', ')}</span>
                           </div>
                         </div>
                         {alreadyImported ? (

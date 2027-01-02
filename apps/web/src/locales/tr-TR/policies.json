@@ -73,7 +73,7 @@
         "automation": "Zorunlu değil: hiçbir otomasyon çalışmaz.",
         "event_log": "Zorunlu değil: olay günlüğü toplama ayarı uygulanmaz.",
         "software_policy": "Zorunlu değil: yazılıma izin verme veya engelleme kuralı geçerli değildir.",
-        "sensitive_data": "Zorunlu değil: hassas veri taraması çalışmaz.",
+        "sensitive_data": "Zorunlu değil: tarama ayarı uygulanmaz. Taramalar yalnızca Hassas Veriler sayfasındaki politikalardan çalışır.",
         "peripheral_control": "Zorunlu değil: çevre birimleri kısıtlanmaz.",
         "warranty": "Zorunlu değil: garanti uyarısı verilmez.",
         "helper": "Zorunlu değil: Breeze Assist yerleşik varsayılanlarını kullanır.",
@@ -407,7 +407,7 @@
         "optional2": "(isteğe bağlı)",
         "httpsS3UsWest002Backblazeb2Com": "https://s3.us-west-002.backblazeb2.com",
         "forMinIOWasabiBackblazeB2Etc": "MinIO, Wasabi, Backblaze B2 vb. için.",
-        "backupPath": "Yedekleme Yolu",
+        "backupPath": "Yerel Yol",
         "localPathExample": "/var/backups/breeze veya D:\\BreezeBackups",
         "localPathAttachedDiskHelp": "Cihaza bağlı bir diskte, yalnızca aracı hizmet hesabının erişebildiği ayrılmış bir dizin. Ağ paylaşımları (eşlenmiş ağ sürücüleri dahil SMB veya NAS paylaşımları) desteklenmez; cihaz dışı kopyalar için bir S3 hedefi kullanın.",
         "backupPaths": "Yedekleme Yolları",
@@ -436,7 +436,7 @@
         },
         "backupSchedule": "Yedekleme Programı",
         "frequency": "Frekans",
-        "time": "Zaman",
+        "time": "Saat",
         "dayOfWeek": "Haftanın günü",
         "dayOfMonth": "Ayın günü",
         "retentionPolicy": "Saklama Politikası",
@@ -454,7 +454,7 @@
         "snapshotProtection": "Anlık Görüntü Koruması",
         "legalHoldCoversExistingAndFutureSnapshots": "Yasal bekletme, bu politikanın uygulandığı cihazların mevcut ve gelecekteki tüm anlık görüntülerini kapsar ve geçerli yedekleme politikaları arasında ihtiyatlı bir şekilde birleşir. Bir bekletme etkinken oluşturulan anlık görüntüler, bekletme kaldırıldıktan sonra da onu korur. Her yeni anlık görüntü, değişmezlik aralığını oluşturulduğu anda alır ve en uzun aralık kazanır. Uygulama koruması, sağlayıcı tarafından zorlanan WORM açıkça doğrulanmadığı sürece Breeze temizleme işleri tarafından uygulanır.",
         "providerImmutabilityIsConfiguredButTheSelected": "Sağlayıcı değişmezliği yapılandırıldı, ancak seçilen depolama yapılandırması şu anda doğrulanmış nesne kilidi desteğine sahip değil.",
-        "retestConfig": "Yapılandırmayı yeniden test edin",
+        "retestConfig": "Bağlantıyı şimdi test et",
         "saveWithApplicationProtection": "Uygulama korumasıyla kaydedin",
         "legalHoldReason": "Yasal bekletme nedeni",
         "legalHoldReasonPlaceholder": "Bu anlık görüntülerin neden saklandığı",
@@ -465,15 +465,15 @@
         "immutableForDays": "(gün) süreyle değiştirilemez",
         "backupWindow": "Yedekleme Penceresi",
         "leaveBlankToAllowBackupsAtAny": "Günün herhangi bir saatinde yedeklemeye izin vermek için boş bırakın.",
-        "startTime": "Başlangıç zamanı",
-        "endTime": "Bitiş zamanı",
+        "startTime": "Başlangıç saati",
+        "endTime": "Bitiş saati",
         "enter": "Girin",
         "connectionTestFailed": "Bağlantı testi başarısız oldu.",
         "configNameIsRequired": "Yapılandırma adı gerekli",
         "s3BucketNameIsRequired": "S3 paket adı gerekli",
-        "backupPathIsRequired": "Yedekleme yolu gerekli",
+        "backupPathIsRequired": "Yerel yol gerekli",
         "pleaseSelectOrCreateABackupConfiguration": "Lütfen bir yedekleme yapılandırması seçin veya oluşturun",
-        "providerImmutabilityCannotBeSavedUntilObject": "Sağlayıcının değişmezliği, nesne kilidi desteği doğrulanana kadar kaydedilemez. Yapılandırmayı yeniden test edin veya uygulama korumasıyla kaydedin.",
+        "providerImmutabilityCannotBeSavedUntilObject": "Sağlayıcının değişmezliği, nesne kilidi desteği doğrulanana kadar kaydedilemez. “Bağlantıyı test et” düğmesini kullanın veya uygulama korumasıyla kaydedin.",
         "file": "dosya",
         "hyperv": "hiperv",
         "mssql": "mssql",
@@ -496,7 +496,7 @@
         "connected": "Bağlandı",
         "failed2": "Başarısız",
         "notTestedHere": "Burada test edilmedi",
-        "test": "Testi",
+        "test": "Bağlantıyı test et",
         "off": "kapalı",
         "s3Prefix": "s3Öneki",
         "excludePatterns": "hariç tutmaDesenleri",
@@ -575,7 +575,7 @@
         "encryptedBadge": "Şifreli",
         "capabilitySelectConfig": "Sağlayıcının değişmezliğini kontrol etmek için bir depolama yapılandırması seçin.",
         "capabilityS3Only": "Sağlayıcı tarafından zorlanan WORM yalnızca S3 destekli yapılandırmalarda kullanılabilir.",
-        "capabilityRunTest": "Seçilen grupta nesne kilidinin etkin olduğunu doğrulamak için Testi çalıştırın.",
+        "capabilityRunTest": "Seçilen bucket’ta nesne kilidinin etkin olduğunu doğrulamak için “Bağlantıyı test et” düğmesini kullanın.",
         "capabilityVerifiedOn": "Nesne kilidi {{date}} tarihinde doğrulandı.",
         "capabilityUnavailable": "Bu yapılandırma için nesne kilidi kullanılamaz.",
         "scheduleDaily": "Her gün cihazın geçerli saat diliminde {{time}} saatinde.",
@@ -641,7 +641,8 @@
           "access_denied": "Depolama, erişim anahtarını reddetti. Anahtarı, gizli anahtarını ve bucket üzerindeki izinlerini denetleyin.",
           "bucket_not_found": "Bucket bulunamadı. Adını ve bölgesini denetleyin."
         },
-        "pathCovered": "{{path}}, {{outer}} içinde; bu yüzden dosyaları iki yolun her biri için bir kez okunup yüklenir. İkisini de yalnızca {{outer}} bazılarını dışarıda bırakıyorsa tutun."
+        "pathCovered": "{{path}}, {{outer}} içinde; bu yüzden dosyaları iki yolun her biri için bir kez okunup yüklenir. İkisini de yalnızca {{outer}} bazılarını dışarıda bırakıyorsa tutun.",
+        "timeOutsideWindow": "Zamanlanmış yedeklemeler başlamıyor: {{time}}, {{start}} ile {{end}} arasındaki yedekleme penceresinde değil. Yedekleme, pencere bitmeden başlamalıdır. Saati veya pencereyi değiştirin."
       },
       "complianceTab": {
         "requiredSoftware": "Gerekli Yazılım",
@@ -695,6 +696,7 @@
         "deploySoftware": "Yazılımı Dağıtın",
         "change": "Değiştir",
         "selectARemediationScript": "Bir düzeltme komut dosyası seçin...",
+        "scriptRunsOnlyIf": "Komut dosyası yalnızca bu kural seti “{{enforce}}” düzeyindeyse ve açık olan bir iş (Otomasyonlar → İşler) bu komut dosyasını zaten çalıştırıyorsa çalışır. O zaman cihazda işin tamamı çalışır. İş, cihazın kuruluşuna veya tüm kuruluşlara ait olmalıdır. Akışlar ve bir yapılandırma politikasının otomasyonları sayılmaz.",
         "enforcementLevel": "Yaptırım Düzeyi",
         "checkIntervalMinutes": "Kontrol Aralığı (dakika)",
         "untitledRuleSet": "Başlıksız Kural Seti",
@@ -711,9 +713,10 @@
         "notAvailableYetOnlyReports": "Henüz kullanılamıyor, yalnızca raporlar.",
         "anyVersion": "Herhangi bir sürüm",
         "ruleValueRequired": "Bir değer girin. Değer olmadan bu kural her cihazda başarısız olur.",
+        "ruleScriptRequired": "Bir komut dosyası seçin veya “Hiçbiri” seçeneğini belirleyin.",
         "ruleVersionRequired": "Bir sürüm girin veya “Herhangi bir sürüm” seçeneğini belirleyin.",
         "ruleNumberRequired": "Bir sayı girin. Sayı olmadan bu kural her cihazda başarısız olur.",
-        "rulesIncomplete": "“{{name}}” içindeki bir kuralda gerekli bir bilgi eksik ve kural yalnızca başarısız olabilir. İşaretli alanları doldurun.",
+        "rulesIncomplete": "“{{name}}” içindeki bir kuralda gerekli bir bilgi eksik. İşaretli alanları doldurun.",
         "ruleSetIncomplete": "Eksik",
         "ruleCount_one": "{{count}} kural",
         "ruleCount_other": "{{count}} kural"
@@ -942,7 +945,7 @@
         "monitorDeleted": "Monitör silindi",
         "recommended": {
           "title": "Önerilen monitörler",
-          "body": "Breeze; CPU, bellek, disk ve yama uyumluluğu için yerleşik monitörler sunar. Bu ilkeye henüz hiçbiri bağlı değil.",
+          "body": "Breeze yerleşik monitörler sunar. Bu ilkeye henüz hiçbiri bağlı değil. Düğme bunların tümünü bağlar: {{names}}.",
           "action": "Tüm yerleşik monitörleri bağla"
         },
         "inheritanceTitle": "Devralınan monitörler",
@@ -953,7 +956,8 @@
           "replaceHint": "Yalnızca bu ilkenin monitörleri geçerlidir; üst ekler yok sayılır. Satır içi kuralların davranışını korumak için dönüştürme tarafından ayarlanır."
         },
         "ignoredInherited_one": "Değiştirme sırasında {{count}} devralınan monitör yok sayılıyor:",
-        "ignoredInherited_other": "Değiştirme sırasında {{count}} devralınan monitör yok sayılıyor:"
+        "ignoredInherited_other": "Değiştirme sırasında {{count}} devralınan monitör yok sayılıyor:",
+        "overrideOwnHint": "Boş: monitörün kendi değeri, {{value}}. İzin verilen: {{min}} ile {{max}} arası."
       },
       "oneDriveHelperTab": {
         "silentTitle": "Sessiz hesap yapılandırması",
@@ -972,7 +976,7 @@
         "blockOptOutDescription": "Kullanıcıların bilinen klasörlerini OneDrive’dan geri çıkarmasını engeller.",
         "tenantLabel": "Kiracı ilişkilendirme kimliği",
         "tenantPlaceholder": "Kiracı GUID’si (isteğe bağlı, KFM’yi kiracınızla sınırlar)",
-        "tenantHint": "KFM’yi bu kiracıdaki hesaplarla sınırlar. Tümüne izin vermek için boş bırakın.",
+        "tenantHint": "KFM bu kiracıdaki hesaplara uygulanır. Boş bırakırsanız aracı, aşağıdaki etkin ilk kitaplığın kiracısını kullanır. Kiracı kimliği ve kitaplık yoksa hiçbir klasör taşınmaz.",
         "restartTitle": "Değişiklikte OneDrive’ı yeniden başlat",
         "restartDescription": "Politika değişiklikleri uygulandıktan sonra hemen geçerli olmaları için OneDrive istemcisini yeniden başlatır.",
         "libraries": "SharePoint kitaplıkları",
@@ -991,8 +995,11 @@
         "groupName": "Grup adı",
         "localGroupPlaceholder": "AD / yerel grup adı",
         "entraGroupPlaceholder": "Entra grubunun görünen adı",
-        "graphGroupRequired": "Graph grubu hedefleme için grup kimliği veya grup adı gerekir.",
-        "localGroupRequired": "Yerel/AD grubu hedefleme için grup adı gerekir."
+        "graphGroupRequired": "Entra’daki grubun nesne kimliği eksik. Breeze bir grubu adıyla bulmaz.",
+        "localGroupRequired": "Yerel/AD grubu hedefleme için grup adı gerekir.",
+        "graphGroupIdInvalid": "Bu bir nesne kimliği değil. Grubun nesne kimliğini Entra’dan kopyalayın, örneğin {{example}}.",
+        "graphGroupNoEffect": "Etkisi yok: Grubun nesne kimliği eksik ya da geçersiz olduğu için bu kitaplık hiç kimse için bağlanmaz. Entra’daki nesne kimliğini girin.",
+        "graphGroupNameHint": "Sizin için bir not. Üyeler grup kimliğiyle aranır."
       },
       "pamTab": {
         "captureWindowsUACElevationPrompts": "Windows UAC yükseltme istemlerini yakalayın",
@@ -1022,6 +1029,9 @@
         "saturday": "Cumartesi",
         "sunday": "Pazar",
         "failedToLoadUpdateRings": "Güncelleme halkaları yüklenemedi",
+        "ringUpdateError": "Güncelleme halkası güncellenemedi",
+        "ringCreateError": "Güncelleme halkası oluşturulamadı",
+        "ringSaveError": "Güncelleme halkası kaydedilemedi",
         "patchSettingsSaved": "Yama ayarları kaydedildi",
         "patchSettingsRemoved": "Yama ayarları kaldırıldı",
         "revertedToInheritedPatchSettings": "Devralınan yama ayarlarına geri dönüldü",
@@ -1032,14 +1042,13 @@
         "newRing": "Yeni yüzük",
         "hold": "Basılı tutun:",
         "deadline": "Son tarih:",
-        "rebootGrace": "Yeniden başlatma zarafeti:",
-        "h": "h",
         "patchSources": "Yama Kaynakları",
         "patchSourcesDescription": "İşletim sistemi güncellemeleri (Windows, macOS, Linux) her zaman dahil edilir. Chrome, Firefox ve Zoom gibi uygulamalara yama uygulamak için de üçüncü taraf güncellemelerini etkinleştirin.",
         "includeThirdPartySoftwareUpdates": "Üçüncü taraf yazılım güncellemelerini dahil edin",
         "thirdPartySoftwareUpdatesDescription": "winget (Windows) ve Homebrew (macOS) aracılığıyla üçüncü taraf uygulamalarına yama yapar. Aşağıdaki Uygulama Kuralları ve üçüncü taraf uygulamaların halka otomatik onayının yürürlüğe girmesi için gereklidir; bu olmadan, üçüncü taraf yamalar bu politikaya göre asla yüklenmez.",
         "installationSchedule": "Kurulum Programı",
         "whenApprovedPatchesAreInstalledOnDevices": "Cihazlara onaylı yamalar yüklendiğinde.",
+        "scheduleClock": "Saat, her cihazın bulunduğu sitenin saat dilimindedir. Sitenin geçerli bir saat dilimi yoksa kuruluşunki, ardından iş ortağınınki, ardından UTC sayılır.",
         "frequency": "Frekans",
         "time": "Zaman",
         "dayOfWeek": "Haftanın günü",
@@ -1249,6 +1258,8 @@
         "maxFileSizeMb": "Maksimum dosya boyutu (MB)",
         "scanTimeoutMinutes": "Tarama zaman aşımı (dakika)",
         "scanRunsServerSideDescription": "Breeze bu taramayı sunucudan başlatır — cihazın yerel bir zamanlamaya ihtiyacı yoktur.",
+        "scanClockPartner": "Bu saatler iş ortağının saat dilimindedir; iş ortağı saat dilimi belirlemediyse UTC’dir. Cihazın bulunduğu sitenin saat dilimi sayılmaz.",
+        "scanClockUtc": "Bu politika tüm kuruluşlar için olduğundan bu saatler UTC’dir. İş ortağının ve cihazın bulunduğu sitenin saat dilimleri sayılmaz.",
         "ruleSets": {
           "title": "Tespit kural kümeleri",
           "description": "Bu ilkenin IOC taramalarının kullandığı kural kümeleri.",
@@ -1294,13 +1305,13 @@
         "s": "s",
         "patternId": "desen kimliği",
         "schedule": "Program",
-        "manual": "Kılavuz",
-        "interval": "Aralık",
-        "cron": "Cron",
-        "intervalMinutes": "Aralık (dakika)",
-        "cronExpression": "Cron İfadesi",
-        "timezone": "Saat Dilimi",
-        "uTC": "UTC",
+        "scheduleStartsNothing": "Bir yapılandırma politikasının hassas veri ayarları tarama başlatmaz. Zamanlanmış taramalar yalnızca Hassas Veriler sayfasındaki politikalardan çalışır.",
+        "openScanPolicies": "Tarama politikalarını aç",
+        "storedSchedule": "Burada kayıtlı bir zamanlama var. Hiçbir tarama başlatmaz.",
+        "storedScheduleInterval_one": "{{count}} dakikada bir",
+        "storedScheduleInterval_other": "{{count}} dakikada bir",
+        "removeSchedule": "Zamanlamayı kaldır",
+        "scheduleRemovedOnSave": "Zamanlama, kaydettiğinizde kaldırılır.",
         "includePaths": "Yolları Ekle",
         "directoriesToIncludeInScanEmptyMeans": "Taramaya dahil edilecek dizinler. Boş, tümünü tara anlamına gelir.",
         "includePaths2": "includeYollar",
@@ -1315,12 +1326,6 @@
         "suppressPatternIDs": "Desen Kimliklerini Gizle",
         "patternIDsToSuppressFromResults": "Sonuçlardan gizlenecek Desen Kimlikleri.",
         "suppressPatternIds": "SuppressPatternIds",
-        "scheduleType": "program türü",
-        "interval2": "aralığı",
-        "intervalMinutes2": "intervalMinutes",
-        "cron2": "cron",
-        "manual2": "manuel",
-        "timezone2": "saat dilimi",
         "enter": "Girin"
       },
       "softwarePolicyTab": {
@@ -1599,11 +1604,6 @@
         "hpCmslTermsChangedSaveAgain": "HP, bu kabulden bu yana lisans koşullarını değiştirdi. Yeniden kabul etmek için tekrar kaydedin.",
         "hpCmslInheritanceReplacesTheWholeLink": "Bu ilke, devralınan garanti ayarlarının tamamını değiştirir; alan alan birleştirme yoktur. Cihaz üzerinde toplama kapalıyken kaydedilmesi, bu ilkenin ulaştığı her cihazda HP garanti toplamayı durdurur."
       },
-      "legacyFreeze": {
-        "title": "Yeni kurallar monitör olarak oluşturulur",
-        "body": "Mevcut kurallar burada düzenlenebilir kalır ve bir sonraki sürümde monitörlere dönüştürülür.",
-        "link": "Monitörler sekmesini aç"
-      },
       "duplicate": {
         "title": "Bu ilkedeki cihazlar iki kez uyarı verecek",
         "body": "Bu koşullar hem bağlı bir monitör hem de eski bir kural veya izleme olarak mevcut: {{names}}"
@@ -1722,6 +1722,7 @@
     "appliesToStrip": {
       "heading": "Uygulandığı yer",
       "unknownState": "Bilinmiyor",
+      "notAppliedReadOnly": "Hiçbir cihaza uygulanmıyor.",
       "notAppliedWarning": "Hiçbir cihaza uygulanmıyor. Nereye uygulanacağını seçene kadar bu politika hiçbir yere uygulanmaz.",
       "notAppliedNeutral": "Henüz uygulanmıyor",
       "inUseCount_one": "{{count}} politika aracılığıyla kullanımda",
@@ -2051,8 +2052,18 @@
       "failedHttp": "{{step}} başarısız oldu (HTTP {{status}})",
       "failedReason": "{{step}} başarısız oldu: {{reason}}"
     },
+    "upload": {
+      "errors": {
+        "chunkAnswer": "Dosyanın bir parçası beklenmeyen bir yanıtla onaylandı (beklenen: bytesReceived); yükleme devam edemiyor",
+        "otherInstance": "Yükleme devam edemiyor: farklı bir API sunucusu örneğinde başlatıldı (API yeniden başlatıldı veya istekler oturum benzeşimi olmadan kopyalar arasında dağıtılıyor). API için yapışkan oturumları etkinleştirin veya tek bir kopya çalıştırın, ardından yüklemeyi yeniden başlatın.",
+        "noUploadId": "Sunucu yükleme için bir uploadId döndürmedi",
+        "stalledResyncs": "Yükleme, tekrarlanan eşitlemelere rağmen ilerleyemedi; lütfen tekrar deneyin",
+        "stalled": "Yükleme ilerleyemedi; lütfen tekrar deneyin"
+      }
+    },
     "addPackageModal": {
       "failedToCreatePackage": "Paket oluşturulamadı",
+      "addPackageError": "Paket eklenemedi",
       "missingPackageId": "Paket kimliği eksik",
       "packageCreatedButAddingTheFirstVersion": "Paket oluşturuldu, ancak ilk sürümün eklenmesi başarısız oldu",
       "addSoftwarePackage": "Yazılım paketi ekle",
@@ -2196,6 +2207,11 @@
     },
     "builtinPackageDetail": {
       "website": "web sitesi",
+      "resolveFirst": "Önce giderin: {{step}}",
+      "blurb": {
+        "huntress": "Yönetilen uç nokta algılama ve yanıt: en yeni aracıyı otomatik olarak kurar.",
+        "sentinelone": "Yüklediğiniz yükleyiciyle dağıtılan otonom EDR aracısı."
+      },
       "checkingSetup": "Kurulum kontrol ediliyor…",
       "couldnTVerifySetupDeployWillConfirm": "Kurulum doğrulanamadı — dağıtım sunucuda onaylanacak.",
       "readyToDeploy": "Dağıtıma hazır",
@@ -2540,6 +2556,7 @@
       "upToDevices_other": "Şu anda en fazla {{count}} cihaz",
       "startsWhenWindowOpens": "Bir pencere seçin; dağıtım pencere açıldığında başlar.",
       "windowStartNote": "Pencere zaten açıksa dağıtım oluşturulduktan kısa süre sonra başlar. Sonraki tekrarlarda değil, burada gösterilen sürede çalışır.",
+      "offlineDevicesNote": "O sırada kapalı olan cihazlar, yeniden çevrimiçi olduklarında, en fazla 7 gün sonra yükler.",
       "chooseWindow": "Bakım penceresi seçin",
       "windowOption": "{{name}}: {{start}} ile {{end}} arası",
       "loadingWindows": "Bakım pencereleri yükleniyor…",
@@ -2632,7 +2649,12 @@
       "serviceName": "Hizmet adı",
       "serviceNamePlaceholder": "ör. ctrld",
       "serviceNameHint": "Windows hizmet adı, macOS launchd etiketi veya Linux systemd birimi. Yüklemeden önce ve sonra denetlenir.",
-      "serviceNameInvalid": "Kontrol karakteri içermeyen ve başında \"-\" bulunmayan bir hizmet adı girin (en fazla 256 bayt)."
+      "serviceNameInvalid": "Kontrol karakteri içermeyen ve başında \"-\" bulunmayan bir hizmet adı girin (en fazla 256 bayt).",
+      "kinds": {
+        "registry": "Kayıt defteri anahtarı/değeri",
+        "file_exists": "Dosya veya klasör mevcut",
+        "file_version": "Dosya sürümü (Windows)"
+      }
     },
     "deviceDrawer": {
       "devicesWith": "{{name}} yüklü cihazlar",
@@ -2678,6 +2700,8 @@
       "reason": "Sebep",
       "removeRule": "Kuralı kaldır",
       "softwareNameIsRequiredForAllRules": "Tüm kurallar için yazılım adı gereklidir",
+      "nameMissing": "İlke adı gerekli",
+      "atLeastOneRule": "En az bir yazılım kuralı gerekli",
       "noSoftwareRulesDefinedClickAddTo": "Tanımlanmış yazılım kuralı yok. Bir tane oluşturmak için \"Ekle\"yi tıklayın.",
       "allowUnknownSoftwareNotInTheAllowlist": "Bilinmeyen yazılıma izin ver (izin verilenler listesinde değil)",
       "policySettings": "Politika Ayarları",
@@ -2775,6 +2799,18 @@
       "requiredVariables": "Gerekli değişkenler",
       "uninstallCommand": "Kaldırma komutu",
       "managedByBreezeHint": "Breeze tarafından yönetilir. Bu paket burada düzenlenemez, silinemez veya yeni sürüm eklenemez."
+    },
+    "addToPolicy": {
+      "action": "Var olan politikaya ekle",
+      "title": "Bir yazılım politikasına ekle",
+      "meaning": "Bir politika seçin. Seçilen yazılımlar eklenmiş olarak açılır; siz kaydedene kadar hiçbir şey değişmez.",
+      "search": "Politikalarda ara",
+      "none": "Bu yazılımları alabilecek bir yazılım politikası yok. Bunun yerine yeni bir tane oluşturun.",
+      "noMatch": "Aramayla eşleşen politika yok.",
+      "open": "Politikayı aç",
+      "readFailed": "Yazılım politikaları yüklenemedi",
+      "added": "Aşağıdaki kurallara eklenen yazılım sayısı: {{formatted}}. Kontrol edin, ardından politikayı kaydedin.",
+      "already": "Bu politikada zaten var, yeniden eklenmedi: {{names}}"
     },
     "softwareInventory": {
       "allowed": "İzin veriliyor",
@@ -3097,7 +3133,18 @@
       "pickOneFromInsertVariable": "— Değişken ekle'den bir tane seçin.",
       "menu": "menüsü",
       "undefined": "undefined",
-      "secretUnavailable": "Secret — daha sonraki bir sürüm bunu bir ortam değişkeni olarak sunar."
+      "secretUnavailable": "Secret — daha sonraki bir sürüm bunu bir ortam değişkeni olarak sunar.",
+      "groups": {
+        "customFields": "Özel alanlar",
+        "variables": "Değişkenler"
+      },
+      "variables": {
+        "orgName": "Kuruluş adı",
+        "orgId": "Kuruluş kimliği",
+        "siteName": "Site adı",
+        "siteId": "Site kimliği",
+        "deviceHostname": "Cihazın ana bilgisayar adı"
+      }
     },
     "remediateConfirm": {
       "title": "\"{{name}}\" düzeltilsin mi?",
@@ -3344,6 +3391,19 @@
       "deviceNotEligible": "Sırası geldiğinde cihaz artık kurulum alamıyordu, bu nedenle ona hiçbir şey gönderilmedi.",
       "movedOrganization": "Cihaz başka bir kuruluşa taşındı, bu nedenle ona hiçbir şey gönderilmedi.",
       "requesterInactive": "Dağıtımı oluşturan kullanıcı artık etkin değil, bu nedenle cihaza hiçbir şey gönderilmedi."
+    },
+    "edrReadiness": {
+      "connected": "Entegrasyon bağlı",
+      "accountKey": "Hesap anahtarı yapılandırıldı",
+      "accountKeyMissing": "Huntress hesap anahtarınızı Entegrasyonlar bölümünde ekleyin",
+      "orgsMapped": "Kuruluşlar eşlendi",
+      "orgsMappedCount_one": "{{count}} kuruluş eşlendi",
+      "orgsMappedCount_other": "{{count}} kuruluş eşlendi",
+      "installerUploaded": "Yükleyici yüklendi",
+      "installerMissing": "Yükleyiciyi yükleyin",
+      "installerMissingHint": "SentinelOne yükleyicisini yükleyin (Versiyonlar sekmesi)",
+      "siteToken": "Site belirteci yapılandırıldı",
+      "siteTokenMissing": "Site belirtecinin eşitlenmesi için SentinelOne’ı bağlayın"
     }
   },
   "inventoryFilters": {

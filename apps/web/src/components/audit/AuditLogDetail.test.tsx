@@ -20,11 +20,20 @@ const entry = (user: Partial<AuditLogEntry['user']>): AuditLogEntry => ({
 // #9672
 describe('AuditLogDetail user info', () => {
   it('shows the actor type without a dangling separator when no department exists', () => {
-    render(<AuditLogDetail entry={entry({})} isOpen onClose={() => {}} />);
+    render(<AuditLogDetail linkableUsers={new Set()} entry={entry({})} isOpen onClose={() => {}} />);
     expect(screen.getByText('dana@example.com')).toBeTruthy();
     expect(document.body.textContent).not.toContain('user - ');
     expect(document.body.textContent).not.toMatch(/user\s*-\s*$/m);
   });
+});
+
+it('names the resource of an entry without a name by its kind, in words', () => {
+  render(<AuditLogDetail linkableUsers={new Set()} entry={{ ...entry({}), resource: 'audit_log', resourceType: 'audit_log' }} isOpen onClose={() => {}} />);
+  expect(screen.getByText('Audit log')).toBeInTheDocument();
+  expect(screen.getByText('(audit_log)')).toBeInTheDocument();
+  // Also under the title.
+  expect(screen.getByTestId('audit-detail-subtitle')).toHaveTextContent('Audit log');
+  expect(screen.getByTestId('audit-detail-subtitle')).not.toHaveTextContent('audit_log');
 });
 
 // #9941: no before-state is stored and non-update actions carry no after-state,
@@ -34,7 +43,7 @@ describe('AuditLogDetail changes snapshot', () => {
 
   it('shows a "no field changes" note instead of empty BEFORE {} / AFTER {} blocks', () => {
     render(
-      <AuditLogDetail entry={withChanges({ before: {}, after: {} })} isOpen onClose={() => {}} />
+      <AuditLogDetail linkableUsers={new Set()} entry={withChanges({ before: {}, after: {} })} isOpen onClose={() => {}} />
     );
     expect(screen.getByTestId('audit-detail-no-changes')).toBeTruthy();
     expect(screen.queryByTestId('audit-detail-before')).toBeNull();
@@ -44,7 +53,7 @@ describe('AuditLogDetail changes snapshot', () => {
 
   it('shows only the side that has recorded fields', () => {
     render(
-      <AuditLogDetail entry={withChanges({ before: {}, after: { name: 'Renamed' } })} isOpen onClose={() => {}} />
+      <AuditLogDetail linkableUsers={new Set()} entry={withChanges({ before: {}, after: { name: 'Renamed' } })} isOpen onClose={() => {}} />
     );
     expect(screen.queryByTestId('audit-detail-no-changes')).toBeNull();
     expect(screen.queryByTestId('audit-detail-before')).toBeNull();
@@ -54,6 +63,7 @@ describe('AuditLogDetail changes snapshot', () => {
   it('shows both sides when both have recorded fields', () => {
     render(
       <AuditLogDetail
+        linkableUsers={new Set()}
         entry={withChanges({ before: { name: 'Old' }, after: { name: 'New' } })}
         isOpen
         onClose={() => {}}
@@ -66,14 +76,14 @@ describe('AuditLogDetail changes snapshot', () => {
   it('treats a missing changes object as no field changes', () => {
     const e = { ...entry({}) } as Partial<AuditLogEntry>;
     delete e.changes;
-    render(<AuditLogDetail entry={e as AuditLogEntry} isOpen onClose={() => {}} />);
+    render(<AuditLogDetail linkableUsers={new Set()} entry={e as AuditLogEntry} isOpen onClose={() => {}} />);
     expect(screen.getByTestId('audit-detail-no-changes')).toBeTruthy();
   });
 });
 
 describe('AuditLogDetail result', () => {
   const show = (result?: AuditLogEntry['result']) =>
-    render(<AuditLogDetail entry={{ ...entry({}), result }} isOpen onClose={() => {}} />);
+    render(<AuditLogDetail linkableUsers={new Set()} entry={{ ...entry({}), result }} isOpen onClose={() => {}} />);
 
   it.each([
     ['success', 'Succeeded'],

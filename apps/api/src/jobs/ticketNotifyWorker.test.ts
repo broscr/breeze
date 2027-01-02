@@ -32,7 +32,8 @@ vi.mock('../services/sentry', () => ({ captureException: sentry.captureException
 // outboundThreading.ts reads TICKETS_INBOUND_DOMAIN via getConfig(). The specifier
 // from this file (in jobs/) is '../config/validate', which resolves to the same
 // apps/api/src/config/validate.ts that outboundThreading imports as '../../config/validate'.
-vi.mock('../config/validate', () => ({ getConfig: () => ({ TICKETS_INBOUND_DOMAIN: 'tickets.example.com' }) }));
+const inboundConfig = vi.hoisted(() => ({ domain: 'tickets.example.com' as string | undefined }));
+vi.mock('../config/validate', () => ({ getConfig: () => ({ TICKETS_INBOUND_DOMAIN: inboundConfig.domain }) }));
 vi.mock('../db', () => ({
   // Correct mock name: the worker uses withSystemDbAccessContext (not runWithSystemDbAccess)
   withSystemDbAccessContext: withSystemDbAccessContextMock,
@@ -141,6 +142,8 @@ vi.mock('../services/expoPush', async (orig) => {
 });
 
 import { resolveCommentNotificationPortalHref } from '../services/inboundEmail/commentNotificationPortalHref';
+import { resolveOutboundMailbox } from '../services/ticketMailbox/resolveOutboundMailbox';
+import { sendNewMail } from '../services/ticketMailbox/graphReplySender';
 import { handleTicketEvent, processTicketEventJob, ticketPayloadKey, TICKET_HELD_MAX_AGE_MS } from './ticketNotifyWorker';
 
 describe('handleTicketEvent', () => {
@@ -466,24 +469,67 @@ describe('handleTicketEvent', () => {
     expect(arg.subject).toBe(subject);
   });
 
-  it('does NOT thread the Resolved status-changed email (no headers / no Reply-To / no anchor collision)', async () => {
-    // Only ONE select (ticket) — no partner lookup happens because commentId is absent.
-    selectMock.mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-2026-0001', ticketNumber: 'KQ04YOHZ-N', subject: 'printer down', submitterEmail: 'jane@x.com', emailThreadKey: null, status: 'resolved' }]);
+  describe('a reply to the Resolved email', () => {
+    const HINT = 'reply to this email instead';
+    const resolve = async (settings: Record<string, unknown> = {}) => {
+      selectMock
+        .mockResolvedValueOnce([{ id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-2026-0001', ticketNumber: 'KQ04YOHZ-N', subject: 'printer down', submitterEmail: 'jane@example.com', emailThreadKey: null, status: 'resolved' }])
+        .mockResolvedValueOnce([{ slug: 'acme', name: 'Acme MSP', settings }]);
+      await handleTicketEvent({
+        type: 'ticket.status_changed',
+        ticketId: 't-1', orgId: 'o-1', partnerId: 'p-1',
+        actorUserId: 'u-1', eventId: 'evt-11',
+        payload: { from: 'open', to: 'resolved', resolutionNote: null }
+      } as never);
+    };
+    const sent = () => {
+      expect(sendEmailMock).toHaveBeenCalledTimes(1);
+      return sendEmailMock.mock.calls[0]![0] as { subject: string; html: string; headers?: Record<string, string>; replyTo?: string };
+    };
+    afterEach(() => { inboundConfig.domain = 'tickets.example.com'; });
 
-    await handleTicketEvent({
-      type: 'ticket.status_changed',
-      ticketId: 't-1', orgId: 'o-1', partnerId: 'p-1',
-      actorUserId: 'u-1', eventId: 'evt-11',
-      payload: { from: 'open', to: 'resolved', resolutionNote: null }
-    } as never);
+    it('goes to the ticket address, without thread headers (no anchor collision with the autoresponse)', async () => {
+      await resolve();
+      const arg = sent();
+      expect(arg.replyTo).toBe('acme@tickets.example.com');
+      expect(arg.html).toContain(HINT);
+      // The subject carries the number that files the reply.
+      expect(arg.subject).toBe('[T-2026-0001] Resolved: printer down');
+      expect(arg.headers).toBeUndefined();
+      expect(updateSetMock).not.toHaveBeenCalled();
+    });
 
-    expect(sendEmailMock).toHaveBeenCalledTimes(1);
-    const arg = sendEmailMock.mock.calls[0]![0] as { subject: string; headers?: Record<string, string>; replyTo?: string };
-    expect(arg.subject).toBe('[T-2026-0001] Resolved: printer down');
-    expect(arg.headers).toBeUndefined();   // no Message-ID → no collision with the autoresponse anchor
-    expect(arg.replyTo).toBeUndefined();
-    // And no anchor was stamped on the Resolved path.
-    expect(updateSetMock).not.toHaveBeenCalled();
+    it('goes to the address of a self-hosted override', async () => {
+      await resolve({ ticketing: { inbound: { enabled: true, address: 'support@example.com' } } });
+      expect(sent().replyTo).toBe('support@example.com');
+    });
+
+    it('is not asked for where no address takes replies', async () => {
+      inboundConfig.domain = undefined;
+      await resolve();
+      const arg = sent();
+      expect(arg.replyTo).toBeUndefined();
+      expect(arg.html).not.toContain(HINT);
+    });
+
+    it('is not asked for, nor led to the address that drops it, while email-to-ticket is off', async () => {
+      await resolve({ ticketing: { inbound: { enabled: false } } });
+      const arg = sent();
+      expect(arg.replyTo).toBeUndefined();
+      expect(arg.html).not.toContain(HINT);
+    });
+
+    it.each([[true, true], [false, false]])(
+      'from a connected Microsoft 365 mailbox, needs no address (email-to-ticket %s: asked for %s)',
+      async (enabled, asked) => {
+        inboundConfig.domain = undefined;
+        vi.mocked(resolveOutboundMailbox).mockResolvedValueOnce({ tenantId: 'x', mailbox: 'support@example.com', originalMessageId: null });
+        await resolve({ ticketing: { inbound: { enabled } } });
+        expect(sendEmailMock).not.toHaveBeenCalled();
+        const html = vi.mocked(sendNewMail).mock.calls[0]![3];
+        expect(html.includes(HINT)).toBe(asked);
+      },
+    );
   });
 
   it('sends a threaded, Auto-Submitted autoresponse on ticket.autoresponse', async () => {
@@ -876,6 +922,104 @@ describe('handleTicketEvent', () => {
       to: 'assignee@msp.example',
       subject: expect.stringContaining('T-2026-0100')
     }));
+  });
+});
+
+// Whether an answer arrives is one decision for every mail to a requester
+// (replyRoute). Each mail is sent in each way a company can take mail.
+describe('a mail to the requester asks for an answer only where one arrives', () => {
+  const ASKS = /reply to this email/i;
+  const BREEZE = 'acme@tickets.example.com';
+  const MAILBOX = { tenantId: 'x', mailbox: 'support@example.com', originalMessageId: null };
+  const TICKET_ROW = {
+    id: 't-1', orgId: 'o-1', partnerId: 'p-1', internalNumber: 'T-2026-0001', ticketNumber: 'KQ-1', subject: 'printer down',
+    submitterEmail: 'jane@example.com', emailThreadKey: null, status: 'resolved', assignedTo: null, deletedAt: null, deviceId: null,
+  };
+  const SOURCE_ROW = { ...TICKET_ROW, id: 't-2', internalNumber: 'T-2026-0002', ticketNumber: 'KQ-2', mergedIntoTicketId: 't-1' };
+  const MAILS = {
+    ticket_comment_notification: { rows: [TICKET_ROW], event: { type: 'ticket.commented', payload: { commentId: 'c-1', isPublic: true } } },
+    ticket_resolved: { rows: [TICKET_ROW], event: { type: 'ticket.status_changed', payload: { from: 'open', to: 'resolved' } } },
+    // Never leaves from the connected mailbox, so that mailbox does not take its answer.
+    ticket_merged: { rows: [TICKET_ROW, SOURCE_ROW], event: { type: 'ticket.merged', payload: { sourceTicketId: 't-2', targetTicketId: 't-1', notifyRequester: true } } },
+    ticket_autoresponse: { rows: [TICKET_ROW], event: { type: 'ticket.autoresponse', payload: { to: 'jane@example.com', internalNumber: 'T-2026-0001', subject: 'printer down' } } },
+  } as const;
+  type Mail = keyof typeof MAILS;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    selectMock.mockReset();
+    withSystemDbAccessContextMock.mockImplementation(async (fn: () => unknown) => fn());
+    getEmailServiceMock.mockReturnValue({ sendEmail: sendEmailMock });
+  });
+  afterEach(() => {
+    inboundConfig.domain = 'tickets.example.com';
+    vi.mocked(resolveOutboundMailbox).mockImplementation(async () => null);
+  });
+
+  async function send(mail: Mail, settings: Record<string, unknown>): Promise<{ html: string; replyTo?: string }> {
+    selectMock.mockResolvedValue([]);
+    for (const row of MAILS[mail].rows) selectMock.mockResolvedValueOnce([row]);
+    selectMock.mockResolvedValueOnce([{ slug: 'acme', name: 'Acme MSP', settings }]);
+    await handleTicketEvent({
+      ticketId: 't-1', orgId: 'o-1', partnerId: 'p-1', actorUserId: 'u-1', eventId: 'evt-reply', ...MAILS[mail].event,
+    } as never);
+    const graph = vi.mocked(sendNewMail).mock.calls.map((c) => ({ html: c[3] as string, replyTo: undefined }));
+    const sent = [...graph, ...sendEmailMock.mock.calls.map((c) => c[0] as { html: string; replyTo?: string })];
+    expect(sent).toHaveLength(1);
+    return sent[0]!;
+  }
+
+  // `m365` = the connected mailbox sends the customer mail. A Google mailbox only
+  // brings mail in (resolveOutboundMailbox answers null for it), so what it sends is
+  // answered at the address of Breeze or nowhere.
+  const WAYS = [
+    { way: 'switch off', enabled: false, domain: true, m365: false, asks: false, replyTo: undefined },
+    { way: 'switch off, Microsoft 365 mailbox', enabled: false, domain: true, m365: true, asks: false, replyTo: undefined },
+    { way: 'on without an address', enabled: true, domain: false, m365: false, asks: false, replyTo: undefined },
+    { way: 'on with the address of Breeze', enabled: true, domain: true, m365: false, asks: true, replyTo: BREEZE },
+    { way: 'Microsoft 365 mailbox, no address', enabled: true, domain: false, m365: true, asks: 'from the mailbox', replyTo: undefined },
+    { way: 'Microsoft 365 mailbox and the address of Breeze', enabled: true, domain: true, m365: true, asks: true, replyTo: 'not from the mailbox' },
+    { way: 'Google mailbox, no address', enabled: true, domain: false, m365: false, asks: false, replyTo: undefined },
+    { way: 'Google mailbox and the address of Breeze', enabled: true, domain: true, m365: false, asks: true, replyTo: BREEZE },
+  ] as const;
+
+  describe.each(Object.keys(MAILS) as Mail[])('%s', (mail) => {
+    it.each(WAYS)('$way', async ({ enabled, domain, m365, asks, replyTo }) => {
+      inboundConfig.domain = domain ? 'tickets.example.com' : undefined;
+      vi.mocked(resolveOutboundMailbox).mockImplementation(async () => (m365 ? MAILBOX : null));
+      const sent = await send(mail, { ticketing: { inbound: { enabled } } });
+      expect(ASKS.test(sent.html)).toBe(asks === 'from the mailbox' ? mail !== 'ticket_merged' : asks);
+      expect(sent.replyTo).toBe(replyTo === 'not from the mailbox' ? (mail === 'ticket_merged' ? BREEZE : undefined) : replyTo);
+      expect(sent.html).not.toMatch(/\{\{|<p[^>]*>\s*<\/p>/);
+    });
+  });
+
+  it('asks in the words each mail always had', async () => {
+    const words = {
+      ticket_comment_notification: 'You can also reply to this email.',
+      ticket_resolved: 'If you do not have a portal account, reply to this email instead.',
+      ticket_merged: 'Reply to this email to add more detail; it goes to T-2026-0001.',
+      ticket_autoresponse: 'Reply to this email to add more detail; our team will follow up.',
+    } satisfies Record<Mail, string>;
+    for (const mail of Object.keys(MAILS) as Mail[]) {
+      vi.clearAllMocks();
+      expect((await send(mail, {})).html, mail).toContain(words[mail]);
+    }
+  });
+
+  it.each(Object.keys(MAILS) as Mail[])('%s: a text the company wrote itself keeps its words, and can use the sentence', async (mail) => {
+    const html = '<p>Our own words. You can also reply to this email.</p><p>[{{reply_hint}}]</p>';
+    const settings = (enabled: boolean) => ({
+      ticketing: { inbound: { enabled } },
+      emailTemplates: { [mail]: { subject: null, heading: null, buttonLabel: null, html } },
+    });
+    const off = (await send(mail, settings(false))).html;
+    expect(off).toContain('Our own words. You can also reply to this email.');
+    expect(off).toContain('[]');
+    vi.clearAllMocks();
+    const on = (await send(mail, settings(true))).html;
+    expect(on).toContain('Our own words. You can also reply to this email.');
+    expect(on.includes('[]')).toBe(mail === 'ticket_resolved');
   });
 });
 

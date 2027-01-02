@@ -2,6 +2,7 @@ import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionError } from "@/lib/runAction";
 import { decommissionDevice } from "../../services/deviceActions";
+import { sendAfterUndo, type UndoSend } from "../scripts/sendAfterUndo";
 import { showToast } from "../shared/Toast";
 import type { Device } from "./deviceTypes";
 import ForcePermanentDeleteDialog, {
@@ -18,6 +19,9 @@ import ForcePermanentDeleteDialog, {
  * page and every device menu, so that what waits is known to all of them.
  */
 
+/** Said on `window` after a removal or a deletion, for a list of devices that is on screen: the page that asked can be gone by then. */
+export const DEVICES_REMOVED_EVENT = "breeze:devices-removed";
+
 /** Devices whose removal waits for Undo or is being sent; at most one removal each. */
 const removing = new Map<string, "undo" | "sending">();
 const keyOf = (deviceId: string) => deviceId.toLowerCase();
@@ -25,41 +29,20 @@ const keyOf = (deviceId: string) => deviceId.toLowerCase();
 /** The removal of this device waits for Undo or is being sent. */
 export const isBeingRemoved = (deviceId: string): boolean => removing.has(keyOf(deviceId));
 
-/** How long a removal waits for Undo. */
-const UNDO_MS = 5000;
-
 /** Marks the device while its request is on the way. */
 function track(deviceId: string, request: Promise<unknown>): void {
   removing.set(keyOf(deviceId), "sending");
   void request.finally(() => removing.delete(keyOf(deviceId)));
 }
 
-/**
- * Sends a removal once its time for Undo is over, or at once when the page goes
- * away before that: the person confirmed it, so a reload must not drop it.
- * Returns what Undo calls; false = too late, the request is on its way.
- */
-function removeAfterUndo(deviceId: string, send: (leaving: boolean) => Promise<unknown>): () => boolean {
+/** `sendAfterUndo` for the removal of one device, which is marked meanwhile. */
+function removeAfterUndo(deviceId: string, send: (leaving: boolean) => Promise<unknown>): UndoSend {
   removing.set(keyOf(deviceId), "undo");
-  let settled = false;
-  const settle = () => {
-    if (settled) return false;
-    settled = true;
-    clearTimeout(timer);
-    window.removeEventListener("pagehide", onLeave);
-    return true;
-  };
-  const start = (leaving: boolean) => {
-    if (settle()) track(deviceId, send(leaving));
-  };
-  const onLeave = () => start(true);
-  const timer = setTimeout(() => start(false), UNDO_MS);
-  window.addEventListener("pagehide", onLeave);
-  return () => {
-    if (!settle()) return false;
-    removing.delete(keyOf(deviceId));
-    return true;
-  };
+  const undo = sendAfterUndo((leaving) => track(deviceId, send(leaving)));
+  undo.clock.onEnd((undone) => {
+    if (undone) removing.delete(keyOf(deviceId));
+  });
+  return undo;
 }
 
 /** A refused deletion that asks "Delete anyway?" on the page of `host`. */
@@ -128,8 +111,8 @@ export interface DeviceRemovalHost {
   deviceId?: string;
   /** What questions and messages call the device. */
   nameOf: (device: Device) => string;
-  /** The device was removed or deleted, and this place still shows it. */
-  onRemoved: () => unknown;
+  /** The device was removed or deleted, and this place still shows it. A list hears `DEVICES_REMOVED_EVENT` instead. */
+  onRemoved?: () => unknown;
   onUnauthorized?: () => void;
   /** The confirm button of "Delete anyway?". */
   confirmTestId: string;
@@ -152,6 +135,11 @@ export function useDeviceRemoval({ deviceId, nameOf, onRemoved, onUnauthorized, 
   latest.current = { onRemoved, onUnauthorized };
   const isShown = (device: Device) =>
     here.current !== undefined && (here.current.about === undefined || here.current.about === keyOf(device.id));
+
+  const succeeded = (device: Device) => {
+    window.dispatchEvent(new Event(DEVICES_REMOVED_EVENT));
+    if (isShown(device)) void latest.current.onRemoved?.();
+  };
 
   const sayRefused = (name: string) =>
     showToast({ type: "error", message: t("devicesPage.toasts.deleteFailed", { hostname: name }) });
@@ -185,7 +173,7 @@ export function useDeviceRemoval({ deviceId, nameOf, onRemoved, onUnauthorized, 
       });
       // No warning branch: the API returns `{ success: true }` and nothing else since #2787.
       showToast({ type: "success", message: t("deviceRecord.toasts.deleted", { hostname: name }) });
-      if (isShown(device)) void latest.current.onRemoved();
+      succeeded(device);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
       const state = uninstallNotConfirmedState(err);
@@ -211,7 +199,7 @@ export function useDeviceRemoval({ deviceId, nameOf, onRemoved, onUnauthorized, 
     showToast({
       type: "undo",
       message,
-      duration: UNDO_MS,
+      clock: undo.clock,
       onUndo: () => {
         if (!undo()) return refuse("deviceRecord.actionBusy");
         showToast({ type: "success", message: cancelled, duration: 2000 });
@@ -229,7 +217,7 @@ export function useDeviceRemoval({ deviceId, nameOf, onRemoved, onUnauthorized, 
         try {
           await decommissionDevice(device.id, { uninstallAgent: choice?.uninstallAgent ?? true, keepalive: leaving });
           showToast({ type: "success", message: t("deviceRecord.toasts.removed", { hostname: name }) });
-          if (isShown(device)) void latest.current.onRemoved();
+          succeeded(device);
         } catch (err) {
           const failed = t("deviceRecord.toasts.removeFailed", { hostname: name });
           showToast({ type: "error", message: err instanceof Error && err.message ? `${failed}: ${err.message}` : failed });

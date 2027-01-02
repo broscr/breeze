@@ -11,6 +11,7 @@ import { runAction, handleActionError, ActionError } from '../../../lib/runActio
 import { usePermissions } from '../../../lib/permissions';
 import { Dialog } from '../../shared/Dialog';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { useDiscardGuard } from '../../settings/useDiscardGuard';
 import { listQuotes, createQuote, cloneQuote } from '../../../lib/api/quotes';
 import { showToast } from '../../shared/Toast';
 import { useLegacyOrgIdHashNotice } from '@/hooks/useLegacyOrgIdHashNotice';
@@ -32,8 +33,8 @@ import { type CursorRequest, type PagedQuery, useCursorPages } from '../shared/u
 import { AskedRecords } from '../shared/AskedRecords';
 import { useAskedRows } from '../shared/useAskedRows';
 import { useBillingListFilter } from '../shared/useBillingListFilter';
-import { legacyStatus, oneStatusOnly, statusChips, statusOf, withStatus } from '../shared/statusFilter';
-import { QUOTE_COLUMNS, QUOTE_SORTS, QUOTE_STATUSES, QuoteAmount, quoteColumns, quoteFilterFields, quoteName, quoteStatusLabel } from './quoteColumns';
+import { legacyStatus, oneStatusOnly, showsStatusAlone, statusAlone, statusChips, statusOf } from '../shared/statusFilter';
+import { QUOTE_COLUMNS, QUOTE_FILTER_STATUSES, QUOTE_SORTS, QuoteAmount, quoteColumns, quoteFilterFields, quoteName, quoteStatusLabel } from './quoteColumns';
 import { FilterBar } from '../../shared/filter/FilterBar';
 import { ObjectList, type ListQueryState, type ObjectAction } from '../../shared/list';
 import { EmptyState } from '../../shared/states';
@@ -83,15 +84,20 @@ export interface QuotesPageProps {
    *  `ContractsList` (the two dialogs differ in shape: a plain link there vs.
    *  an inline picker here). */
   lockedOrgId?: string;
+  /** Its name, where the host knows it: then the organizations are not read. */
+  lockedOrgName?: string;
 }
 
-export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
+export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {}) {
   usePageHistory();
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
   const canWrite = can('quotes', 'write');
-  const [orgs, setOrgs] = useState<Organization[]>([]);
+  const [readOrgs, setOrgs] = useState<Organization[]>([]);
+  // The host that knows its organization spares the read of them all.
+  const orgNamed = Boolean(lockedOrgId && lockedOrgName);
+  const orgs = useMemo(() => (lockedOrgId && lockedOrgName ? [{ id: lockedOrgId, name: lockedOrgName }] : readOrgs), [lockedOrgId, lockedOrgName, readOrgs]);
   // Surface (and strip) a leftover `#orgId=` from a pre-header-scoping bookmark
   // so it doesn't silently widen the quote view to every org — but NOT in the
   // locked embed, where `#orgId=` (if present at all) is the host's own pin.
@@ -100,10 +106,9 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
 
   // ---- the list: its filter is held here, for the cards above it ----------
   const hashPrefix = lockedOrgId ? 'quotes' : undefined;
-  const legacyKeys = useMemo(() => ({ [hashPrefix ? `${hashPrefix}.status` : 'status']: legacyStatus(QUOTE_STATUSES) }), [hashPrefix]);
-  const supports = useMemo(() => oneStatusOnly(QUOTE_STATUSES, t('billingUi.listFilter.oneStatus')), [t]);
+  const legacyKeys = useMemo(() => ({ [hashPrefix ? `${hashPrefix}.status` : 'status']: legacyStatus(QUOTE_FILTER_STATUSES) }), [hashPrefix]);
+  const supports = useMemo(() => oneStatusOnly(QUOTE_FILTER_STATUSES, t('billingUi.listFilter.oneStatus')), [t]);
   const filterState = useBillingListFilter({ hashPrefix, legacyKeys, supports });
-  const activeStatus = filterState.held ? undefined : statusOf(filterState.filter);
 
   const pages = useCursorPages<Quote, QuoteQuery>(readQuotes, scope);
   const toServerQuery = useCallback(({ filter, search, sort, page, pageSize }: ListQueryState): PagedQuery<QuoteQuery> => ({
@@ -128,6 +133,8 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
     setRefreshToken((n) => n + 1);
     reloadTotals();
   }, [pages, reloadTotals]);
+  /** A figure opens its rows: both are read again, so that they are of the same moment. */
+  const showStatus = (status: string) => { filterState.replace(statusAlone(status)); refresh(); };
 
   const { asked, ask, close, settled, untick } = useAskedRows<'send' | 'delete', Quote>(scope, pages.rowsOf);
   const bulkRunning = useRef(false);
@@ -144,6 +151,13 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
   const [newSource, setNewSource] = useState<Quote | null>(null);
   const [newSites, setNewSites] = useState<Site[]>([]);
   const [creating, setCreating] = useState(false);
+  // The organization the dialog chose itself when it opened.
+  const [openedOrgId, setOpenedOrgId] = useState('');
+  const { requestClose: requestCloseCreate, discardDialog: discardCreateDialog, release: releaseCreate } = useDiscardGuard({
+    dirty: createOpen && (newTitle !== '' || newOrgId !== openedOrgId || newSiteId !== '' || newSource !== null),
+    busy: creating,
+    onClose: () => setCreateOpen(false),
+  });
 
   const orgName = useCallback(
     (id: string) => orgs.find((o) => o.id === id)?.name ?? id.slice(0, 8),
@@ -174,7 +188,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
     setOrgs(list);
   }, [stableT, lockedOrgId]);
 
-  useEffect(() => { void loadOrgs(); }, [loadOrgs]);
+  useEffect(() => { if (!orgNamed) void loadOrgs(); }, [loadOrgs, orgNamed]);
 
   // Load sites for the org picker in the dialog.
   const loadNewSites = useCallback(async (orgId: string) => {
@@ -196,6 +210,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
     // header's context when one is selected.
     const contextOrgId = lockedOrgId || useOrgStore.getState().currentOrgId || '';
     setNewOrgId(contextOrgId);
+    setOpenedOrgId(contextOrgId);
     setNewSiteId('');
     setNewSites([]);
     setNewSource(null);
@@ -224,6 +239,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
         successMessage: t('quotes.page.create.success'),
         onUnauthorized: UNAUTHORIZED,
       });
+      releaseCreate();
       setCreateOpen(false);
       const newId = result?.data?.quote?.id ?? result?.data?.id;
       if (newId) void navigateTo(`/billing/quotes/${newId}`);
@@ -233,7 +249,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
     } finally {
       setCreating(false);
     }
-  }, [creating, newOrgId, newSiteId, newTitle, newSource, refresh, t]);
+  }, [creating, newOrgId, newSiteId, newTitle, newSource, refresh, releaseCreate, t]);
 
   // One-click same-org duplicate from the list row — the cheap template flow.
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
@@ -375,6 +391,8 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
               value={formatByCurrency(outForSignature, totals.fallbackCurrencyCode)}
               hint={t('quotes.page.stats.awaiting', { count: totals.awaitingCount })}
               detail={<ApproximateMoneyLine byCurrency={outForSignature} testId="quotes-signature-approx" />}
+              onClick={() => showStatus('awaiting')}
+              active={showsStatusAlone(filterState, 'awaiting')}
               testId="quotes-signature-card"
             />
           )}
@@ -383,8 +401,8 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
               label={t('quotes.page.stats.drafts')}
               value={totals.draftCount}
               hint={t('quotes.page.stats.notYetSent')}
-              onClick={() => filterState.setFilter(withStatus(filterState.held ? null : filterState.filter, 'draft'))}
-              active={activeStatus === 'draft'}
+              onClick={() => showStatus('draft')}
+              active={showsStatusAlone(filterState, 'draft')}
               testId="quotes-drafts-card"
             />
           )}
@@ -507,7 +525,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
       {/* New-quote dialog */}
       <Dialog
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={requestCloseCreate}
         title={t('quotes.page.create.title')}
         maxWidth="md"
         className="p-6"
@@ -571,8 +589,9 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={() => setCreateOpen(false)}
-              className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+              onClick={requestCloseCreate}
+              disabled={creating}
+              className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
             >
               {t('common:actions.cancel')}
             </button>
@@ -588,6 +607,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
           </div>
         </div>
       </Dialog>
+      {discardCreateDialog}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -23,9 +23,25 @@ import { type Organization, useOrgStore } from "../../stores/orgStore";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { Trans, useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { ReadOnlyNote, useMayChange } from "../settings/PermissionFieldset";
+import { CHIP_TONE, SEVERITY_CHIP } from "../shared/chipTones";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
-import { runAction, handleActionError } from "../../lib/runAction";
+import { ListPager } from "../shared/list/ListPager";
+import { ListSortSelect } from "../shared/list/ListSortSelect";
+import { CardField, DataCard, ResponsiveTable } from "../shared/ResponsiveTable";
+import { SortableTh } from "../shared/SortableTh";
+import { useListFocus } from "../shared/list/useListFocus";
+import { useSortedPages } from "../settings/useSortedPages";
+import { ActionError, runAction, handleActionError, mayHaveHappened } from "../../lib/runAction";
+import { HttpError } from "../../lib/httpError";
+import { usePermissions } from "../../lib/permissions";
+import { RowOrganization } from "../security/RowOrganization";
+import ReadFailed from "../shared/ReadFailed";
+import { LoadErrorState, StateRegion, loadErrorFromThrown, type LoadError } from "../shared/states";
+import { useMappingMove, type MappedThing } from "./useMappingMove";
+import { MappingOrgField, useMappingDrafts } from "./MappingOrgField";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
+import { useUnsavedForm } from "../settings/unsavedForms";
 
 type Integration = {
   id: string;
@@ -58,7 +74,6 @@ const SYNC_POLL_MAX_MS = 120_000;
 // fail, rather than silently spinning to the deadline on a persistently broken
 // endpoint.
 const SYNC_POLL_MAX_FAILURES = 4;
-const MAPPING_PAGE_SIZE = 25;
 
 type StatusSummary = {
   totalAgents: number;
@@ -75,6 +90,7 @@ type IncidentSummary = {
 
 type Incident = {
   id: string;
+  orgId?: string | null;
   severity: string | null;
   title: string;
   status: string;
@@ -102,17 +118,10 @@ type SyncState = {
   message?: string;
 };
 
-const severityStyles: Record<string, string> = {
-  critical: "border-rose-200 bg-rose-50 text-rose-700",
-  high: "border-orange-200 bg-orange-50 text-orange-700",
-  medium: "border-amber-200 bg-amber-50 text-amber-700",
-  low: "border-slate-200 bg-slate-50 text-slate-600",
-};
-
 function SeverityBadge({ severity }: { severity: string | null }) {
   const { t } = useTranslation("integrations");
   const label = severity || "unknown";
-  const style = severityStyles[label.toLowerCase()] ?? severityStyles.low;
+  const style = SEVERITY_CHIP[label.toLowerCase() as keyof typeof SEVERITY_CHIP] ?? CHIP_TONE.neutral;
   return (
     <span
       className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs capitalize ${style}`}
@@ -130,6 +139,17 @@ function readError(json: unknown, fallback: string): string {
   }
   return fallback;
 }
+
+const asThing = (row: HuntressOrgMapping): MappedThing => ({
+  id: row.huntressOrgId,
+  name: row.huntressOrgName || row.huntressOrgId,
+  orgId: row.mappedOrgId,
+  orgName: row.mappedOrgName,
+});
+
+/** A failed read with what a state part needs: the status and the server's own words. */
+const readFailure = (res: Response, body: unknown) =>
+  Object.assign(new HttpError(res.status, res.statusText), { body });
 
 // "Synced 12 agents · 3 incidents · 26 orgs" from the persisted last-run counts.
 function formatSyncResult(
@@ -164,22 +184,22 @@ function syncStatusBadge(
 ) {
   if (!integration) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
+      <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}>
         <Unplug className="h-3.5 w-3.5" />{" "}
-        {t("huntressIntegration.notConfigured")}
+        {t("connectionCard.notConnected")}
       </span>
     );
   }
   if (integration.lastSyncStatus === "success") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700">
+      <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.success}`}>
         <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
       </span>
     );
   }
   if (integration.lastSyncStatus === "running") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700">
+      <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.warning}`}>
         <Loader2 className="h-3.5 w-3.5 animate-spin" />{" "}
         {t("huntressIntegration.syncing")}
       </span>
@@ -187,14 +207,14 @@ function syncStatusBadge(
   }
   if (integration.lastSyncStatus === "error") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs text-red-700">
+      <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.danger}`}>
         <AlertTriangle className="h-3.5 w-3.5" />{" "}
         {t("huntressIntegration.error")}
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}>
       <Activity className="h-3.5 w-3.5" /> {t("common:states.pending")}
     </span>
   );
@@ -202,16 +222,21 @@ function syncStatusBadge(
 
 export default function HuntressIntegration() {
   const { t } = useTranslation("integrations");
+  const mayChange = useMayChange("organizations", "write", { partnerWide: true });
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [statusError, setStatusError] = useState<string | null>(null);
+  // False until the connection was read: then nothing says whether there is one.
+  const [read, setRead] = useState(false);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
+  const [statusFailed, setStatusFailed] = useState(false);
   const [integration, setIntegration] = useState<Integration | null>(null);
   const [mappedForOrg, setMappedForOrg] = useState(true);
   const [coverage, setCoverage] = useState<StatusSummary | null>(null);
   const [incidents, setIncidents] = useState<IncidentSummary | null>(null);
   const [recentIncidents, setRecentIncidents] = useState<Incident[]>([]);
   const [huntressOrgs, setHuntressOrgs] = useState<HuntressOrgMapping[]>([]);
+  const [huntressOrgsError, setHuntressOrgsError] = useState<LoadError | null>(null);
   const [orgOptions, setOrgOptions] = useState<Organization[]>([]);
+  const [orgOptionsFailed, setOrgOptionsFailed] = useState(false);
 
   const [name, setName] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -223,11 +248,18 @@ export default function HuntressIntegration() {
   const [showApiKey, setShowApiKey] = useState(false);
   const [showApiSecret, setShowApiSecret] = useState(false);
   const [showWebhookSecret, setShowWebhookSecret] = useState(false);
+  // What the form was filled with or last saved as: only a difference from it is unsaved text.
+  const [kept, setKept] = useState({ name: "", accountId: "" });
+  useUnsavedForm(
+    name !== kept.name || accountId !== kept.accountId || [apiKey, apiSecret, accountKey, webhookSecret].some((secret) => secret !== ""),
+  );
   // Set when Breeze generates a webhook secret for the user: copy-once banner
   // stays until the user saves (which clears webhookSecret) or dismisses it.
   const [generatedSecretNotice, setGeneratedSecretNotice] = useState(false);
 
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
+  /** Until the connection was read again: before that, the emptied credentials would switch the button off. */
+  const [saving, setSaving] = useState(false);
   const [syncState, setSyncState] = useState<SyncState>({ status: "idle" });
   const [disconnectOpen, setDisconnectOpen] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -237,7 +269,6 @@ export default function HuntressIntegration() {
   const [mappingError, setMappingError] = useState<string | null>(null);
   const [mappingSearch, setMappingSearch] = useState("");
   const [showUnmappedOnly, setShowUnmappedOnly] = useState(false);
-  const [mappingPage, setMappingPage] = useState(0);
 
   // Each sync run gets a monotonic token; the poll loop bails the moment a newer
   // run starts or the component unmounts, so stale polls never clobber state.
@@ -252,11 +283,25 @@ export default function HuntressIntegration() {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   // Token-capability gate (two-layer context model): the partner configuration
   // UI is shown to any partner-scope token, regardless of which org is selected
-  // in the header. currentOrgId is only used to (re)load data for the working
-  // context — it must never gate which UI renders (the header selection is
-  // transient and null during pre-hydration).
+  // in the header, and reads the same data whatever that is. Only the views of
+  // an org-scope token follow currentOrgId — it must never gate which UI renders
+  // (the header selection is transient and null during pre-hydration).
   const jwt = useJwtClaims();
   const isPartnerAdmin = jwt.status === "resolved" && jwt.claims.scope === "partner" && !!jwt.claims.partnerId;
+  // The incidents are those of all organizations, whatever the header shows.
+  const severalOrganizations = useOrgStore((s) => s.organizations.length > 1);
+  const namesOrganizations = isPartnerAdmin && severalOrganizations;
+  const orgDependency = isPartnerAdmin ? null : currentOrgId;
+  // GET /huntress/incidents needs devices:read; without it there is nothing to ask for.
+  const { permissions, can } = usePermissions();
+  // In a ref: permissions that arrive late must not read the form's values again.
+  const mayReadIncidents = useRef(true);
+  mayReadIncidents.current = permissions === undefined || can("devices", "read");
+  // Only the newest read may write.
+  const loadSeq = useRef(0);
+  const numbersSeq = useRef(0);
+  const mappingsSeq = useRef(0);
+  const orgOptionsSeq = useRef(0);
 
   const hasCredentialInput =
     apiKey.trim().length > 0 || apiSecret.trim().length > 0;
@@ -286,6 +331,19 @@ export default function HuntressIntegration() {
     return `${origin}/api/v1/huntress/webhook?integrationId=${encodeURIComponent(integration.id)}`;
   }, [integration]);
 
+  /** After a save and a disconnect: what is typed next is hidden again. */
+  const emptySecrets = () => {
+    setApiKey("");
+    setApiSecret("");
+    setAccountKey("");
+    setWebhookSecret("");
+    setShowApiKey(false);
+    setShowApiSecret(false);
+    setShowAccountKey(false);
+    setShowWebhookSecret(false);
+    setGeneratedSecretNotice(false);
+  };
+
   const handleGenerateWebhookSecret = () => {
     // 32 random bytes → 64 hex chars. Surfaced once for copy; saved encrypted.
     const bytes = new Uint8Array(32);
@@ -312,24 +370,18 @@ export default function HuntressIntegration() {
     });
   }, [huntressOrgs, mappingSearch, showUnmappedOnly]);
 
-  const pageCount = Math.max(
-    1,
-    Math.ceil(filteredOrgs.length / MAPPING_PAGE_SIZE),
-  );
-  const safePage = Math.min(mappingPage, pageCount - 1);
-  const pagedOrgs = useMemo(
-    () =>
-      filteredOrgs.slice(
-        safePage * MAPPING_PAGE_SIZE,
-        safePage * MAPPING_PAGE_SIZE + MAPPING_PAGE_SIZE,
-      ),
-    [filteredOrgs, safePage],
-  );
-
-  // Snap back to the first page whenever the result set changes underneath us.
-  useEffect(() => {
-    setMappingPage(0);
-  }, [mappingSearch, showUnmappedOnly]);
+  const mappingList = useSortedPages({
+    rows: filteredOrgs,
+    testId: "huntress-orgs",
+    // The address holds the tab of the page and the provider.
+    inAddress: false,
+    valueOf: {
+      huntressOrg: (row) => row.huntressOrgName || row.huntressOrgId,
+      agents: (row) => row.agentsCount,
+      incidents: (row) => row.incidentsCount,
+      org: (row) => row.mappedOrgName,
+    },
+  });
 
   // Raw read used by both the initial load and the post-sync poll. Kept separate
   // from fetchIntegration so polling does NOT reset the credential/name form
@@ -340,104 +392,133 @@ export default function HuntressIntegration() {
   }> => {
     const res = await fetchWithAuth("/huntress/integration");
     const json = await res.json().catch(() => ({}));
-    if (!res.ok)
-      throw new Error(
-        readError(json, t("huntressIntegration.failedToLoadStatus", { status: res.status })),
-      );
+    if (!res.ok) throw readFailure(res, json);
     return {
       data: (json as { data?: Integration | null }).data ?? null,
       mapped: (json as { mapped?: boolean }).mapped !== false,
     };
   }, []);
 
-  const fetchIntegration = useCallback(async () => {
+  // `fill` writes the stored values into the form; every later read leaves the
+  // form alone, so it cannot take away what was typed.
+  const fetchIntegration = useCallback(async (fill: boolean, isLatest: () => boolean) => {
     const { data, mapped } = await fetchIntegrationData();
+    if (!isLatest()) return;
     setMappedForOrg(mapped);
     setIntegration(data);
-    if (data) {
+    if (data && fill) {
+      setKept({ name: data.name, accountId: data.accountId ?? "" });
       setName(data.name);
       setAccountId(data.accountId ?? "");
-      setApiKey("");
-      setApiSecret("");
     }
   }, [fetchIntegrationData]);
 
-  const fetchStatus = useCallback(async () => {
-    const res = await fetchWithAuth("/huntress/status");
+  // Partner-wide, as the tab is; the route answers no one else.
+  const fetchStatus = useCallback(async (isLatest: () => boolean) => {
+    if (!isPartnerAdmin) return;
+    const res = await fetchWithAuth("/huntress/status", { orgIdOverride: null });
     const json = await res.json().catch(() => ({}));
-    if (!res.ok)
-      throw new Error(
-        readError(json, t("huntressIntegration.liveStatusError")),
-      );
-    setMappedForOrg((json as { mapped?: boolean }).mapped !== false);
+    if (res.status === 403) return; // Not for this person, so nothing is missing.
+    if (!res.ok) throw readFailure(res, json);
+    if (!isLatest()) return;
     setCoverage((json as { coverage?: StatusSummary }).coverage ?? null);
     setIncidents((json as { incidents?: IncidentSummary }).incidents ?? null);
+  }, [isPartnerAdmin]);
+
+  const fetchRecentIncidents = useCallback(async (isLatest: () => boolean) => {
+    if (!mayReadIncidents.current) return;
+    const res = await (isPartnerAdmin
+      ? fetchWithAuth("/huntress/incidents?limit=5", { orgIdOverride: null })
+      : fetchWithAuth("/huntress/incidents?limit=5"));
+    const json = await res.json().catch(() => ({}));
+    if (res.status === 403) return; // Not for this person, so nothing is missing.
+    if (!res.ok) throw readFailure(res, json);
+    if (isLatest()) setRecentIncidents((json as { data?: Incident[] }).data ?? []);
+  }, [isPartnerAdmin]);
+
+  /** The numbers beside the connection: a failure is said above them and costs nothing else. */
+  const fetchNumbers = useCallback(async () => {
+    const mine = ++numbersSeq.current;
+    const isLatest = () => mine === numbersSeq.current;
+    try {
+      await Promise.all([fetchStatus(isLatest), fetchRecentIncidents(isLatest)]);
+      if (isLatest()) setStatusFailed(false);
+    } catch (err) {
+      console.error("[HuntressIntegration] Failed to load status or incidents:", err);
+      if (isLatest()) setStatusFailed(true);
+    }
+  }, [fetchStatus, fetchRecentIncidents]);
+
+  /** Null: the list could not be read; what it showed stays, and that is said there. */
+  const fetchHuntressOrgs = useCallback(async (): Promise<HuntressOrgMapping[] | null> => {
+    const mine = ++mappingsSeq.current;
+    try {
+      const res = await fetchWithAuth("/huntress/organizations");
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw readFailure(res, json);
+      const rows = (json as { data?: HuntressOrgMapping[] }).data ?? [];
+      if (mine === mappingsSeq.current) {
+        setHuntressOrgs(rows);
+        setHuntressOrgsError(null);
+      }
+      return rows;
+    } catch (err) {
+      if (mine === mappingsSeq.current) setHuntressOrgsError(loadErrorFromThrown(err));
+      return null;
+    }
   }, []);
 
-  const fetchRecentIncidents = useCallback(async () => {
-    const res = await fetchWithAuth("/huntress/incidents?limit=5");
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok)
-      throw new Error(
-        readError(json, t("huntressIntegration.liveStatusError")),
-      );
-    setRecentIncidents((json as { data?: Incident[] }).data ?? []);
+  const fetchOrgOptions = useCallback(async () => {
+    const mine = ++orgOptionsSeq.current;
+    try {
+      const orgs = await fetchAllOrganizationsFrom<Organization>("/orgs/organizations");
+      if (mine !== orgOptionsSeq.current) return;
+      setOrgOptions(orgs);
+      setOrgOptionsFailed(false);
+    } catch (err) {
+      console.error("[HuntressIntegration] Failed to load organizations:", err);
+      if (mine === orgOptionsSeq.current) setOrgOptionsFailed(true);
+    }
   }, []);
 
   const fetchMappings = useCallback(async () => {
-    if (!isPartnerAdmin) return;
-    const [mappingRes, orgs] = await Promise.all([
-      fetchWithAuth("/huntress/organizations"),
-      fetchAllOrganizationsFrom<Organization>("/orgs/organizations"),
-    ]);
-    const mappingJson = await mappingRes.json().catch(() => ({}));
-    if (!mappingRes.ok)
-      throw new Error(
-        readError(
-          mappingJson,
-          t("huntressIntegration.failedToLoadOrganizationsStatus", { status: mappingRes.status }),
-        ),
-      );
-    setHuntressOrgs(
-      (mappingJson as { data?: HuntressOrgMapping[] }).data ?? [],
-    );
-    setOrgOptions(orgs);
-  }, [isPartnerAdmin]);
+    if (isPartnerAdmin) await Promise.all([fetchHuntressOrgs(), fetchOrgOptions()]);
+  }, [isPartnerAdmin, fetchHuntressOrgs, fetchOrgOptions]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    setStatusError(null);
-    try {
-      await fetchIntegration();
-      await Promise.all([
-        fetchStatus().catch((err) => {
-          console.error("[HuntressIntegration] Failed to load status:", err);
-          setStatusError(t("huntressIntegration.liveStatusError"));
-        }),
-        fetchRecentIncidents().catch((err) => {
-          console.error("[HuntressIntegration] Failed to load incidents:", err);
-          setStatusError(t("huntressIntegration.liveStatusError"));
-        }),
-        fetchMappings(),
-      ]);
-    } catch (err) {
-      setLoadError(
-        err instanceof Error
-          ? err.message
-          : t("huntressIntegration.failedToLoadIntegration"),
-      );
-    } finally {
-      setLoading(false);
+  /**
+   * `quiet` reads again behind the open card and keeps the form as it is.
+   * False: the connection could not be read.
+   */
+  const load = useCallback(async (quiet = false): Promise<boolean> => {
+    const mine = ++loadSeq.current;
+    const isLatest = () => mine === loadSeq.current;
+    if (!quiet) {
+      setLoading(true);
+      setRead(false);
+      setRecentIncidents([]);
     }
-  }, [fetchIntegration, fetchMappings, fetchRecentIncidents, fetchStatus]);
+    try {
+      await fetchIntegration(!quiet, isLatest);
+      if (!isLatest()) return true; // The newer read asks for the rest.
+      setLoadError(null);
+      await Promise.all([fetchNumbers(), fetchMappings()]);
+      if (isLatest()) setRead(true);
+      return true;
+    } catch (err) {
+      if (isLatest()) setLoadError(loadErrorFromThrown(err));
+      return false;
+    } finally {
+      if (isLatest()) setLoading(false);
+    }
+  }, [fetchIntegration, fetchMappings, fetchNumbers]);
 
   useEffect(() => {
     void load();
-  }, [load, currentOrgId, isPartnerAdmin]);
+  }, [load, orgDependency, isPartnerAdmin]);
 
   const handleSave = async () => {
-    if (!isPartnerAdmin) return;
+    if (!isPartnerAdmin || saving) return;
+    setSaving(true);
     setSaveState({ status: "saving" });
     try {
       if (credentialPairError) {
@@ -474,11 +555,10 @@ export default function HuntressIntegration() {
           (json as { syncWarning?: string }).syncWarning ??
           t("huntressIntegration.integrationSaved"),
       });
-      setApiKey("");
-      setApiSecret("");
-      setWebhookSecret("");
-      setGeneratedSecretNotice(false);
-      await load();
+      setKept({ name, accountId });
+      emptySecrets();
+      // Connected just now, and not read since: the form to connect would be untrue.
+      if (!(await load(true)) && !integration) setRead(false);
     } catch (err) {
       setSaveState({
         status: "error",
@@ -487,6 +567,8 @@ export default function HuntressIntegration() {
             ? err.message
             : t("huntressIntegration.networkError"),
       });
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -501,28 +583,32 @@ export default function HuntressIntegration() {
         successMessage: t("huntressIntegration.integrationDisconnected"),
       });
       setDisconnectOpen(false);
+      setKept({ name: "", accountId: "" });
       setName("");
-      setApiKey("");
-      setApiSecret("");
       setAccountId("");
-      setAccountKey("");
-      setWebhookSecret("");
-      setGeneratedSecretNotice(false);
+      emptySecrets();
       setSaveState({ status: "idle" });
+      syncPollRef.current += 1; // nothing left to wait for
       setSyncState({ status: "idle" });
-      await load();
+      setIntegration(null);
+      setHuntressOrgs([]);
+      await load(true);
     } catch (err) {
       setDisconnectOpen(false);
       handleActionError(err, t("huntressIntegration.failedToDisconnect"));
       // A 404 means it was already disconnected elsewhere: show the real state.
-      void load();
+      if (err instanceof ActionError && err.status === 404) {
+        syncPollRef.current += 1;
+        setSyncState({ status: "idle" });
+      }
+      void load(true);
     } finally {
       setDisconnecting(false);
     }
   };
 
   const handleSync = async () => {
-    if (!isPartnerAdmin) return;
+    if (!isPartnerAdmin || syncState.status === "syncing") return;
     // updatedAt is bumped by every status write, so "row changed since we started"
     // detects this run's terminal write regardless of whether the best-effort
     // 'running' write landed and without waiting on lastSyncAt (success-only).
@@ -539,6 +625,7 @@ export default function HuntressIntegration() {
         body: JSON.stringify({}),
       });
       const json = await res.json().catch(() => ({}));
+      if (syncPollRef.current !== token) return; // disconnected or unmounted meanwhile
       if (!res.ok) {
         setSyncState({
           status: "error",
@@ -550,6 +637,7 @@ export default function HuntressIntegration() {
         return;
       }
     } catch (err) {
+      if (syncPollRef.current !== token) return;
       setSyncState({
         status: "error",
         message:
@@ -620,7 +708,7 @@ export default function HuntressIntegration() {
       const settled = settle(data);
       if (settled) {
         setSyncState(settled);
-        await load();
+        await load(true);
         return;
       }
     }
@@ -634,7 +722,7 @@ export default function HuntressIntegration() {
       const settled = settle(data);
       if (settled) {
         setSyncState(settled);
-        await load();
+        await load(true);
         return;
       }
     } catch (err) {
@@ -645,77 +733,171 @@ export default function HuntressIntegration() {
       status: "warning",
       message: t("huntressIntegration.syncIsTakingLongerThanExpectedItWill"),
     });
-    await load();
+    await load(true);
   };
 
-  const handleMap = async (huntressOrgId: string, orgId: string | null) => {
-    if (!integration) return;
+  /** True when the mapping was changed. */
+  const handleMap = async (huntressOrgId: string, orgId: string | null): Promise<boolean> => {
+    if (!integration) return false;
     setMappingSaving((prev) => ({ ...prev, [huntressOrgId]: true }));
     setMappingError(null);
     try {
-      const res = await fetchWithAuth("/huntress/organizations/map", {
-        method: "POST",
-        body: JSON.stringify({
-          integrationId: integration.id,
-          huntressOrgId,
-          orgId,
-        }),
+      await runAction({
+        request: () =>
+          fetchWithAuth("/huntress/organizations/map", {
+            method: "POST",
+            body: JSON.stringify({
+              integrationId: integration.id,
+              huntressOrgId,
+              orgId,
+            }),
+          }),
+        errorFallback: t("huntressIntegration.failedToMap"),
+        successMessage: orgId
+          ? t("huntressIntegration.organizationMapped")
+          : t("huntressIntegration.organizationUnmapped"),
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setMappingError(
-          readError(
-            json,
-            t("huntressIntegration.failedToMapStatus", { status: res.status }),
-          ),
-        );
-        return;
-      }
-      await fetchMappings();
-      await Promise.all([fetchStatus(), fetchRecentIncidents()]).catch(() =>
-        setStatusError(t("huntressIntegration.liveStatusError")),
-      );
+      await Promise.all([fetchMappings(), fetchNumbers()]);
+      return true;
     } catch (err) {
       setMappingError(
-        err instanceof Error
-          ? err.message
-          : t("huntressIntegration.networkError"),
+        err instanceof ActionError ? err.message : t("huntressIntegration.networkError"),
       );
+      handleActionError(err, t("huntressIntegration.failedToMap"));
+      // No clear answer: the list says whether it was changed.
+      if (mayHaveHappened(err)) await fetchHuntressOrgs();
+      return false;
     } finally {
       setMappingSaving((prev) => ({ ...prev, [huntressOrgId]: false }));
     }
   };
 
-  if (loading) {
+  const mappingDrafts = useMappingDrafts(huntressOrgs, asThing, orgOptions);
+  const mappingMove = useMappingMove({
+    current: (id) => {
+      const row = huntressOrgs.find((org) => org.huntressOrgId === id);
+      return row && asThing(row);
+    },
+    orgName: (id) => orgOptions.find((org) => org.id === id)?.name,
+    isSaving: (id) => !!mappingSaving[id],
+    read: async () => (await fetchHuntressOrgs())?.map(asThing) ?? null,
+    send: async (id, orgId) => {
+      const done = await handleMap(id, orgId);
+      if (done) mappingDrafts.drop(id);
+      return done;
+    },
+    moveText: (names) => t("mappingMove.huntressMove", { ...names }),
+    unmapText: (names) => t("mappingMove.huntressUnmap", { ...names }),
+    testId: "huntress-org",
+  });
+  const mappingRef = useRef<HTMLDivElement>(null);
+  useListFocus(mappingRef, t("huntressIntegration.organizationMapping"));
+
+  const header = (
+    <IntegrationPanelHeader
+      icon={<Shield className="h-4 w-4" />}
+      title={t("huntressIntegration.huntressIntegration")}
+      description={t(
+        "huntressIntegration.connectOnePartnerLevelHuntressAccountAndMap",
+      )}
+    />
+  );
+
+  if (!read) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
+      <StateRegion label={t("huntressIntegration.huntressIntegration")} className="space-y-6">
+        {header}
+        {loadError && !loading ? (
+          <LoadErrorState
+            error={loadError}
+            title={t("huntressIntegration.failedToLoadIntegration")}
+            onRetry={() => void load()}
+            testId="huntress-load-error"
+          />
+        ) : (
+          <div className="flex items-center justify-center py-20" data-state-loading="">
+            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+          </div>
+        )}
+      </StateRegion>
     );
   }
 
+  // A row of the mapping, in the table and on its card on a phone.
+  const mappingColumns = [
+    { key: "huntressOrg", label: t("huntressIntegration.huntressOrg") },
+    { key: "agents", label: t("huntressIntegration.agents") },
+    { key: "incidents", label: t("huntressIntegration.incidents") },
+    { key: "org", label: t("huntressIntegration.breezeOrganization") },
+  ] as const;
+  const mappingName = (row: HuntressOrgMapping) => (
+    <>
+      <div className="font-medium">{row.huntressOrgName || row.huntressOrgId}</div>
+      <div className="text-xs text-muted-foreground">
+        ID {row.huntressOrgId}
+        {row.huntressOrgKey ? ` - ${row.huntressOrgKey}` : ""}
+      </div>
+    </>
+  );
+  const mappingOrg = (row: HuntressOrgMapping, testId: string) => (
+    <MappingOrgField
+      thing={asThing(row)}
+      organizations={orgOptions}
+      placeholder={t("huntressIntegration.selectOrganization")}
+      drafts={mappingDrafts}
+      mayChange={mayChange}
+      busy={mappingMove.busy(row.huntressOrgId)}
+      onSave={(orgId) => mappingMove.ask(asThing(row), orgId)}
+      testId={testId}
+    >
+      {row.mappedOrgId && (
+        <button
+          type="button"
+          onClick={() => mappingMove.ask(asThing(row), null)}
+          aria-label={t("mappingDraft.unmapFor", { name: asThing(row).name })}
+          disabled={!mayChange || mappingMove.busy(row.huntressOrgId)}
+          className="inline-flex h-9 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium text-muted-foreground hover:bg-muted disabled:opacity-50"
+        >
+          <Unplug className="h-3.5 w-3.5" />{" "}
+          {t("huntressIntegration.unmap")}
+        </button>
+      )}
+    </MappingOrgField>
+  );
+  const mappingStatus = (row: HuntressOrgMapping) =>
+    mappingMove.busy(row.huntressOrgId) ? (
+      <Loader2 className="inline h-4 w-4 animate-spin text-muted-foreground" />
+    ) : row.mappedOrgId ? (
+      <CheckCircle2 role="img" aria-label={t("pax8Integration.mapped")} className="inline h-4 w-4 text-success-ink" />
+    ) : (
+      <AlertTriangle role="img" aria-label={t("pax8Integration.unmapped")} className="inline h-4 w-4 text-warning-ink" />
+    );
+
   return (
-    <div className="space-y-6">
-      <IntegrationPanelHeader
-        icon={<Shield className="h-4 w-4" />}
-        title={t("huntressIntegration.huntressIntegration")}
-        description={t(
-          "huntressIntegration.connectOnePartnerLevelHuntressAccountAndMap",
-        )}
-      />
+    <StateRegion label={t("huntressIntegration.huntressIntegration")} className="space-y-6">
+      {header}
 
       {loadError && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {loadError}
-        </div>
+        <ReadFailed
+          variant="warning"
+          message={t("connectionCard.refreshFailed", { name: "Huntress" })}
+          onRetry={() => load(true)}
+          testId="huntress-refresh-failed"
+        />
       )}
-      {statusError && (
-        <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-700">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{statusError}</span>
-        </div>
+      {statusFailed && !loadError && (
+        <ReadFailed
+          variant="warning"
+          message={
+            coverage || incidents || recentIncidents.length > 0
+              ? t("huntressIntegration.liveStatusError")
+              : t("huntressIntegration.statusLoadFailed")
+          }
+          onRetry={fetchNumbers}
+          testId="huntress-status-failed"
+        />
       )}
-      {!isPartnerAdmin && !integration && (
+      {!isPartnerAdmin && !integration && mappedForOrg && (
         <div className="rounded-xl border bg-card p-8 text-center shadow-xs">
           <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-lg bg-muted text-muted-foreground">
             <Unplug className="h-5 w-5" />
@@ -731,8 +913,8 @@ export default function HuntressIntegration() {
           </p>
         </div>
       )}
-      {!isPartnerAdmin && integration && !mappedForOrg && (
-        <div className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+      {!isPartnerAdmin && !mappedForOrg && (
+        <div className={`rounded-md border p-4 text-sm ${CHIP_TONE.warning}`}>
           {t("huntressIntegration.thisBreezeOrganizationIsNotMappedToA")}
         </div>
       )}
@@ -751,6 +933,8 @@ export default function HuntressIntegration() {
             {syncStatusBadge(integration, t)}
           </div>
 
+          <ReadOnlyNote allowed={mayChange} className="mt-4" />
+          <fieldset disabled={!mayChange} className="m-0 min-w-0 border-0 p-0">
           <div className="mt-5 grid gap-4 md:grid-cols-2">
             <div>
               <label htmlFor="huntress-connection-name" className="mb-1 block text-sm font-medium">
@@ -824,7 +1008,7 @@ export default function HuntressIntegration() {
                 {t("huntressIntegration.copyTheAPIKeyAndAPISecretFrom")}
               </p>
               {credentialPairError && (
-                <p className="mt-1 text-xs text-red-600">
+                <p className="mt-1 text-xs text-destructive-ink">
                   {credentialPairError}
                 </p>
               )}
@@ -864,7 +1048,7 @@ export default function HuntressIntegration() {
                 </button>
               </div>
               {generatedSecretNotice && (
-                <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                <div className={`mt-2 rounded-md border p-3 text-xs ${CHIP_TONE.warning}`}>
                   <p className="font-medium">
                     {t(
                       "huntressIntegration.copyThisWebhookSecretNowThenClickUpdate",
@@ -889,10 +1073,11 @@ export default function HuntressIntegration() {
             <button
               type="button"
               onClick={handleSave}
-              disabled={!canSave || saveState.status === "saving"}
-              className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              disabled={!canSave && !saving}
+              aria-disabled={saving || undefined}
+              className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
-              {saveState.status === "saving" ? (
+              {saving ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <Save className="h-4 w-4" />
@@ -905,8 +1090,8 @@ export default function HuntressIntegration() {
               <button
                 type="button"
                 onClick={handleSync}
-                disabled={syncState.status === "syncing"}
-                className="inline-flex h-10 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                aria-disabled={syncState.status === "syncing" || undefined}
+                className="inline-flex h-10 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {syncState.status === "syncing" ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -927,21 +1112,23 @@ export default function HuntressIntegration() {
                 {t("huntressIntegration.disconnect")}
               </button>
             )}
-            {saveState.message && (
-              <span
-                className={`text-sm ${saveState.status === "error" ? "text-red-600" : "text-emerald-600"}`}
-              >
-                {saveState.message}
-              </span>
-            )}
-            {syncState.message && (
-              <span
-                className={`text-sm ${syncState.status === "error" ? "text-red-600" : syncState.status === "warning" ? "text-amber-600" : "text-emerald-600"}`}
-              >
-                {syncState.message}
-              </span>
-            )}
+            {/* There before its text, or a screen reader may miss it. */}
+            <span
+              role="status"
+              className={`text-sm empty:sr-only ${saveState.status === "error" ? "text-destructive-ink" : "text-success-ink"}`}
+              data-testid="huntress-save-message"
+            >
+              {saveState.message}
+            </span>
+            <span
+              role="status"
+              className={`text-sm empty:sr-only ${syncState.status === "error" ? "text-destructive-ink" : syncState.status === "warning" ? "text-warning-ink" : "text-success-ink"}`}
+              data-testid="huntress-sync-message"
+            >
+              {syncState.message}
+            </span>
           </div>
+          </fieldset>
         </div>
       )}
 
@@ -994,7 +1181,7 @@ export default function HuntressIntegration() {
           </div>
 
           {!integration.hasWebhookSecret && (
-            <div className="mt-3 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+            <div className={`mt-3 flex items-start gap-2 rounded-md border p-3 text-xs ${CHIP_TONE.warning}`}>
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
                 {t("huntressIntegration.noWebhookSecretIsSetYetGenerateOr")}
@@ -1061,7 +1248,7 @@ export default function HuntressIntegration() {
               )}
               {integration.lastSyncStatus === "error" &&
                 integration.lastSyncError && (
-                  <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+                  <div className={`rounded-md border p-3 text-xs ${CHIP_TONE.danger}`}>
                     <span className="font-medium">
                       {t("huntressIntegration.lastSyncFailed")}
                     </span>{" "}
@@ -1071,10 +1258,14 @@ export default function HuntressIntegration() {
             </div>
           </div>
 
+          {(coverage || incidents) && (
           <div className="rounded-xl border bg-card p-6 shadow-xs">
             <h2 className="text-lg font-semibold">
               {t("huntressIntegration.coverage")}
             </h2>
+            <p className="text-sm text-muted-foreground" data-testid="huntress-coverage-scope">
+              {t("huntressIntegration.coverageAllOrganizations")}
+            </p>
             {coverage && (
               <div className="mt-4 grid grid-cols-2 gap-4">
                 <Metric
@@ -1103,7 +1294,7 @@ export default function HuntressIntegration() {
                     {t("huntressIntegration.openIncidents")}
                   </span>
                   <span
-                    className={`font-semibold ${incidents.open > 0 ? "text-red-600" : ""}`}
+                    className={`font-semibold ${incidents.open > 0 ? "text-destructive-ink" : ""}`}
                   >
                     {incidents.open}
                   </span>
@@ -1121,11 +1312,12 @@ export default function HuntressIntegration() {
               </div>
             )}
           </div>
+          )}
         </div>
       )}
 
       {isPartnerAdmin && integration && (
-        <div className="rounded-xl border bg-card p-6 shadow-xs">
+        <div ref={mappingRef} className="rounded-xl border bg-card p-6 shadow-xs">
           <div className="flex items-start justify-between gap-4">
             <div>
               <h2 className="text-lg font-semibold">
@@ -1138,14 +1330,35 @@ export default function HuntressIntegration() {
               </p>
             </div>
             {unmappedCount > 0 && (
-              <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700">
+              <span className={`rounded-full border px-3 py-1 text-xs ${CHIP_TONE.warning}`}>
                 {unmappedCount} {t("huntressIntegration.unmapped")}
               </span>
             )}
           </div>
           {mappingError && (
-            <div className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            <div className={`mt-4 rounded-md border p-3 text-sm ${CHIP_TONE.danger}`}>
               {mappingError}
+            </div>
+          )}
+
+          {huntressOrgsError && huntressOrgs.length > 0 && (
+            <div className="mt-4">
+              <ReadFailed
+                variant="warning"
+                message={t("huntressIntegration.organizationsLoadFailed")}
+                onRetry={async () => { await fetchHuntressOrgs(); }}
+                testId="huntress-orgs-refresh-failed"
+              />
+            </div>
+          )}
+          {orgOptionsFailed && (
+            <div className="mt-4">
+              <ReadFailed
+                variant="warning"
+                message={t("connectionCard.organizationsFailed")}
+                onRetry={fetchOrgOptions}
+                testId="huntress-org-options-failed"
+              />
             </div>
           )}
 
@@ -1156,7 +1369,10 @@ export default function HuntressIntegration() {
                 <input
                   type="text"
                   value={mappingSearch}
-                  onChange={(event) => setMappingSearch(event.target.value)}
+                  onChange={(event) => {
+                    setMappingSearch(event.target.value);
+                    mappingList.resetPage();
+                  }}
                   placeholder={t(
                     "huntressIntegration.searchHuntressOrBreezeOrganizations",
                   )}
@@ -1169,7 +1385,10 @@ export default function HuntressIntegration() {
                   <button
                     type="button"
                     aria-label={t("huntressIntegration.clearSearch")}
-                    onClick={() => setMappingSearch("")}
+                    onClick={() => {
+                      setMappingSearch("");
+                      mappingList.resetPage();
+                    }}
                     className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                   >
                     <X className="h-4 w-4" />
@@ -1180,9 +1399,10 @@ export default function HuntressIntegration() {
                 <input
                   type="checkbox"
                   checked={showUnmappedOnly}
-                  onChange={(event) =>
-                    setShowUnmappedOnly(event.target.checked)
-                  }
+                  onChange={(event) => {
+                    setShowUnmappedOnly(event.target.checked);
+                    mappingList.resetPage();
+                  }}
                   className="h-4 w-4 rounded border-input"
                 />
                 {t("huntressIntegration.unmappedOnly")}
@@ -1190,164 +1410,82 @@ export default function HuntressIntegration() {
             </div>
           )}
 
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[820px] text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs font-semibold uppercase text-muted-foreground">
-                  <th className="pb-2 pr-4">
-                    {t("huntressIntegration.huntressOrg")}
-                  </th>
-                  <th className="pb-2 pr-4">
-                    {t("huntressIntegration.agents")}
-                  </th>
-                  <th className="pb-2 pr-4">
-                    {t("huntressIntegration.incidents")}
-                  </th>
-                  <th className="pb-2 pr-4">
-                    {t("huntressIntegration.breezeOrganization")}
-                  </th>
-                  <th className="pb-2">{t("common:labels.status")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pagedOrgs.map((row) => (
-                  <tr
-                    key={row.huntressOrgId}
-                    className="border-b last:border-0"
-                  >
-                    <td className="py-3 pr-4">
-                      <div className="font-medium">
-                        {row.huntressOrgName || row.huntressOrgId}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        ID {row.huntressOrgId}
-                        {row.huntressOrgKey ? ` - ${row.huntressOrgKey}` : ""}
-                      </div>
-                    </td>
-                    <td className="py-3 pr-4 text-muted-foreground">
-                      {row.agentsCount}
-                    </td>
-                    <td className="py-3 pr-4 text-muted-foreground">
-                      {row.incidentsCount}
-                    </td>
-                    <td className="py-3 pr-4">
-                      <div className="flex items-center gap-2">
-                        <select
-                          value={row.mappedOrgId ?? ""}
-                          onChange={(event) =>
-                            void handleMap(
-                              row.huntressOrgId,
-                              event.target.value || null,
-                            )
-                          }
-                          disabled={mappingSaving[row.huntressOrgId]}
-                          className="h-9 w-full max-w-xs rounded-md border bg-background px-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
-                        >
-                          <option value="">
-                            {t("huntressIntegration.selectOrganization")}
-                          </option>
-                          {orgOptions.map((org) => (
-                            <option key={org.id} value={org.id}>
-                              {org.name}
-                            </option>
-                          ))}
-                        </select>
-                        {row.mappedOrgId && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleMap(row.huntressOrgId, null)
-                            }
-                            disabled={mappingSaving[row.huntressOrgId]}
-                            className="inline-flex h-9 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium text-muted-foreground hover:bg-muted disabled:opacity-50"
-                          >
-                            <Unplug className="h-3.5 w-3.5" />{" "}
-                            {t("huntressIntegration.unmap")}
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                    <td className="py-3">
-                      {mappingSaving[row.huntressOrgId] ? (
-                        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                      ) : row.mappedOrgId ? (
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                      ) : (
-                        <AlertTriangle className="h-4 w-4 text-amber-500" />
-                      )}
-                    </td>
+          {huntressOrgsError && huntressOrgs.length === 0 ? (
+            <LoadErrorState
+              size="sm"
+              error={huntressOrgsError}
+              title={t("huntressIntegration.organizationsLoadFailed")}
+              onRetry={() => void fetchHuntressOrgs()}
+              testId="huntress-orgs-error"
+            />
+          ) : filteredOrgs.length === 0 ? (
+            <p className="mt-4 py-6 text-sm text-muted-foreground">
+              {huntressOrgs.length === 0
+                ? t("huntressIntegration.noHuntressOrganizationsDiscoveredYetSaveCredentialsAnd")
+                : t("huntressIntegration.noOrganizationsMatchTheCurrentFilter")}
+            </p>
+          ) : (
+          <ResponsiveTable
+            className="mt-4"
+            variant="flat"
+            table={
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b text-left text-xs font-semibold uppercase text-muted-foreground">
+                    {mappingColumns.map(({ key, label }) => (
+                      <SortableTh key={key} {...mappingList.column(key, label)} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
+                    ))}
+                    <th className="pb-2">{t("common:labels.status")}</th>
                   </tr>
+                </thead>
+                <tbody>
+                  {mappingList.pageRows.map((row) => (
+                    <tr
+                      key={row.huntressOrgId}
+                      data-focus-row={row.huntressOrgId}
+                      className="border-b last:border-0"
+                    >
+                      <td className="min-w-32 py-3 pr-4 [overflow-wrap:anywhere]">{mappingName(row)}</td>
+                      <td className="py-3 pr-4 text-muted-foreground">
+                        {row.agentsCount}
+                      </td>
+                      <td className="py-3 pr-4 text-muted-foreground">
+                        {row.incidentsCount}
+                      </td>
+                      <td className="min-w-44 py-3 pr-4">{mappingOrg(row, `huntress-org-map-${row.huntressOrgId}`)}</td>
+                      <td className="py-3">{mappingStatus(row)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            }
+            cards={
+              <>
+                <ListSortSelect {...mappingList.sortSelect} options={mappingColumns} />
+                {mappingList.pageRows.map((row) => (
+                  <div key={row.huntressOrgId} data-testid={`huntress-org-card-${row.huntressOrgId}`}>
+                    <DataCard rowId={row.huntressOrgId}>
+                      {mappingName(row)}
+                      <div className="mt-2 space-y-1">
+                        <CardField label={t("huntressIntegration.agents")}>{row.agentsCount}</CardField>
+                        <CardField label={t("huntressIntegration.incidents")}>{row.incidentsCount}</CardField>
+                        <CardField label={t("common:labels.status")}>{mappingStatus(row)}</CardField>
+                      </div>
+                      <div className="mt-3">
+                        <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                          {t("huntressIntegration.breezeOrganization")}
+                        </p>
+                        {mappingOrg(row, `huntress-org-card-map-${row.huntressOrgId}`)}
+                      </div>
+                    </DataCard>
+                  </div>
                 ))}
-                {huntressOrgs.length === 0 && (
-                  <tr>
-                    <td
-                      colSpan={5}
-                      className="py-6 text-sm text-muted-foreground"
-                    >
-                      {t(
-                        "huntressIntegration.noHuntressOrganizationsDiscoveredYetSaveCredentialsAnd",
-                      )}
-                    </td>
-                  </tr>
-                )}
-                {huntressOrgs.length > 0 && filteredOrgs.length === 0 && (
-                  <tr>
-                    <td
-                      colSpan={5}
-                      className="py-6 text-sm text-muted-foreground"
-                    >
-                      {t(
-                        "huntressIntegration.noOrganizationsMatchTheCurrentFilter",
-                      )}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          {filteredOrgs.length > MAPPING_PAGE_SIZE && (
-            <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
-              <span>
-                {t("huntressIntegration.showingRange", {
-                  start: safePage * MAPPING_PAGE_SIZE + 1,
-                  end: Math.min(
-                    (safePage + 1) * MAPPING_PAGE_SIZE,
-                    filteredOrgs.length,
-                  ),
-                  total: filteredOrgs.length,
-                })}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setMappingPage((page) => Math.max(0, page - 1))
-                  }
-                  disabled={safePage === 0}
-                  className="inline-flex h-8 items-center rounded-md border px-3 hover:bg-muted disabled:opacity-50"
-                >
-                  {t("huntressIntegration.previous")}
-                </button>
-                <span className="text-foreground">
-                  {t("huntressIntegration.pageOf", {
-                    current: safePage + 1,
-                    total: pageCount,
-                  })}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setMappingPage((page) => Math.min(pageCount - 1, page + 1))
-                  }
-                  disabled={safePage >= pageCount - 1}
-                  className="inline-flex h-8 items-center rounded-md border px-3 hover:bg-muted disabled:opacity-50"
-                >
-                  {t("huntressIntegration.next")}
-                </button>
-              </div>
-            </div>
+              </>
+            }
+          />
           )}
+
+          {mappingList.pager && <ListPager {...mappingList.pager} />}
         </div>
       )}
 
@@ -1373,6 +1511,11 @@ export default function HuntressIntegration() {
                       defaultValue: incident.status,
                     })}
                   </div>
+                  {namesOrganizations && (
+                    <div className="text-xs" data-testid={`huntress-incident-org-${incident.id}`}>
+                      <RowOrganization orgId={incident.orgId} />
+                    </div>
+                  )}
                 </div>
                 <SeverityBadge severity={incident.severity} />
               </div>
@@ -1392,7 +1535,8 @@ export default function HuntressIntegration() {
         isLoading={disconnecting}
         confirmTestId="huntress-disconnect-confirm"
       />
-    </div>
+      {mappingMove.question}
+    </StateRegion>
   );
 }
 
@@ -1405,9 +1549,11 @@ function SecretInput(props: {
   onToggle: () => void;
   placeholder: string;
 }) {
+  const { t } = useTranslation("integrations");
+  const id = useId();
   return (
     <div>
-      <label className="mb-1 block text-sm font-medium">
+      <label htmlFor={id} className="mb-1 block text-sm font-medium">
         {props.label}
         {props.hint && (
           <span className="ml-1 text-xs text-muted-foreground">
@@ -1417,19 +1563,23 @@ function SecretInput(props: {
       </label>
       <div className="relative">
         <input
+          id={id}
           type={props.visible ? "text" : "password"}
+          autoComplete="new-password"
           value={props.value}
           onChange={(event) => props.onChange(event.target.value)}
           placeholder={props.placeholder}
-          className="h-10 w-full rounded-md border bg-background px-3 pr-10 text-sm outline-hidden focus:ring-2 focus:ring-primary/30"
+          className="h-10 w-full rounded-md border bg-background px-3 pr-10! text-sm pointer-coarse:pr-11! outline-hidden focus:ring-2 focus:ring-primary/30"
         />
         <button
           type="button"
           aria-label={
-            props.visible ? `Hide ${props.label}` : `Show ${props.label}`
+            props.visible
+              ? t("huntressIntegration.hideSecret", { label: props.label })
+              : t("huntressIntegration.showSecret", { label: props.label })
           }
           onClick={props.onToggle}
-          className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          className="absolute right-0.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground pointer-coarse:right-0 pointer-coarse:h-11 pointer-coarse:w-11"
         >
           {props.visible ? (
             <EyeOff className="h-4 w-4" />
@@ -1472,7 +1622,7 @@ function CopyButton({
       className={`inline-flex items-center gap-1.5 rounded-md border bg-background px-3 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 ${className ?? ""}`}
     >
       {copied ? (
-        <Check className="h-3.5 w-3.5 text-emerald-600" />
+        <Check className="h-3.5 w-3.5 text-success-ink" />
       ) : (
         <Copy className="h-3.5 w-3.5" />
       )}
@@ -1496,7 +1646,7 @@ function Metric({
 }) {
   return (
     <div>
-      <p className={`text-2xl font-bold ${warn ? "text-amber-600" : ""}`}>
+      <p className={`text-2xl font-bold ${warn ? "text-warning-ink" : ""}`}>
         {value}
       </p>
       <p className="text-xs text-muted-foreground">{label}</p>

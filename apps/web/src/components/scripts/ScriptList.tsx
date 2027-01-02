@@ -7,7 +7,6 @@ import { formatDate } from '../../lib/dateTimeFormat';
 import { usePermissions } from '../../lib/permissions';
 import { scriptExecutionsHref } from '../../lib/deviceScriptsLink';
 import { useOrgScope } from '../../hooks/useOrgScope';
-import { ScopeBadge } from '../shared/ScopeBadge';
 import { ENTITY_LINK_CLASS, EntityLink } from '../shared/EntityLink';
 import { ObjectList } from '../shared/list';
 import type { ListColumn, ListSource } from '../shared/list/types';
@@ -15,6 +14,8 @@ import type { LoadError } from '../shared/states';
 import ScriptFilterBar from './ScriptFilterBar';
 import { matchesScriptList, SCRIPT_LEGACY_KEYS, scriptFilterSupports } from './scriptFilterQuery';
 import { useScriptListActions } from './scriptListActions';
+import { scriptLockText, useScriptOwnerLock } from './useScriptLock';
+import { ScriptScope } from './ScriptScope';
 import { CHIP_TONE } from '../shared/chipTones';
 
 export type { ScriptLanguage, OSType } from '@breeze/shared';
@@ -59,7 +60,6 @@ type ScriptListProps = {
   scripts: Script[];
   categories?: string[];
   onRun?: (script: Script) => void;
-  onEdit?: (script: Script) => void;
   onDuplicate?: (script: Script) => void;
   onDelete?: (script: Script) => void;
   onOpenLibrary?: () => void;
@@ -126,13 +126,12 @@ function formatLastRun(dateString: string | null | undefined, t: ScriptsT, timez
 /** False for a row that says nothing of its owner. */
 const hasOwner = (s: Script) => s.isSystem !== undefined || s.partnerId !== undefined || s.orgId !== undefined;
 
-const DEFAULT_COLUMNS = ['name', 'organization', 'language', 'category', 'origin', 'os', 'lastRun', 'status'];
+const DEFAULT_COLUMNS = ['name', 'organization', 'status', 'language', 'category', 'origin', 'os', 'lastRun'];
 
 export default function ScriptList({
   scripts,
   categories = [],
   onRun,
-  onEdit,
   onDuplicate,
   onDelete,
   onOpenLibrary,
@@ -173,7 +172,6 @@ export default function ScriptList({
     scripts,
     categories: availableCategories,
     onRun,
-    onEdit,
     onDuplicate,
     onDelete,
     onChanged: onChanged ?? (() => undefined),
@@ -194,7 +192,7 @@ export default function ScriptList({
             <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
               <EntityLink kind="script" id={s.id} name={s.name} className="text-sm font-medium" testId={`script-name-${s.id}`} />
               {oneOrg && hasOwner(s) && (
-                <ScopeBadge
+                <ScriptScope
                   orgId={s.orgId ?? null}
                   partnerId={s.partnerId ?? null}
                   isSystem={s.isSystem ?? false}
@@ -220,13 +218,29 @@ export default function ScriptList({
         available: ({ scope }) => scope === 'all',
         exportValue: ownerName,
         cell: (s) => hasOwner(s) && (
-          <ScopeBadge
+          <ScriptScope
             orgId={s.orgId ?? null}
             partnerId={s.partnerId ?? null}
             isSystem={s.isSystem ?? false}
             orgName={organizations.find((o) => o.id === s.orgId)?.name}
           />
         ),
+      },
+      // Early: what does not fit in the window lies under the actions at the end.
+      {
+        id: 'status',
+        label: t('common:labels.status'),
+        sortKey: 'status',
+        card: 'field',
+        exportValue: (s) => s.status ?? 'active',
+        cell: (s) => {
+          const cfg = statusConfig[s.status ?? 'active'];
+          return (
+            <span className={cn('inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium', cfg.color)}>
+              {t(/* i18n-dynamic */ `scriptList.${cfg.label}`)}
+            </span>
+          );
+        },
       },
       {
         id: 'language',
@@ -322,31 +336,19 @@ export default function ScriptList({
           </span>
         ),
       },
-      {
-        id: 'status',
-        label: t('common:labels.status'),
-        sortKey: 'status',
-        card: 'field',
-        exportValue: (s) => s.status ?? 'active',
-        cell: (s) => {
-          const cfg = statusConfig[s.status ?? 'active'];
-          return (
-            <span className={cn('inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium', cfg.color)}>
-              {t(/* i18n-dynamic */ `scriptList.${cfg.label}`)}
-            </span>
-          );
-        },
-      },
     ],
     // `t` changes with the language, so the labels are rebuilt then.
     [t, organizations, ownerName, oneOrg, timezone],
   );
 
+  const ownerLock = useScriptOwnerLock();
+  // No bulk action takes a script that is read-only here. A built-in one is that in this list for everybody.
   const isSelectable = useCallback(
-    (script: Script): true | { reason: string } =>
-      // System scripts are read-only on the server, so no bulk action takes them.
-      script.isSystem ? { reason: t('scriptList.bulk.codes.SYSTEM_SCRIPT_READ_ONLY') } : true,
-    [t],
+    (script: Script): true | { reason: string } => {
+      const lock = script.isSystem ? 'builtIn' : ownerLock(script);
+      return lock ? { reason: scriptLockText(t, lock) } : true;
+    },
+    [t, ownerLock],
   );
 
   return (

@@ -4,6 +4,7 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { Switch } from "@/components/shared/Switch";
 import { NumberInput } from "./DraftInputs";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
@@ -32,20 +33,12 @@ function ToggleRow({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
+    <div className="flex items-center justify-between gap-4 rounded-md border bg-background px-4 py-3">
       <div>
         <p className="text-sm font-medium">{label}</p>
         <p className="text-xs text-muted-foreground">{description}</p>
       </div>
-      <button
-        type="button"
-        onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${checked ? "bg-emerald-500/80" : "bg-muted"}`}
-      >
-        <span
-          className={`inline-block h-5 w-5 rounded-full bg-white transition ${checked ? "translate-x-5" : "translate-x-1"}`}
-        />
-      </button>
+      <Switch checked={checked} onToggle={() => onChange(!checked)} ariaLabel={label} />
     </div>
   );
 }
@@ -317,6 +310,22 @@ export default function SecurityTab({
             "policies:configurationPolicies.featureTabs.securityTab.scanRunsServerSideDescription",
           )}
         </p>
+        {/* The clock the scan worker reads; unknown until the page says whose policy it is. */}
+        {orgId !== undefined && (
+          <p
+            id="security-scan-clock"
+            data-testid="security-scan-clock"
+            className="mt-1 text-xs text-muted-foreground"
+          >
+            {orgId === null
+              ? i18n.t(
+                  "policies:configurationPolicies.featureTabs.securityTab.scanClockUtc",
+                )
+              : i18n.t(
+                  "policies:configurationPolicies.featureTabs.securityTab.scanClockPartner",
+                )}
+          </p>
+        )}
         <div
           className={`mt-3 grid gap-3 sm:grid-cols-4 ${settings.scheduledScans ? "" : "opacity-50 pointer-events-none"}`}
         >
@@ -328,6 +337,7 @@ export default function SecurityTab({
             </label>
             <select
               value={settings.scanMinute}
+              aria-describedby={orgId === undefined ? undefined : "security-scan-clock"}
               onChange={(e) => update("scanMinute", e.target.value)}
               className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
             >
@@ -346,6 +356,7 @@ export default function SecurityTab({
             </label>
             <select
               value={settings.scanHour}
+              aria-describedby={orgId === undefined ? undefined : "security-scan-clock"}
               onChange={(e) => update("scanHour", e.target.value)}
               className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
             >

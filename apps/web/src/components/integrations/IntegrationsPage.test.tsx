@@ -21,20 +21,11 @@ vi.mock("../../lib/authScope", () => ({
   useJwtClaims: () => ({ status: "resolved", claims: { scope, orgId: orgState.jwtOrgId, partnerId: "partner-1" } }),
   loginPathWithNext: () => "/login",
 }));
-// The QuickBooks sub-tab and panel are gated on `accounting:read`, and the
-// Webhooks tab on `webhooks:read`. This suite covers tab/sub-tab wiring, so it
-// holds both grants throughout; the negative branches live in
-// IntegrationsPage.accountingPermissions.test.tsx and
-// IntegrationsPage.webhooksPermissions.test.tsx.
-vi.mock("../../lib/permissions", () => ({
-  usePermissions: () => ({
-    permissions: [
-      { resource: "accounting", action: "read" },
-      { resource: "webhooks", action: "read" },
-    ],
-    can: (resource: string, action: string) =>
-      (resource === "accounting" || resource === "webhooks") && action === "read",
-  }),
+// This suite covers tab/sub-tab wiring, so the person holds every grant; who
+// sees which entry and panel is in IntegrationsPage.gates.test.tsx.
+vi.mock("../../lib/permissions", async (importActual) => ({
+  ...(await importActual<typeof import("../../lib/permissions")>()),
+  usePermissions: () => ({ permissions: [{ resource: "*", action: "*" }], can: () => true }),
 }));
 vi.mock("../../stores/orgStore", () => ({
   useOrgStore: (selector: (value: unknown) => unknown) =>
@@ -573,11 +564,12 @@ describe("IntegrationsPage — Distributors tab", () => {
 
   it("gates the Distributors tab for org-scope users with a partner-only message", () => {
     scope = "organization";
+    window.location.hash = "#distributors";
     render(<IntegrationsPage />);
-    fireEvent.click(navLink("Distributors"));
 
     expect(screen.getByTestId("distributors-org-scope")).toBeTruthy();
-    // No panels and no per-distributor entries for org-scope users.
+    // No panels and no entries for org-scope users.
+    expect(queryNavLink("Distributors")).toBeNull();
     expect(screen.queryByTestId("stub-pax8")).toBeNull();
     expect(screen.queryByTestId("stub-tdsynnex")).toBeNull();
     expect(queryNavLink("Pax8")).toBeNull();
@@ -994,6 +986,29 @@ describe("IntegrationsPage — accounting provider cards (Xero W01)", () => {
     render(<IntegrationsPage />);
     expect(await screen.findByTestId("accounting-providers-error")).toBeTruthy();
     expect(screen.queryByTestId("stub-quickbooks")).toBeNull();
+  });
+
+  it("reads the provider list again with Retry, and then shows the provider", async () => {
+    providersStatus = 500;
+    const good = providersBody;
+    providersBody = { error: "boom" };
+    render(<IntegrationsPage />);
+    const error = await screen.findByTestId("accounting-providers-error");
+    expect(error.textContent).not.toMatch(/Refresh the page/);
+    providersStatus = 200;
+    providersBody = good;
+    fireEvent.click(screen.getByTestId("accounting-providers-error-retry"));
+    expect(await screen.findByTestId("stub-quickbooks")).toBeTruthy();
+    expect(screen.queryByTestId("accounting-providers-error")).toBeNull();
+  });
+
+  it("offers Retry again when the provider list fails once more", async () => {
+    providersStatus = 500;
+    providersBody = { error: "boom" };
+    render(<IntegrationsPage />);
+    fireEvent.click(await screen.findByTestId("accounting-providers-error-retry"));
+    expect(screen.queryByTestId("accounting-providers-error")).toBeNull();
+    expect(await screen.findByTestId("accounting-providers-error-retry")).toBeTruthy();
   });
 
   it("re-fetches the provider list when the panel reports a connection change", async () => {

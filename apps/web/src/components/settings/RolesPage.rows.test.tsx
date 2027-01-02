@@ -2,7 +2,7 @@ import { i18n, loadLocale } from '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const session = vi.hoisted(() => ({ granted: ['*:*'] as string[] }));
+const session = vi.hoisted(() => ({ granted: ['*:*'] as string[], scope: 'partner', fullAccess: true }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../stores/auth', () => ({
@@ -16,8 +16,9 @@ vi.mock('../../stores/auth', () => ({
             const [resource, action] = grant.split(':');
             return { resource, action };
           }),
+          canManagePartnerWide: session.fullAccess,
         },
-        tokens: null,
+        tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: session.scope, partnerId: 'p-1', orgId: 'o-1' }))}.s` },
       }),
     { getState: () => ({ tokens: null }) },
   ),
@@ -30,6 +31,8 @@ vi.mock('@/hooks/useOrgScope', () => {
 import RolesPage from './RolesPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { tabFromHash } from '../organizations/record/orgRecordTabs';
+import { parseListHash } from '../shared/list/useListHashState';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -57,6 +60,8 @@ beforeEach(() => {
   window.location.hash = '';
   window.localStorage.clear();
   session.granted = ['*:*'];
+  session.scope = 'partner';
+  session.fullAccess = true;
   granted = { admin: [{ resource: '*', action: '*' }], desk: [{ resource: 'devices', action: 'read' }] };
   answerList = () => json({ data: ROLES });
   fetchMock.mockImplementation(async (url, init) => {
@@ -198,18 +203,46 @@ describe('RolesPage — the permissions of a role', () => {
 });
 
 describe('RolesPage — the users of a role', () => {
-  it('open from their number, each name leading to the user', async () => {
+  const openUsers = async (id: string, count: string) => {
     await openPage();
-    fireEvent.click(within(row('front')).getByRole('button', { name: '2 users' }));
-    expect(await screen.findByRole('link', { name: 'Kim' })).toHaveAttribute('href', '/settings/users#u');
+    fireEvent.click(within(row(id)).getByRole('button', { name: new RegExp(`^${count}: `) }));
+    return screen.findByText('Kim');
+  };
+
+  it('open from their number, each name leading to the user', async () => {
+    ROLES[0] = { ...ROLES[0]!, userCount: 1 };
+    await openUsers('admin', '1 user');
+    expect(screen.getByRole('link', { name: 'Kim' })).toHaveAttribute('href', '/settings/users#u');
     expect(screen.getByText('Disabled')).toBeInTheDocument();
     expect(screen.queryByTestId('role-permissions')).toBeNull();
+  });
+
+  it("of an organization's role lead a partner to that person in the organization's own users", async () => {
+    await openUsers('front', '2 users');
+    const href = screen.getByRole('link', { name: 'Kim' }).getAttribute('href')!;
+    const [path, hash] = href.split('#');
+    expect(path).toBe('/organizations/o-1');
+    // As the record page and its list of users read it.
+    expect(tabFromHash(`#${hash}`)).toBe('users');
+    expect(parseListHash(`#${hash}`, { hashPrefix: 'users' }).search).toBe('kim@example.com');
+  });
+
+  it("of an organization's role lead a person of that organization to Users", async () => {
+    session.scope = 'organization';
+    await openUsers('front', '2 users');
+    expect(screen.getByRole('link', { name: 'Kim' })).toHaveAttribute('href', '/settings/users#u');
+  });
+
+  it("of an organization's role are plain text for a partner member without access to every organization", async () => {
+    session.fullAccess = false;
+    await openUsers('front', '2 users');
+    expect(screen.queryByRole('link', { name: 'Kim' })).toBeNull();
   });
 
   it('are plain text for someone who may not open the users', async () => {
     session.granted = ['roles:read'];
     await openPage();
-    fireEvent.click(within(row('front')).getByRole('button', { name: '2 users' }));
+    fireEvent.click(within(row('front')).getByRole('button', { name: '2 users: Front office' }));
     expect(await screen.findByText('Kim')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Kim' })).toBeNull();
   });
@@ -273,7 +306,7 @@ describe('RolesPage — a late answer', () => {
     await openPage();
     let late = (_: Response) => {};
     fetchMock.mockImplementationOnce(() => new Promise((resolve) => { late = resolve; }));
-    fireEvent.click(within(row('desk')).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(within(row('desk')).getByRole('button', { name: 'Edit: Service desk' }));
     await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith('/roles/desk'));
     fireEvent.click(screen.getByRole('button', { name: 'Create Role' }));
     const dialog = await screen.findByRole('dialog');
@@ -288,7 +321,7 @@ describe('RolesPage — after an action', () => {
   it('the list and its search stay', async () => {
     await openPage();
     search('Service');
-    fireEvent.click(within(row('desk')).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(within(row('desk')).getByRole('button', { name: 'Edit: Service desk' }));
     await screen.findByRole('dialog');
     const save = screen.getByRole('button', { name: 'Save Changes' });
     await waitFor(() => expect(save).toBeEnabled());
@@ -298,5 +331,68 @@ describe('RolesPage — after an action', () => {
     expect(screen.getByTestId('roles-list-search')).toBe(before);
     expect(before).toHaveValue('Service');
     expect(rowIds()).toEqual(['desk']);
+  });
+});
+
+describe('RolesPage — saved, and the list is still being read', () => {
+  let heldReads: Array<(res: Response) => void>;
+  let refusal: Response | null;
+  const sent = () => fetchMock.mock.calls.filter(([, init]) => init?.method && init.method !== 'GET');
+  beforeEach(() => { heldReads = []; refusal = null; });
+
+  /** The first read is answered; from here on the test answers the list. */
+  async function openHeld() {
+    await openPage();
+    answerList = () => new Promise<Response>((resolve) => { heldReads.push(resolve); }) as unknown as Response;
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => (init?.method && refusal ? refusal : answer(url, init)));
+  }
+  async function askDelete(id: string) {
+    openMenu(id);
+    fireEvent.click(screen.getByTestId(`roles-list-action-delete-${id}`));
+    return within(await screen.findByRole('dialog')).getByRole('button', { name: /^Delete/ });
+  }
+
+  it('the question about a role and its row go at once, the message is there, and nothing is sent twice', async () => {
+    await openHeld();
+    const confirm = await askDelete('desk');
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(heldReads).toHaveLength(1);
+    expect(rowIds()).not.toContain('desk');
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(sent()).toHaveLength(1);
+    await waitFor(() => expect(document.body).not.toHaveFocus());
+  });
+
+  it('a refused deletion keeps the question and the row', async () => {
+    await openHeld();
+    refusal = json({ error: 'Role is in use' }, 409);
+    const confirm = await askDelete('desk');
+    fireEvent.click(confirm);
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await waitFor(() => expect(confirm).toBeEnabled());
+    expect(heldReads).toHaveLength(0);
+  });
+
+  it('the next window can be saved while the first read still runs, and that read does not count any more', async () => {
+    await openHeld();
+    for (const round of [1, 2]) {
+      fireEvent.click(within(row('desk')).getByRole('button', { name: 'Edit: Service desk' }));
+      await screen.findByRole('dialog');
+      const save = screen.getByRole('button', { name: 'Save Changes' });
+      await waitFor(() => expect(save).toBeEnabled());
+      fireEvent.click(save);
+      fireEvent.click(save);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(sent()).toHaveLength(round);
+      expect(heldReads).toHaveLength(round);
+    }
+    const named = (name: string) => json({ data: ROLES.map((r) => (r.id === 'desk' ? { ...r, name } : r)) });
+    await act(async () => heldReads[1]!(named('Newest')));
+    await act(async () => heldReads[0]!(named('Older')));
+    expect(within(row('desk')).getByText('Newest')).toBeInTheDocument();
   });
 });

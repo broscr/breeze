@@ -56,6 +56,10 @@
   "patchComplianceView": {
     "emptyValue": "—",
     "empty": "Cihaz bulunamadı.",
+    "counted": {
+      "ring": "Burada yalnızca doğrudan bu güncelleme halkası için onaylanan yamalar sayılır. Tüm halkalar için veya yalnızca halkanın kurallarıyla onaylanan yamalar sayılmaz; bu nedenle “{{ok}}” gösteren bir cihazda hâlâ eksik yama olabilir.",
+      "allRings": "Burada onaylı olsun olmasın bekleyen her yama sayılır. Herhangi bir güncelleme halkası veya tüm halkalar için verilen onay, onaylı sayılır; yalnızca bir halkanın kurallarının verdiği onay sayılmaz."
+    },
     "errors": {
       "summary": "Tüm cihazların toplamları yüklenemedi."
     },
@@ -65,6 +69,7 @@
       "view": "Görüntüle"
     },
     "export": {
+      "noPermission": "Rolünüzün bunun için izni yok.",
       "selectOrganization": "Uyumluluk raporunu dışa aktarmak için bir kuruluş seçin",
       "generateFailed": "Rapor oluşturulamadı",
       "queued": "Uyumluluk raporu {{reportId}} sıraya alındı. İndirmeye hazırlanıyor...",
@@ -328,13 +333,12 @@
       "deferredUndated": "Biri karar verene kadar ertelendi"
     },
     "actions": {
-      "deploy": "Dağıt",
+      "chooseDevices": "Yama yüklenecek cihazları seç",
       "review": "İnceleme",
       "unapprove": "Onayı kaldır",
       "details": "Ayrıntılar",
       "approveCount": "Onayla {{count}}",
       "declineCount": "Reddet {{count}}",
-      "deployCount": "Dağıtın {{count}}",
       "clearSelection": "Seçimi temizle",
       "tryAgain": "Tekrar deneyin",
       "change": "Değiştir"
@@ -708,7 +712,7 @@
       "autoApprove": "Otomatik onaylama",
       "manual": "Kılavuz"
     },
-    "holdAfterRelease": "Serbest bırakıldıktan sonra basılı tutun",
+    "holdAfterRelease": "Yayından sonra bekletme süresi",
     "days": "gün",
     "fields": {
       "name": "Ad",
@@ -722,14 +726,16 @@
     "placeholders": {
       "name": "ör. Pilot, Geniş",
       "description": "İsteğe bağlı — bu yüzük ne işe yarar?",
-      "noDeadline": "Son tarih yok"
+      "noDeadline": "Bekletme süresi bitince"
     },
     "help": {
-      "rolloutOrder": "Önce düşük sayılar ortaya çıkar."
+      "rolloutOrder": "Yalnızca halkanın listedeki yerini belirler. Bir halkanın diğerinden daha uzun beklemesi için “Otomatik onaylama” seçeneğini açın ve “Yayından sonra bekletme süresi” alanına daha fazla gün girin.",
+      "deadlineDays": "“Yayından sonra bekletme süresi” bittikten, bekletme yoksa yayından sonraki gün sayısı. Bundan sonra hâlâ eksik olan onaylı bir yama, yama uyumluluğunda gecikmiş sayılır. Değer yoksa bekletme süresi biter bitmez sayılır. Yayın tarihi yoksa (örneğin Linux, winget, Homebrew) yamanın cihazda ilk kez beklemede olduğu gün yayın günü sayılır. Günler dolduğunda hiçbir şey kendiliğinden yüklenmez.",
+      "rebootGraceHours": "Halkayla birlikte kaydedilir ancak henüz kullanılmaz. Bir kullanıcının yeniden başlatmayı ne kadar erteleyebileceği, yapılandırma politikasının yama ayarlarında belirlenir."
     },
     "installEnforcement": {
       "title": "Yaptırımı yükle",
-      "description": "Cihazların onaylı yamaları ne kadar süreyle yüklemesi gerektiği ve kullanıcının yeniden başlatmayı ne kadar süreyle erteleyebileceği. Yeniden başlatma davranışının kendisi, Yama sekmesindeki politikaya göre ayarlanır."
+      "description": "Onaylı yamaların ne zaman gecikmiş sayılacağı ve hangi sürümlerin bekletileceği. Yamaların ne zaman yükleneceği ve cihazların ne zaman yeniden başlatılacağı, yapılandırma politikasının yama ayarlarında belirlenir."
     },
     "featureUpdates": {
       "title": "Windows özellik güncellemeleri",
@@ -839,6 +845,10 @@
     "noMatches": "Eşleşme yok.",
     "orEnterAPackageIDManually": "Veya manuel olarak bir paket kimliği girin",
     "removeRuleFor": "{{application}} kuralını kaldır",
+    "ruleAdded": "{{application}} için kural eklendi. Uygulamak için halkayı kaydedin.",
+    "ruleExists": "{{application}} için zaten bir kural var.",
+    "ruleFor": "{{application}} kuralı",
+    "maxVersionFor": "{{application}} için en yüksek sürüm",
     "scopeNote": "Bu kurallar, yapılandırma ilkesi bu halkaya bağlı olan her cihaz için geçerlidir.",
     "linuxPackage": "Linux paketi",
     "appPackage": "Uygulama paketi",
@@ -985,12 +995,12 @@
   "heldVersions": {
     "loading": "Bekletilen sürümler yükleniyor",
     "loadFailed": "Bekletilen sürümler yüklenemedi.",
-    "refreshFailed": "Liste yenilenemedi. Son sonuç gösteriliyor.",
     "description": "Breeze'in kurmayacağı sürümler. Bir sürüm, yalnızca tek bir organizasyon için bekletildiği belirtilmedikçe iş ortağı hesabınızdaki tüm cihazlar için geçerlidir.",
+    "search": "Bekletilen sürümlerde ara...",
+    "object": "bekletilen sürüm",
     "onlyFor": "Yalnızca {{organization}} için. İkinci bir organizasyon bildirirse tümü için bekletilir.",
     "oneOrganization": "bir organizasyon",
     "holdForAll": "Tümü için beklet",
-    "holdForAllRow": "{{packageId}} {{version}} sürümünü tüm organizasyonlar için beklet",
     "holdButton": "Sürüm beklet",
     "empty": "Bekletilen sürüm yok.",
     "release": "Serbest bırak",
@@ -1001,7 +1011,6 @@
       "version": "Sürüm",
       "why": "Neden",
       "until": "Bitiş",
-      "actions": "Eylemler",
       "type": "Tür"
     },
     "why": {

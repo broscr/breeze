@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   ChevronUp,
   ChevronDown,
@@ -100,7 +100,7 @@ type PatchListProps = {
   /** The search, filter, order and page, as the address has them. */
   view: PatchListView;
   onReview?: (patch: Patch) => void;
-  /** Deploy on one approved row, or once for all ticked approved rows. Left out for a viewer who may not install. */
+  /** “Choose devices to patch” on one approved row, or once for all ticked approved rows. Left out for a viewer who may not install. */
   onDeploy?: (patches: TickedPatch[]) => void;
   onView?: (patch: Patch) => void;
   /** Unapprove/decline a single already-approved row (#5585) — opens the
@@ -204,6 +204,7 @@ export default function PatchList({
   loadPatchDevices
 }: PatchListProps) {
   const { t } = useTranslation('patches');
+  const approvalReasonId = useId();
   const { filter, unreadableFilter, search, supports, held, neededOnly, setNeededOnly, sortKey, sortDir, update } = view;
   const { patches, total, busy, outdated, error, scope: listKey } = catalog;
   // A page after the last one has no rows: the pager is on its way to the last page.
@@ -215,6 +216,7 @@ export default function PatchList({
   const handleSort = (key: PatchSortKey) =>
     update({ sort: { key, dir: sortKey === key && sortDir === 'asc' ? 'desc' : 'asc' }, page: 1 });
 
+  const decisionDenied = approvalDisabledReason !== undefined;
   const filtered = search !== '' || filter !== null || hostFilter !== undefined;
   const clearFilters = () => {
     update({ filter: null, search: '' });
@@ -302,7 +304,7 @@ export default function PatchList({
     replace(all.map((patch) => ({ ...known.get(patch.id), ...patch })));
   }, t('patchList.errors.selectAllMatching'));
 
-  /** Checks the ticks, so that a decision somebody else made since is not overturned, and then asks (or deploys). */
+  /** Checks the ticks, so that a decision somebody else made since is not overturned, and then asks (or goes on to the devices). */
   const press = (action: BulkAction) => readFor(action, (signal) => catalog.readTicked([...selected.keys()], signal), (now) => {
     if (now === null) return setBulkError(t('patchList.errors.tooManyToCheck'));
     const kept = selectedPatches.flatMap((patch) => {
@@ -537,10 +539,10 @@ export default function PatchList({
               type="button"
               onClick={() => onDeploy([patch])}
               data-testid={`patch-row-${patch.id}-deploy`}
-              className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90"
+              className="inline-flex min-h-8 items-center gap-1 rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:opacity-90"
             >
-              <Download className="h-3.5 w-3.5" />
-              {t('patchList.actions.deploy')}
+              <Download className="h-3.5 w-3.5 shrink-0" />
+              {t('patchList.actions.chooseDevices')}
             </button>
           )}
           {onUnapprove && (
@@ -649,16 +651,21 @@ export default function PatchList({
             </button>
           )}
           <div className="h-4 w-px bg-border" />
+          {/* The sentence above the list belongs to the page; this is the same one, for the two buttons. */}
+          {decisionDenied && <span id={approvalReasonId} hidden>{approvalDisabledReason}</span>}
           {onBulkApprove && countFor.approve > 0 && (
             <button
               type="button"
-              onClick={() => void press('approve')}
+              onClick={decisionDenied ? undefined : () => void press('approve')}
               // Until the rows are read, what is ticked is not known to be so still.
-              disabled={busy || bulkLoading || readingFor !== null || approvalDisabledReason !== undefined}
+              disabled={!decisionDenied && (busy || bulkLoading || readingFor !== null)}
+              // Not `disabled` for a person who may not decide: the keyboard gets here and hears why.
+              aria-disabled={decisionDenied || undefined}
+              aria-describedby={decisionDenied ? approvalReasonId : undefined}
               aria-busy={readingFor === 'approve' || undefined}
               title={approvalDisabledReason}
               data-testid="patch-bulk-approve"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-primary aria-disabled:active:transform-none"
             >
               {running?.kind === 'approve' || readingFor === 'approve' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
               {t('patchList.actions.approveCount', { count: countFor.approve })}
@@ -667,12 +674,14 @@ export default function PatchList({
           {onBulkDecline && countFor.decline > 0 && (
             <button
               type="button"
-              onClick={() => void press('decline')}
-              disabled={busy || bulkLoading || readingFor !== null || approvalDisabledReason !== undefined}
+              onClick={decisionDenied ? undefined : () => void press('decline')}
+              disabled={!decisionDenied && (busy || bulkLoading || readingFor !== null)}
+              aria-disabled={decisionDenied || undefined}
+              aria-describedby={decisionDenied ? approvalReasonId : undefined}
               aria-busy={readingFor === 'decline' || undefined}
               title={approvalDisabledReason}
               data-testid="patch-bulk-decline"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 text-xs font-medium text-destructive-ink hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 text-xs font-medium text-destructive-ink hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-destructive/10 aria-disabled:active:transform-none"
             >
               {running?.kind === 'decline' || readingFor === 'decline' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <XCircle className="h-3.5 w-3.5" />}
               {t('patchList.actions.declineCount', { count: countFor.decline })}
@@ -685,10 +694,10 @@ export default function PatchList({
               disabled={busy || bulkLoading || readingFor !== null}
               aria-busy={readingFor === 'deploy' || undefined}
               data-testid="patch-bulk-deploy"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
             >
-              {readingFor === 'deploy' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-              {t('patchList.actions.deployCount', { count: countFor.deploy })}
+              {readingFor === 'deploy' ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <Download className="h-3.5 w-3.5 shrink-0" />}
+              {t('patchList.actions.chooseDevices')}
             </button>
           )}
           <button
@@ -742,6 +751,7 @@ export default function PatchList({
             variant="warning"
             message={t('patchList.errors.staleList', { message: t('patchList.errors.loadFailed') })}
             onRetry={catalog.reload}
+            retrying={busy}
             testId="patch-list-stale-error"
           />
         </div>

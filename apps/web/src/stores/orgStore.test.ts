@@ -1,6 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 
+const person = vi.hoisted(() => ({ permissions: undefined as { resource: string; action: string }[] | undefined }));
 vi.mock('./auth', () => ({
+  // The server confirms the stored list: the same rights, read again.
+  useAuthStore: { getState: () => ({ sessionGeneration: 0, user: { permissions: person.permissions } }) },
+  fetchAndApplyPreferences: async () => { person.permissions = [...(person.permissions ?? [])]; },
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn()
 }));
@@ -471,5 +476,45 @@ describe('org store', () => {
       useOrgStore.getState().setPartner('partner-2');
       expect(useOrgStore.getState().recentOrgIds).toEqual([]);
     });
+  });
+});
+
+describe('lists that cannot be read, in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it.each([
+    ['fetchPartners', 'Die Partner konnten nicht geladen werden'],
+    ['fetchOrganizations', 'Die Organisationen konnten nicht geladen werden'],
+    ['fetchSites', 'Die Standorte konnten nicht geladen werden'],
+  ] as const)('%s says so in that language', async (action, text) => {
+    const { fetchWithAuth } = await import('./auth');
+    vi.mocked(fetchWithAuth).mockResolvedValue({ ok: false, status: 500, json: async () => ({}) } as Response);
+    useOrgStore.setState({ currentPartnerId: 'p1', currentOrgId: 'o1' });
+    await useOrgStore.getState()[action]();
+    expect(useOrgStore.getState().error).toBe(text);
+  });
+});
+
+describe('GET /orgs/sites asks for sites:read', () => {
+  afterEach(() => { person.permissions = undefined; });
+
+  it.each([
+    [[{ resource: 'devices', action: 'read' }], 0],
+    [[{ resource: 'sites', action: 'read' }], 1],
+    [[{ resource: '*', action: '*' }], 1],
+    [undefined, 1],
+  ])('with %j it is asked %i times', async (permissions, times) => {
+    person.permissions = permissions;
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockResolvedValue(makeResponse({ data: [] }));
+    useOrgStore.setState({ currentOrgId: 'org-1', sites: [], error: null });
+    await useOrgStore.getState().fetchSites();
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(times);
+    // The pages read the same as after a refusal.
+    expect(useOrgStore.getState()).toMatchObject({ sites: [], isLoading: false, error: times === 0 ? 'Failed to fetch sites' : null });
   });
 });

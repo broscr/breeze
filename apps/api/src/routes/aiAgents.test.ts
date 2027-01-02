@@ -49,6 +49,7 @@ const {
   hasPermMock,
   loadMeasuredImpactMock,
   loadHelpdeskImpactMock,
+  loadImpactSpendMock,
   authOkMock,
   mfaOkMock,
   getAgentMock,
@@ -119,6 +120,8 @@ const {
   loadMeasuredImpactMock: vi.fn(),
   // W01 (#12384): GET /impact/helpdesk; impactHelpdesk.test.ts covers the service.
   loadHelpdeskImpactMock: vi.fn(),
+  // #16113: GET /impact/spend; impactSpend.test.ts covers the service.
+  loadImpactSpendMock: vi.fn(),
   enqueueImpactRollupForOrgsMock: vi.fn(),
   saveImpactWeightsMock: vi.fn(),
   resolveImpactPartnerIdMock: vi.fn(),
@@ -372,6 +375,10 @@ vi.mock('../services/aiAgents/impactMeasured', () => ({
 
 vi.mock('../services/aiAgents/impactHelpdesk', () => ({
   loadHelpdeskImpact: loadHelpdeskImpactMock,
+}));
+
+vi.mock('../services/aiAgents/impactSpend', () => ({
+  loadImpactSpend: loadImpactSpendMock,
 }));
 
 const { ImpactPartnerUnresolvedError, ImpactPartnerNotFoundError } = vi.hoisted(() => ({
@@ -668,6 +675,7 @@ beforeEach(() => {
   hasPermMock.mockReturnValue(true);
   loadMeasuredImpactMock.mockResolvedValue({ schemaVersion: 1, window: 30 });
   loadHelpdeskImpactMock.mockResolvedValue({ schemaVersion: 1, window: 30, omitted: null });
+  loadImpactSpendMock.mockResolvedValue({ schemaVersion: 1, window: 30, omitted: null, rows: [] });
   authOkMock.mockReturnValue(true);
   mfaOkMock.mockReturnValue(true);
   getAgentMock.mockResolvedValue(agent());
@@ -3962,6 +3970,42 @@ describe('GET /ai-agents/impact/helpdesk (W01, #12384)', () => {
   });
 });
 
+describe('GET /ai-agents/impact/spend (#16113)', () => {
+  it('returns the spend DTO and resolves this handler, not GET /:id', async () => {
+    const app = buildApp(false, { scope: 'partner', partnerId: PARTNER_ID });
+    const res = await app.request('/ai-agents/impact/spend?window=30');
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({ schemaVersion: 1, window: 30 });
+    expect(loadImpactSpendMock).toHaveBeenCalledWith(expect.anything(), { window: 30, orgId: undefined });
+    expect(getAgentMock).not.toHaveBeenCalled();
+  });
+
+  it('400s a system caller with no orgId and 403s an inaccessible orgId', async () => {
+    const system = await buildApp(false, { scope: 'system', partnerId: null }).request('/ai-agents/impact/spend?window=30');
+    expect(system.status).toBe(400);
+    const denied = await buildApp(false, { canAccessOrg: () => false }).request(`/ai-agents/impact/spend?window=30&orgId=${OTHER_ORG_ID}`);
+    expect(denied.status).toBe(403);
+    expect(loadImpactSpendMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects an extra query key and an unsupported window (strict schema)', async () => {
+    const extra = await buildApp().request('/ai-agents/impact/spend?window=30&through=2026-01-01');
+    expect(extra.status).toBe(400);
+    const badWindow = await buildApp().request('/ai-agents/impact/spend?window=180');
+    expect(badWindow.status).toBe(400);
+    expect(loadImpactSpendMock).not.toHaveBeenCalled();
+  });
+
+  it('403s a caller without ai_agents:read', async () => {
+    hasPermMock.mockImplementation((resource: string, action: string) => (
+      !(resource === 'ai_agents' && action === 'read')
+    ));
+    const res = await buildApp().request('/ai-agents/impact/spend?window=30');
+    expect(res.status).toBe(403);
+    expect(loadImpactSpendMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('POST /ai-agents/impact/rebuild', () => {
   it('answers 409 too_many_orgs when the accessible set exceeds the cap', async () => {
     const orgIds = Array.from({ length: AI_AGENT_IMPACT_REBUILD_MAX_ORGS + 1 }, (_, i) => `org-${i}`);
@@ -5085,6 +5129,9 @@ function distinctChain<T>(rows: T[], onWhere?: (predicate: unknown) => void) {
 }
 
 describe('GET /ai-agents', () => {
+  const LAST_RUN_ID = '5b1f6c1e-3333-4444-8555-666677778888';
+  const LAST_RUN_ORG_ID = '5b1f6c1e-4444-4444-8555-666677778888';
+
   beforeEach(() => {
     listAgentsMock.mockResolvedValue([agentRow({ disabledAt: null })]);
     selectDistinctOnMock.mockReturnValue(distinctChain([]));
@@ -5104,7 +5151,7 @@ describe('GET /ai-agents', () => {
   it('projects the latest run per agent from ONE batched query', async () => {
     selectDistinctOnMock.mockReturnValueOnce(distinctChain([
       {
-        agentId: AGENT_ID, status: 'failed', findingsToReview: 0,
+        id: LAST_RUN_ID, orgId: LAST_RUN_ORG_ID, agentId: AGENT_ID, status: 'failed', findingsToReview: 0,
         queuedAt: new Date('2026-08-30T12:00:00.000Z'),
       },
     ]));
@@ -5115,6 +5162,9 @@ describe('GET /ai-agents', () => {
     const body = await res.json();
     expect(body.data[0]).toMatchObject({
       id: AGENT_ID,
+      // So that a link opens this run, in the organization it belongs to.
+      lastRunId: LAST_RUN_ID,
+      lastRunOrgId: LAST_RUN_ORG_ID,
       lastRunAt: '2026-08-30T12:00:00.000Z',
       lastRunStatus: 'failed',
     });
@@ -5127,6 +5177,8 @@ describe('GET /ai-agents', () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
+    expect(body.data[0].lastRunId).toBeNull();
+    expect(body.data[0].lastRunOrgId).toBeNull();
     expect(body.data[0].lastRunAt).toBeNull();
     expect(body.data[0].lastRunStatus).toBeNull();
     expect(body.data[0].lastRunFindingsToReview).toBeNull();

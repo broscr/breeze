@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // banner — a 403 is not a transient load failure, so the dashboard must say so.
 
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchWithAuthMock, registerOrgIdProvider: vi.fn(), useAuthStore: (select: (s: { user: null }) => unknown) => select({ user: null }) }));
+const viewer = vi.hoisted(() => ({ user: { id: 'viewer', permissions: [{ resource: '*', action: '*' }] } }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchWithAuthMock, registerOrgIdProvider: vi.fn(), useAuthStore: (select: (s: typeof viewer) => unknown) => select(viewer) }));
 vi.mock('../shared/OrgRequiredState', () => ({ OrgRequiredState: () => null }));
 vi.mock('./TierOverviewMatrix', () => ({ TierOverviewMatrix: () => <div data-testid="tier-matrix" /> }));
 vi.mock('./RateLimitStatus', () => ({ RateLimitStatus: () => <div data-testid="rate-limits" /> }));
@@ -17,6 +18,9 @@ vi.mock('./RejectionDenialLog', () => ({ RejectionDenialLog: () => <div data-tes
 vi.mock('./ScriptProposalsPanel', () => ({ ScriptProposalsPanel: () => <div data-testid="proposals-panel" /> }));
 
 import AiRiskDashboard from './AiRiskDashboard';
+
+// The tab strip shows as many tabs as fit; jsdom has no widths of its own.
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 4000 });
 
 const res = (status: number, body: unknown = {}) =>
   ({ ok: status >= 200 && status < 300, status, json: async () => body }) as Response;
@@ -32,7 +36,7 @@ describe('AiRiskDashboard - 403 access state (#6498)', () => {
     fetchWithAuthMock.mockResolvedValue(res(403, { error: 'Forbidden' }));
     render(<AiRiskDashboard />);
 
-    fireEvent.click(screen.getByRole('button', { name: /analytics/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /analytics/i }));
 
     await waitFor(() => expect(screen.getByTestId('ai-risk-analytics-denied')).toBeInTheDocument());
     expect(screen.queryByTestId('analytics-panel')).not.toBeInTheDocument();
@@ -52,7 +56,7 @@ describe('AiRiskDashboard - 403 access state (#6498)', () => {
     fetchWithAuthMock.mockResolvedValue(res(500, { error: 'boom' }));
     render(<AiRiskDashboard />);
 
-    fireEvent.click(screen.getByRole('button', { name: /analytics/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /analytics/i }));
 
     await waitFor(() => expect(screen.getByText(/failed to load tool executions/i)).toBeInTheDocument());
     expect(screen.queryByTestId('ai-risk-analytics-denied')).not.toBeInTheDocument();
@@ -78,7 +82,7 @@ describe('AiRiskDashboard - 403 access state (#6498)', () => {
     );
     render(<AiRiskDashboard />);
 
-    fireEvent.click(screen.getByRole('button', { name: /analytics/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /analytics/i }));
 
     await waitFor(() => expect(screen.getByTestId('analytics-panel')).toBeInTheDocument());
     expect(screen.queryByTestId('ai-risk-analytics-denied')).not.toBeInTheDocument();

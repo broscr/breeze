@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import './wideTabsTestKit';
 import '@/lib/i18n';
 
 // #14047: patch approvals and update ring writes are partner-wide, so the API
@@ -102,8 +103,9 @@ describe('PatchesPage without full organization access (canManagePartnerWide: fa
 
     const approve = screen.getByTestId('patch-bulk-approve');
     const decline = screen.getByTestId('patch-bulk-decline');
-    expect(approve).toBeDisabled();
-    expect(decline).toBeDisabled();
+    // Not `disabled`: the keyboard gets to them, and a press does nothing.
+    expect(approve).toHaveAttribute('aria-disabled', 'true');
+    expect(decline).toHaveAttribute('aria-disabled', 'true');
     expect(approve).toHaveAttribute('title', APPROVALS_HINT);
     expect(decline).toHaveAttribute('title', APPROVALS_HINT);
     expect(screen.getByTestId('patches-partner-wide-notice')).toHaveTextContent(APPROVALS_HINT);
@@ -203,7 +205,7 @@ describe('PatchesPage for an org-scope user with canManagePartnerWide: false', (
     // Org users already never see the rings tab; the new note is only for partner users.
     expect(screen.queryByTestId('patch-tab-rings')).toBeNull();
     expect(screen.queryByTestId('patches-partner-wide-notice')).toBeNull();
-    expect(screen.getByTestId('patch-bulk-approve')).not.toHaveAttribute('title');
+    expect(screen.getByTestId('patch-bulk-approve')).toHaveAttribute('title', 'Patch approvals are managed at the partner level');
 
     fireEvent.click(desktop().getByTestId('patch-row-patch-1-review'));
     expect(await screen.findByTestId('patch-approval-scope-notice')).toHaveTextContent(

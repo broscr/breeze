@@ -957,7 +957,12 @@ export default function SoftwareCatalog() {
               tabIndex={0}
               onClick={() => openPackage(item)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") openPackage(item);
+                // Only the card's own keys: one pressed on a button in it is that button's.
+                if (event.target !== event.currentTarget) return;
+                if (event.key !== "Enter" && event.key !== " ") return;
+                // Space would also scroll the page.
+                event.preventDefault();
+                openPackage(item);
               }}
             >
               <div className="flex items-start justify-between gap-3">
@@ -1056,8 +1061,6 @@ export default function SoftwareCatalog() {
                       event.stopPropagation();
                       setEditing(item);
                     }}
-                    // The card opens the record on Enter and Space.
-                    onKeyDown={(event) => event.stopPropagation()}
                     className="inline-flex h-9 items-center justify-center rounded-md border bg-background px-3 text-xs font-medium hover:bg-muted"
                   >
                     {i18n.t("common:actions.edit")}
@@ -1135,8 +1138,8 @@ export default function SoftwareCatalog() {
         >
           {/* Sticky header: identity + tabs + close */}
           <div className="border-b px-6 pt-5">
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-3">
                 {isBuiltinItem(selectedSoftware) ? (
                   <BuiltinIconTile size="lg" />
                 ) : (
@@ -1185,7 +1188,7 @@ export default function SoftwareCatalog() {
                 type="button"
                 onClick={() => leaveVersions(closePackage)}
                 aria-label={i18n.t("common:actions.close")}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-md border bg-background hover:bg-muted"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border bg-background hover:bg-muted"
               >
                 <X className="h-4 w-4" />
               </button>

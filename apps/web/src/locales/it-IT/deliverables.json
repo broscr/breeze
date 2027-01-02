@@ -90,11 +90,22 @@
     "instructionsHint": "Interno — mai mostrato al cliente.",
     "checklistTemplate": "Modello di checklist",
     "checklistTemplateNone": "Nessuno",
-    "checklistTemplateAllOrgs": "Tutte le org",
-    "checklistTemplateManage": "Gestisci i modelli di checklist"
+    "checklistTemplateAllOrgs": "Tutte le organizzazioni",
+    "checklistTemplateManage": "Gestisci i modelli di checklist",
+    "ownerNone": "Nessun responsabile",
+    "ownerHelp": "Il ticket di ogni occorrenza viene assegnato a questa persona, se ha accesso a questa organizzazione.",
+    "ownersFailed": "Impossibile caricare l’elenco delle persone. Il responsabile non cambia.",
+    "ticketCategoryNone": "Nessuna categoria",
+    "ticketCategoryHelp": "Il ticket di ogni occorrenza riceve questa categoria.",
+    "ticketCategoriesFailed": "Impossibile caricare le categorie dei ticket. La categoria non cambia.",
+    "choicesLoading": "Caricamento…",
+    "choiceInactive": "{{name}} (non attivo)",
+    "choiceUnlisted": "Scelta attuale (nome sconosciuto)",
+    "ownerUnusable": "{{name}} (non può accedere)"
   },
   "drawer": {
     "title": "Occorrenze",
+    "due": "Scadenza",
     "empty_one": "Nessuna occorrenza per ora. La prima viene pianificata {{count}} giorno prima della scadenza.",
     "empty_other": "Nessuna occorrenza per ora. La prima viene pianificata {{count}} giorni prima della scadenza.",
     "emptyWithDate_one": "Nessuna occorrenza per ora. La prima viene pianificata {{count}} giorno prima della scadenza ({{date}}).",
@@ -124,17 +135,23 @@
     "linkAgreementLoading": "Caricamento degli accordi firmati…",
     "linkAgreementPlaceholder": "Scegli un accordo firmato…",
     "linkAgreementEmpty": "Nessun accordo firmato per questa organizzazione.",
-    "link": "Collega"
+    "link": "Collega",
+    "reportRunNone": "Nessuna esecuzione del report",
+    "reportRunsLoading": "Caricamento delle esecuzioni dei report…",
+    "reportRunsEmpty": "Questa organizzazione non ha esecuzioni di report terminate utilizzabili come evidenza.",
+    "reportRunsCut": "Nell’elenco ci sono solo le esecuzioni più recenti.",
+    "reportRunsOlder": "Carica esecuzioni precedenti"
   },
   "evidence": {
     "reportRun": "Esecuzione del report",
     "document": "Documento",
-    "signedAgreement": "Accordo firmato",
-    "reportRunId": "ID dell'esecuzione del report"
+    "signedAgreement": "Accordo firmato"
   },
   "upcoming": {
     "title": "Prossimi 90 giorni",
-    "empty": "Nessuna scadenza nei prossimi 90 giorni."
+    "empty": "Nessuna scadenza nei prossimi 90 giorni.",
+    "showAll": "Mostra tutti ({{count}})",
+    "showLess": "Mostra meno"
   },
   "group": {
     "noContract": "Nessun contratto"
@@ -152,7 +169,9 @@
     "linkFailed": "Impossibile collegare il documento.",
     "libraryLoadFailed": "Impossibile caricare la libreria documenti.",
     "agreementsLoadFailed": "Impossibile caricare gli accordi firmati.",
-    "agreementsForbidden": "Non hai l’autorizzazione per visualizzare gli accordi firmati."
+    "agreementsForbidden": "Non hai l’autorizzazione per visualizzare gli accordi firmati.",
+    "reportRunsLoadFailed": "Impossibile caricare le esecuzioni dei report.",
+    "reportRunsForbidden": "Non hai l’autorizzazione per visualizzare le esecuzioni dei report."
   },
   "confirm": {
     "deactivate": "Disattivare {{name}}? Le occorrenze aperte verranno chiuse e non ne verranno pianificate di nuove.",
@@ -203,9 +222,9 @@
   },
   "templates": {
     "pageTitle": "Modelli di deliverable",
-    "pageDescription": "Definisci un livello di servizio una volta sola e applicalo a qualsiasi cliente. I set validi per tutto il partner sono disponibili per ogni organizzazione che gestisci.",
+    "pageDescription": "Definisci un livello di servizio una volta sola e applicalo a qualsiasi cliente. I set per tutte le organizzazioni sono disponibili per ogni organizzazione che gestisci.",
     "empty": "Nessun set di modelli ancora. Creane uno per definire un livello di servizio riutilizzabile per i tuoi clienti.",
-    "allOrganizations": "Tutte le org",
+    "allOrganizations": "Tutte le organizzazioni",
     "actions": {
       "newSet": "Nuovo set di modelli",
       "addItem": "Aggiungi deliverable",
@@ -238,7 +257,7 @@
     },
     "ownerScope": {
       "legend": "Per chi è questo set?",
-      "allOrganizations": "Tutte le organizzazioni (valido per tutto il partner)",
+      "allOrganizations": "Tutte le organizzazioni",
       "thisOrganizationOnly": "Solo questa organizzazione"
     },
     "apply": {
@@ -264,7 +283,7 @@
       "duplicateSetName": "Esiste già un set di modelli con questo nome.",
       "duplicateItemName": "Esiste già un elemento con questo nome nel set.",
       "daysRange": "Inserisci un numero intero di giorni da 0 a 365.",
-      "partnerWideDenied": "La gestione dei modelli validi per tutto il partner richiede l'accesso completo all'organizzazione partner.",
+      "partnerWideDenied": "La gestione dei modelli per tutte le organizzazioni richiede l'accesso completo all'organizzazione partner.",
       "loadFailed": "Impossibile caricare i set di modelli.",
       "saveFailed": "Impossibile salvare il set di modelli.",
       "deleteFailed": "Impossibile eliminare il set di modelli.",

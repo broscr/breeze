@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   Building2,
@@ -21,6 +21,8 @@ import {
   type LucideIcon
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Dialog } from '../shared/Dialog';
+import { requestDockFocus } from './dockFocus';
 import { useTranslation } from 'react-i18next';
 import { useKnownAutopayEnabled } from '../../lib/autopayVisibility';
 import { navigateTo } from '@/lib/navigation';
@@ -32,16 +34,21 @@ import { useAiStore } from '../../stores/aiStore';
 import { useJwtClaims } from '../../lib/authScope';
 import { getPartnersMe } from '../../lib/api/partnersMe';
 import { useFullPartnerAccess } from '../../lib/fullPartnerAccess';
-import { hasPermission } from '../../lib/permissions';
+import { hasPermission, usePermissions } from '../../lib/permissions';
+import { dialogInHash, setDevicesDialogHash } from '../devices/devicesDialogHash';
 import { currentSiteAddress } from '../../lib/siteAddress';
 import { isNavEntryVisible, searchPalette, type PaletteIndexHit } from '../../lib/paletteIndex';
 import { identifierLookup } from '../../lib/paletteIdentifiers';
+import { modifierKey } from '../../lib/keyboard/shortcutKeys';
 import { useHoldingAreaTriage } from '../../lib/holdingAreaAccess';
 import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import { useUiStore } from '../../stores/uiStore';
-import { useRecentsStore } from '../../stores/recentsStore';
+import { useRecentsStore, type RecentPage } from '../../stores/recentsStore';
+import { PALETTE_VIEWS } from '../../lib/palettePages';
+import { SETTINGS_CATALOG } from '../../lib/settingsCatalog';
+import { footerNav, navSections, topLevelNav } from './Sidebar';
 import { visibleTabs as visibleOrgRecordTabs } from '../organizations/record/orgRecordTabs';
-import { ticketStatusSchema, type FeatureKey } from '@breeze/shared';
+import { ticketStatusSchema, type FeatureKey, type PermissionAction, type PermissionResource } from '@breeze/shared';
 import type { NavGateContext } from '../../lib/navGates';
 import { isFeatureHiddenForViewer, isHrefHidden, usePreviewFeatures } from '../../lib/featureMaturity';
 
@@ -190,12 +197,14 @@ export type QuickAction = {
   icon: LucideIcon;
   /** Feature maturity registry key: a hidden key drops the action unless previewed. */
   feature?: FeatureKey;
+  /** Without this grant the page opens no such dialog, or cannot be read. */
+  permission?: { resource: PermissionResource; action: PermissionAction };
 };
 
 export const QUICK_ACTIONS: readonly QuickAction[] = [
-  { key: 'action:new-device', id: 'newDevice', href: '/devices', icon: Plus },
-  { key: 'action:run-script', id: 'runScript', href: '/scripts', icon: Terminal },
-  { key: 'action:manage-config-policies', id: 'alertRules', href: '/configuration-policies', icon: Bell },
+  { key: 'action:new-device', id: 'newDevice', href: '/devices#add-device', icon: Plus, permission: { resource: 'organizations', action: 'write' } },
+  { key: 'action:run-script', id: 'runScript', href: '/scripts', icon: Terminal, permission: { resource: 'scripts', action: 'read' } },
+  { key: 'action:manage-config-policies', id: 'alertRules', href: '/configuration-policies', icon: Bell, permission: { resource: 'devices', action: 'read' } },
   { key: 'action:keyboard-shortcuts', id: 'keyboardShortcuts', icon: Keyboard }
 ];
 
@@ -351,12 +360,15 @@ function usePartnerAiFlags(active: boolean): PartnerAiFlags {
   const mountedRef = useRef(true);
   const jwt = useJwtClaims();
   const isPartnerToken = jwt.status === 'resolved' && jwt.claims.scope === 'partner';
+  // The route also asks for organizations:read. While the rights are not known, the server decides.
+  const { permissions, can } = usePermissions();
+  const mayAsk = isPartnerToken && (!permissions || can('organizations', 'read'));
   useEffect(() => {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
   useEffect(() => {
-    if (!active || askedRef.current || !isPartnerToken) return;
+    if (!active || askedRef.current || !mayAsk) return;
     askedRef.current = true;
     getPartnersMe()
       .then((read) => {
@@ -382,7 +394,7 @@ function usePartnerAiFlags(active: boolean): PartnerAiFlags {
         askedRef.current = false;
         console.warn('[CommandPalette] reading partner AI flags failed', err);
       });
-  }, [active, isPartnerToken]);
+  }, [active, mayAsk]);
   return flags;
 }
 
@@ -406,6 +418,26 @@ const NO_ANSWER: SearchAnswer = {
 };
 
 const answerKey = (text: string, orgId: string | null, narrowed: boolean) => JSON.stringify([text, orgId, narrowed]);
+
+const pathnameOf = (path: string) => path.split('?')[0]!;
+
+/** One entry for one page: filters make no second one. The last visit stays; two records of one address with a name each do too. */
+function oncePerPage(pages: readonly RecentPage[]): RecentPage[] {
+  const once: RecentPage[] = [];
+  for (const page of pages) {
+    const at = once.findIndex((kept) => pathnameOf(kept.path) === pathnameOf(page.path) && (!kept.name || !page.name || kept.name === page.name));
+    if (at < 0) once.push(page);
+    else if (!once[at]!.name && page.name) once[at] = { ...once[at]!, name: page.name };
+  }
+  return once;
+}
+
+/** The menu's or the catalogue's name of a page that was remembered without a title, so with its address as one. */
+function listedName(path: string): { labelKey: string; name: string } | undefined {
+  const entry = [...topLevelNav, ...navSections.flatMap((section) => section.items), ...footerNav, ...SETTINGS_CATALOG, ...PALETTE_VIEWS]
+    .find(({ href }) => href === pathnameOf(path));
+  return entry?.labelKey ? { labelKey: entry.labelKey, name: entry.name } : undefined;
+}
 
 export default function CommandPalette() {
   const { t } = useTranslation(['common', 'pages', 'settings', 'organizations', 'tickets', 'billing', 'flows']);
@@ -464,6 +496,10 @@ export default function CommandPalette() {
   const inputRef = useRef<HTMLInputElement>(null);
   const activeRowRef = useRef<HTMLButtonElement>(null);
   const scrollToActiveRow = useRef(false);
+  const listId = useId();
+  const rowId = (key: string) => `${listId}-${key.replace(/\s/g, '_')}`;
+  /** The row that Tab is on, which is then the marked one. Null while the focus is elsewhere. */
+  const focusedRowKey = useRef<string | null>(null);
 
   const trimmedQuery = query.trim();
   const showQuickActions = trimmedQuery.length === 0;
@@ -476,7 +512,7 @@ export default function CommandPalette() {
 
   useEffect(() => {
     if (typeof navigator !== 'undefined') {
-      setModifierLabel(/mac/i.test(navigator.platform) ? 'Cmd' : 'Ctrl');
+      setModifierLabel(modifierKey());
     }
   }, []);
 
@@ -490,18 +526,11 @@ export default function CommandPalette() {
 
   useEffect(() => {
     if (open) return;
+    focusedRowKey.current = null;
     setQuery('');
     setDebouncedQuery('');
     setAnswer(NO_ANSWER);
     setActiveIndex(-1);
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const frame = requestAnimationFrame(() => {
-      inputRef.current?.focus();
-    });
-    return () => cancelAnimationFrame(frame);
   }, [open]);
 
   const handleSelectItem = useCallback(
@@ -525,7 +554,10 @@ export default function CommandPalette() {
           target.pathname === window.location.pathname &&
           target.search === window.location.search
         ) {
-          window.location.hash = target.hash;
+          // A dialog of the Devices page opens over the list as it is filtered.
+          const dialog = target.pathname === '/devices' ? dialogInHash(target.hash) : null;
+          if (dialog) setDevicesDialogHash(dialog);
+          else window.location.hash = target.hash;
           seedRouterHistoryState();
           return;
         }
@@ -536,7 +568,9 @@ export default function CommandPalette() {
   );
 
   const quickActionItems = useMemo<CommandItem[]>(() => {
-    const items: CommandItem[] = visibleQuickActions(QUICK_ACTIONS, previewFeatures).map((action) => ({
+    const items: CommandItem[] = visibleQuickActions(QUICK_ACTIONS, previewFeatures)
+      .filter(({ permission }) => !permission || hasPermission(permissions, permission.resource, permission.action))
+      .map((action) => ({
       key: action.key,
       title: t(/* i18n-dynamic */ `layout.search.actions.${action.id}`),
       description: t(/* i18n-dynamic */ `layout.search.actions.${action.id}Description`),
@@ -553,7 +587,11 @@ export default function CommandPalette() {
         key: 'action:ask-breeze-ai',
         title: t('layout.search.actions.askBreezeAi'),
         description: t('layout.search.actions.askBreezeAiDescription'),
-        onSelect: openAiPanel,
+        onSelect: () => {
+          void openAiPanel();
+          // On a page that holds the chat itself, its own field has the focus.
+          if (useAiStore.getState().isOpen) requestDockFocus();
+        },
         icon: MessageSquare,
         kind: 'action'
       });
@@ -569,11 +607,9 @@ export default function CommandPalette() {
       }
     }
     return items;
-  }, [canUseAi, openAiPanel, openShortcutsHelp, t, wispEnabled, previewFeatures]);
+  }, [canUseAi, openAiPanel, openShortcutsHelp, permissions, t, wispEnabled, previewFeatures]);
 
-  // Recents come from the shared store (sidebar shows the same devices). Pages
-  // carry their path as the description so two pages with one title (e.g. two
-  // organizations, both titled "Organization") stay distinguishable.
+  // Recents come from the shared store (sidebar shows the same devices).
   const recentDeviceItems = useMemo<CommandItem[]>(
     () =>
       recentDevices.map((device) => ({
@@ -590,17 +626,23 @@ export default function CommandPalette() {
   // A recent page under a hidden, un-previewed feature is not offered (#13308).
   const recentPageItems = useMemo<CommandItem[]>(
     () =>
-      recentPages.filter((page) => !isHrefHidden(page.path, previewFeatures)).map((page) => ({
-        key: `recent-page:${page.path}`,
-        // A detail page shows its item's name, with the page kind underneath
-        // instead of an id-laden path.
-        title: page.name ?? page.title,
-        description: page.name ? page.title : page.path,
-        href: page.path,
-        icon: Clock,
-        kind: 'recent'
-      })),
-    [recentPages, previewFeatures]
+      oncePerPage(recentPages.filter((page) => !isHrefHidden(page.path, previewFeatures))).flatMap((page) => {
+        const listed = page.title.startsWith('/') ? listedName(page.path) : undefined;
+        // An address is never the text: what has no other name is left out.
+        const title = !page.title.startsWith('/') ? page.title
+          : listed && t(/* i18n-dynamic */ listed.labelKey, { defaultValue: listed.name });
+        if (!page.name && !title) return [];
+        return [{
+          key: `recent-page:${page.path}`,
+          // A detail page shows its item's name, with the page kind underneath.
+          title: page.name ?? title!,
+          description: page.name ? title : undefined,
+          href: page.path,
+          icon: Clock,
+          kind: 'recent' as const
+        }];
+      }),
+    [recentPages, previewFeatures, t]
   );
 
   // Instant local matches while the server round-trip is still in flight.
@@ -617,7 +659,9 @@ export default function CommandPalette() {
 
   const localRecentMatches = useMemo<CommandItem[]>(() => {
     if (!trimmedQuery) return [];
-    return [...recentDeviceItems.filter(matchesQuery), ...recentPageItems.filter(matchesQuery)];
+    // A list is also found by its address (its filters), which is not shown; a named record is not, by its id.
+    const inAddress = (item: CommandItem) => !item.description && item.href?.toLowerCase().includes(trimmedQuery.toLowerCase());
+    return [...recentDeviceItems.filter(matchesQuery), ...recentPageItems.filter((item) => matchesQuery(item) || inAddress(item))];
   }, [matchesQuery, recentDeviceItems, recentPageItems, trimmedQuery]);
 
   // #10196: quick actions are searchable too ("breeze ai", "open wisp"). Built
@@ -999,6 +1043,15 @@ export default function CommandPalette() {
 
   const activeItemKey = selectableItems[activeIndex]?.key;
 
+  // An answer that arrives late can put rows above the one that Tab is on, or
+  // take it away: the mark stays on the row with the focus.
+  useLayoutEffect(() => {
+    if (!open || focusedRowKey.current === null) return;
+    const index = indexByKey.get(focusedRowKey.current);
+    if (index === undefined) inputRef.current?.focus();
+    else setActiveIndex(index);
+  }, [open, indexByKey]);
+
   // The list is higher than its box, on a phone more than elsewhere: the arrow
   // keys must not mark a row that nobody sees.
   useEffect(() => {
@@ -1022,7 +1075,7 @@ export default function CommandPalette() {
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      if ((event.metaKey || event.ctrlKey) && typeof event.key === 'string' && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         togglePalette();
       }
@@ -1047,6 +1100,8 @@ export default function CommandPalette() {
       }
       if (event.key === 'ArrowDown') {
         event.preventDefault();
+        // The field reads out the row that it names as marked.
+        inputRef.current?.focus();
         scrollToActiveRow.current = true;
         setActiveIndex((prev) =>
           selectableItems.length === 0 ? -1 : (prev + 1) % selectableItems.length
@@ -1054,6 +1109,7 @@ export default function CommandPalette() {
       }
       if (event.key === 'ArrowUp') {
         event.preventDefault();
+        inputRef.current?.focus();
         scrollToActiveRow.current = true;
         setActiveIndex((prev) =>
           selectableItems.length === 0
@@ -1103,16 +1159,8 @@ export default function CommandPalette() {
       </button>
 
       {open && (
-        <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-background/80 px-4 py-8"
-          onClick={closePalette}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="w-full max-w-2xl overflow-hidden rounded-lg border bg-card shadow-xl"
-            onClick={(event) => event.stopPropagation()}
-          >
+        <Dialog open onClose={closePalette} title={t('layout.search.prompt')} maxWidth="2xl" alignTop className="overflow-hidden">
+          <div onFocus={(event) => { focusedRowKey.current = (event.target as HTMLElement).dataset.rowKey ?? null; }}>
             <div className="flex items-center gap-3 border-b px-4 py-3">
               <Search className="h-4 w-4 text-muted-foreground" />
               <input
@@ -1121,6 +1169,10 @@ export default function CommandPalette() {
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={t('layout.search.placeholder')}
+                aria-label={t('layout.search.placeholder')}
+                aria-autocomplete="list"
+                aria-controls={sections.length > 0 ? listId : undefined}
+                aria-activedescendant={activeItemKey ? rowId(activeItemKey) : undefined}
                 className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-hidden"
               />
               <span className="rounded border px-2 py-0.5 text-[11px] font-semibold uppercase text-foreground/70">
@@ -1154,7 +1206,7 @@ export default function CommandPalette() {
               )}
 
               {errorMessage && (
-                <div className="px-4 py-3 text-sm text-destructive">
+                <div role="alert" className="px-4 py-3 text-sm text-destructive">
                   {errorMessage}
                 </div>
               )}
@@ -1167,23 +1219,29 @@ export default function CommandPalette() {
 
               {/* Rendered while loading too: local recent matches are already
                   selectable, so they must stay visible under the spinner. */}
+              {sections.length > 0 && (
+              <div id={listId} role="listbox" aria-label={t('layout.search.prompt')} className="border-t first:border-t-0">
               {sections.map((section) => (
-                  <div key={section.id} data-testid={`palette-section-${section.id}`} className="border-t first:border-t-0">
+                  <div key={section.id} role="group" aria-labelledby={`${listId}-section-${section.id}`} data-testid={`palette-section-${section.id}`} className="border-t first:border-t-0">
                     <div
+                      id={`${listId}-section-${section.id}`}
+                      role="presentation"
                       data-testid="palette-section-heading"
                       className="flex items-center gap-2 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
                     >
                       <section.icon className="h-4 w-4" />
                       {t(/* i18n-dynamic */ section.labelKey ?? `layout.search.sections.${section.id}`, { defaultValue: section.label })}
                     </div>
-                    <div className="space-y-1 px-2 pb-2">
+                    <div role="presentation" className="space-y-1 px-2 pb-2">
                       {section.items.map((item) => {
                         const isActive = item.key === activeItemKey;
                         const itemIndex = indexByKey.get(item.key) ?? -1;
                         return (
+                          <div key={item.key} id={rowId(item.key)} role="option" aria-selected={isActive}>
                           <button
-                            key={item.key}
                             type="button"
+                            data-row-key={item.key}
+                            onFocus={() => setActiveIndex(itemIndex)}
                             data-testid={item.subResult ? 'palette-sub-result' : undefined}
                             ref={isActive ? activeRowRef : undefined}
                             // Not onMouseEnter: that also fires when the list scrolls under
@@ -1191,6 +1249,7 @@ export default function CommandPalette() {
                             onMouseMove={() => {
                               if (itemIndex >= 0) {
                                 setActiveIndex(itemIndex);
+                                if (focusedRowKey.current !== null && focusedRowKey.current !== item.key) inputRef.current?.focus();
                               }
                             }}
                             onClick={() => handleSelectItem(item)}
@@ -1250,11 +1309,14 @@ export default function CommandPalette() {
                               </kbd>
                             )}
                           </button>
+                          </div>
                         );
                       })}
                     </div>
                   </div>
                 ))}
+              </div>
+              )}
 
               {/* Always there while searching: a live region has to exist before its text changes. */}
               {showResults && (
@@ -1302,7 +1364,7 @@ export default function CommandPalette() {
               <span>{t('layout.search.closeHint')}</span>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
     </>
   );

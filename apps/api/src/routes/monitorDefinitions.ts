@@ -4,7 +4,7 @@ import { policyAwareMonitorEventLogWarnings } from '../services/monitorEventLogW
 import { monitorConversionRoutes } from './monitorDefinitions.conversion';
 import { registerMonitorDefinitionBulkRoutes } from './monitorDefinitionsBulk';
 import { z } from 'zod';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { zValidator } from '../lib/validation';
 import { db } from '../db';
 import {
@@ -36,6 +36,7 @@ import {
 import { buildCompiledCondition } from '../services/monitors/monitorCompiler';
 import { MONITOR_KIND_SPECS } from '../services/monitors/kinds';
 import { resolveMonitorsForDevices } from '../services/monitors/monitorBatchResolver';
+import { readMonitorCoverage } from '../services/monitors/monitorCoverage';
 import {
   monitorsLinkSettings,
   readMonitorsLink,
@@ -177,6 +178,29 @@ monitorDefinitionRoutes.get('/kinds', requireScope('organization', 'partner', 's
       messageTemplate: spec.messageTemplate,
     })),
   }),
+);
+
+const coverageQuerySchema = z.object({
+  orgId: z.string().guid().optional(),
+  siteId: z.string().guid().optional(),
+  monitors: z.enum(['all', 'recommended']).default('all'),
+});
+
+// GET /monitors/coverage — for each organization of the caller that has a device they see: is a
+// monitor in force there? Only yes, no or unknown. Declared BEFORE /:id, like /kinds.
+monitorDefinitionRoutes.get(
+  '/coverage',
+  requireScope('organization', 'partner', 'system'),
+  requireAlertRead,
+  zValidator('query', coverageQuerySchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const { orgId, siteId, monitors } = c.req.valid('query');
+    if (orgId && !auth.canAccessOrg(orgId)) {
+      return c.json({ error: 'Access to this organization denied' }, 403);
+    }
+    return c.json({ data: await readMonitorCoverage(auth, { orgId, siteId, recommendedOnly: monitors === 'recommended' }) });
+  },
 );
 
 /**
@@ -444,22 +468,24 @@ monitorDefinitionRoutes.post(
         return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
       }
 
+      const { level, targetId } = body.createPolicyFor;
+
       // The assignment target is client-supplied: validate it against the
       // policy's own ownership axis and against the caller's site allowlist,
       // exactly as POST /configuration-policies/:id/assignments does. Without
       // this the route accepts a dangling or out-of-scope target silently.
       const targetValidation = await validateAssignmentTarget(
         { orgId: owner.orgId ?? null, partnerId: owner.partnerId ?? null },
-        body.createPolicyFor.level,
-        body.createPolicyFor.targetId,
+        level,
+        targetId,
       );
       if (!targetValidation.valid) {
         return c.json({ error: targetValidation.error }, 403);
       }
       const siteAuth = await authorizeAssignmentTarget(
         auth,
-        body.createPolicyFor.level,
-        body.createPolicyFor.targetId,
+        level,
+        targetId,
       );
       if (!siteAuth.valid) {
         return c.json({ error: siteAuth.error }, 403);
@@ -472,7 +498,7 @@ monitorDefinitionRoutes.post(
           auth.user.id,
         );
         if (!policy) throw new Error('Failed to create configuration policy');
-        await assignPolicy(policy.id, body.createPolicyFor.level, body.createPolicyFor.targetId, 0, auth.user.id);
+        await assignPolicy(policy.id, level, targetId, 0, auth.user.id);
         return policy;
       });
       configPolicyId = created.id;
@@ -480,7 +506,6 @@ monitorDefinitionRoutes.post(
       // The entries POST /configuration-policies and its assignments route
       // write (#15859). The assignment's entry names the organization that the
       // policy now reaches, also when the policy itself belongs to the partner.
-      const { level, targetId } = body.createPolicyFor;
       const policyEntry = {
         resourceType: 'configuration_policy',
         resourceId: created.id,
@@ -631,7 +656,12 @@ monitorDefinitionRoutes.delete(
   },
 );
 
+/** How many devices one answer of `GET /:id/devices` looks at. */
+const MAX_DEVICE_CANDIDATES = 1000;
+
 // GET /monitors/:id/devices — which devices this monitor actually resolves to.
+// `hasMore`: there are more devices than were looked at. Not the same as a full
+// answer, because a device that was looked at and is not covered is left out.
 monitorDefinitionRoutes.get(
   '/:id/devices',
   requireScope('organization', 'partner', 'system'),
@@ -654,7 +684,7 @@ monitorDefinitionRoutes.get(
         eq(configPolicyFeatureLinks.id, configPolicyMonitors.featureLinkId),
       )
       .where(eq(configPolicyMonitors.monitorId, monitor.id));
-    if (attachingPolicies.length === 0) return c.json({ data: [] });
+    if (attachingPolicies.length === 0) return c.json({ data: [], hasMore: false });
 
     const policyIds = [...new Set(attachingPolicies.map((p) => p.configPolicyId))];
     const children = await db
@@ -667,7 +697,7 @@ monitorDefinitionRoutes.get(
       .select({ level: configPolicyAssignments.level, targetId: configPolicyAssignments.targetId })
       .from(configPolicyAssignments)
       .where(inArray(configPolicyAssignments.configPolicyId, allPolicyIds));
-    if (assignments.length === 0) return c.json({ data: [] });
+    if (assignments.length === 0) return c.json({ data: [], hasMore: false });
 
     const byLevel = (level: string) =>
       assignments.filter((a) => a.level === level).map((a) => a.targetId);
@@ -695,16 +725,19 @@ monitorDefinitionRoutes.get(
         )}))`,
       );
     }
-    if (deviceConditions.length === 0) return c.json({ data: [] });
+    if (deviceConditions.length === 0) return c.json({ data: [], hasMore: false });
 
     // Site axis: RLS does not defend it, so a site-restricted caller is narrowed
     // here, inside the query — filtering after the LIMIT would silently drop
     // in-scope devices. `undefined` = unrestricted; `[]` = no site at all.
     const allowedSiteIds = auth.allowedSiteIds;
-    if (allowedSiteIds?.length === 0) return c.json({ data: [] });
+    if (allowedSiteIds?.length === 0) return c.json({ data: [], hasMore: false });
 
-    const candidates = await db
-      .select({ id: devices.id, hostname: devices.hostname, displayName: devices.displayName })
+    const found = await db
+      .select({
+        id: devices.id, hostname: devices.hostname, displayName: devices.displayName,
+        orgId: devices.orgId,
+      })
       .from(devices)
       .where(
         and(
@@ -713,7 +746,11 @@ monitorDefinitionRoutes.get(
           sql`(${sql.join(deviceConditions, sql` OR `)})`,
         ),
       )
-      .limit(1000);
+      // By the name that `deviceName` gives, so that two reads look at the same devices.
+      .orderBy(sql`lower(coalesce(nullif(${devices.displayName}, ''), ${devices.hostname}))`, asc(devices.id))
+      .limit(MAX_DEVICE_CANDIDATES + 1);
+    const hasMore = found.length > MAX_DEVICE_CANDIDATES;
+    const candidates = hasMore ? found.slice(0, MAX_DEVICE_CANDIDATES) : found;
 
     // #5290 — one indexed read of the operational state for the whole monitor,
     // merged onto the resolved devices below. A pair with no state row has
@@ -738,6 +775,7 @@ monitorDefinitionRoutes.get(
       data.push({
         deviceId: device.id,
         deviceName: device.displayName || device.hostname,
+        orgId: device.orgId,
         enabled: match.enabled,
         overrides: match.overrides,
         sourcePolicyId: match.sourcePolicyId,
@@ -756,7 +794,7 @@ monitorDefinitionRoutes.get(
       });
     }
 
-    return c.json({ data });
+    return c.json({ data, hasMore });
   },
 );
 

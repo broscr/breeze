@@ -444,6 +444,14 @@ describe('ThirdPartyCatalog', () => {
     expect((screen.getByTestId('catalog-editor-vendor') as HTMLInputElement).value).toBe('Mozilla');
   });
 
+  it('opens an entry with its stored ecosystem (#14905)', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ items: [{ ...sampleItems[0]!, osvEcosystem: 'npm' }], total: 1 }));
+    render(<ThirdPartyCatalog />);
+    await listRow('catalog', '1');
+    await pressRowAction('catalog', '1', 'edit');
+    expect((screen.getByTestId('catalog-editor-ecosystem') as HTMLSelectElement).value).toBe('npm');
+  });
+
   it('POSTs new entry when editor submitted', async () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -567,7 +575,7 @@ describe('ThirdPartyCatalog', () => {
     render(<ThirdPartyCatalog />);
 
     const state = await screen.findByTestId('catalog-requires-platform-admin');
-    expect(state.textContent).toMatch(/Platform-admin access required/i);
+    expect(state.textContent).toContain('Only platform administrators can open this page.');
 
     // Generic "Failed to load catalog" red banner must NOT appear in this state
     // — that's the whole point of the issue.
@@ -592,7 +600,7 @@ describe('ThirdPartyCatalog', () => {
     render(<ThirdPartyCatalog />);
 
     const state = await screen.findByTestId('catalog-requires-platform-admin');
-    expect(state.textContent).toMatch(/Platform-admin access required/i);
+    expect(state.textContent).toContain('Only platform administrators can open this page.');
     expect(screen.queryByText(/Failed to load catalog/i)).toBeNull();
   });
 

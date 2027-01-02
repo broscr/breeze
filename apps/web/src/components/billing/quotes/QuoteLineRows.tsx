@@ -3,7 +3,7 @@
 // see quoteEditorShared.tsx for the shared save-language plumbing.
 import type { TFunction } from 'i18next';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FocusEvent, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, ChevronRight, GripVertical, Loader2, MoreHorizontal, Sparkles } from 'lucide-react';
 import '../../../lib/i18n';
@@ -24,6 +24,7 @@ import {
   type QuoteLineRecurrence,
   formatMoney,
   formatQuantity,
+  quantityText,
   lineTaxAmount,
   lineTitle,
   lineBlurb,
@@ -83,6 +84,18 @@ export function filterMoneyChars(raw: string): string {
   return out;
 }
 
+/**
+ * The typed amount, or null when nothing of what was typed belongs to one: over a selected
+ * amount, a letter would leave an empty field. The old amount then stays, and stays selected:
+ * React puts it back without the selection, and "$30" over 25 became 2530.
+ */
+function typedAmount({ currentTarget: field }: ChangeEvent<HTMLInputElement>): string | null {
+  const kept = filterMoneyChars(field.value);
+  if (kept !== '' || field.value === '') return kept;
+  queueMicrotask(() => field.select());
+  return null;
+}
+
 /** What is wrong with a typed amount, as the server judges it, or null. */
 export function moneyError(raw: string, belowZero: string, tooManyDecimals: string): string | null {
   const n = Number(raw);
@@ -93,6 +106,16 @@ export function moneyError(raw: string, belowZero: string, tooManyDecimals: stri
 // The same characters for markup, which is derived from price/cost and CAN
 // legitimately be negative (a line priced below cost is a real loss, not a typo).
 export const filterPercentChars = filterMoneyChars;
+
+/** Why a value was refused. The region stays in the page, so that the text that
+ *  comes into it is read out; the field points at `id`. */
+export function FieldRefusal({ id, text, className = '' }: { id: string; text?: string | null; className?: string }) {
+  return (
+    <div role="alert">
+      {text && <p id={id} data-testid={id} className={`text-xs text-destructive ${className}`}>{text}</p>}
+    </div>
+  );
+}
 
 // Horizontal chrome (padding + border, both sides) of the two input shapes the
 // money/percent fields use. `box-sizing: border-box` (Tailwind preflight) makes
@@ -365,10 +388,10 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
     <div className="mt-1 space-y-1 text-xs text-muted-foreground" data-testid={`quote-line-device-set-summary-${line.id}`}>
       <div className="flex flex-wrap items-center gap-2">
         <span>{t('quotes.editor.deviceSet.autoSummary', { count: formatQuantity(line.quantity), set: noun })}</span>
-        {drifted && <span className="rounded-full bg-warning/15 px-2 py-0.5 text-warning-foreground" data-testid={`quote-line-device-set-drift-${line.id}`}>{t('quotes.editor.deviceSet.driftChip', { stored: formatQuantity(line.quantity), live: live.billed })}</span>}
+        {drifted && <span className="rounded-full bg-warning/15 px-2 py-0.5 text-warning-ink" data-testid={`quote-line-device-set-drift-${line.id}`}>{t('quotes.editor.deviceSet.driftChip', { stored: formatQuantity(line.quantity), live: live.billed })}</span>}
         {(drifted || estimateFailed) && editable && <button type="button" onClick={() => void refreshCounts()} className="font-medium text-primary hover:underline" data-testid={`quote-line-device-set-refresh-${line.id}`}>{t('quotes.editor.deviceSet.refresh')}</button>}
       </div>
-      {estimateFailed && <p role="alert" className="text-warning-foreground" data-testid={`quote-line-device-set-estimate-error-${line.id}`}>{t('quotes.editor.deviceSet.estimateError')}</p>}
+      {estimateFailed && <p role="alert" className="text-warning-foreground dark:text-warning" data-testid={`quote-line-device-set-estimate-error-${line.id}`}>{t('quotes.editor.deviceSet.estimateError')}</p>}
       {editable && pickerList?.status === 'error' && (
         <ReadFailed
           testId={`quote-line-device-set-picker-error-${line.id}`}
@@ -376,8 +399,8 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
           onRetry={pickerList.retry}
         />
       )}
-      {line.descriptorUnresolved && line.contractLineType === 'per_device_group' && <p className="text-warning-foreground" data-testid={`quote-line-device-set-orphan-${line.id}`}>{t('quotes.editor.deviceSet.groupDeleted', { name: line.deviceGroupName ?? '' })}</p>}
-      {line.descriptorUnresolved && line.contractLineType !== 'per_device_group' && <p className="text-warning-foreground" data-testid={`quote-line-device-set-orphan-${line.id}`}>{t('quotes.editor.deviceSet.siteDeleted', { name: line.siteName ?? '' })}</p>}
+      {line.descriptorUnresolved && line.contractLineType === 'per_device_group' && <p className="text-warning-foreground dark:text-warning" data-testid={`quote-line-device-set-orphan-${line.id}`}>{t('quotes.editor.deviceSet.groupDeleted', { name: line.deviceGroupName ?? '' })}</p>}
+      {line.descriptorUnresolved && line.contractLineType !== 'per_device_group' && <p className="text-warning-foreground dark:text-warning" data-testid={`quote-line-device-set-orphan-${line.id}`}>{t('quotes.editor.deviceSet.siteDeleted', { name: line.siteName ?? '' })}</p>}
       <p>{t('quotes.editor.deviceSet.typeLocked')}</p>
       {editable && line.contractLineType === 'per_device_group' && (
         <label className="block">{t('quotes.editor.deviceSet.groupLabel')}
@@ -436,6 +459,22 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
   );
 }
 
+/**
+ * Whether a money field has the focus. It shows "$100.00" at rest and "100.00"
+ * while it is edited, and that new value drops the selection that Tab made: a
+ * typed 150 read "100.00150". So a field that was entered with all of it selected
+ * is selected again with the new value, before the next key. A click is not.
+ */
+function useMoneyFocus(field: RefObject<HTMLInputElement | null>) {
+  const [focus, setFocus] = useState<'none' | 'cursor' | 'all'>('none');
+  useLayoutEffect(() => { if (focus === 'all') field.current?.select(); }, [focus, field]);
+  const enter = (e: FocusEvent<HTMLInputElement>) => {
+    const { value, selectionStart, selectionEnd } = e.currentTarget;
+    setFocus(value !== '' && selectionStart === 0 && selectionEnd === value.length ? 'all' : 'cursor');
+  };
+  return [focus !== 'none', enter, () => setFocus('none')] as const;
+}
+
 // The ghost row: an always-ready entry row at the foot of every pricing table.
 // Type a name, Tab through qty/price/cadence, press Enter — the line commits
 // and focus returns to the name for the next one. This is the fast lane for the
@@ -453,47 +492,47 @@ export function GhostRow({ blockId, busy, currency, onAdd, colSpan }: {
   const [name, setName] = useState('');
   const [qty, setQty] = useState('1');
   const [price, setPrice] = useState('');
-  const [priceFocused, setPriceFocused] = useState(false);
   const [rec, setRec] = useState<QuoteLineRecurrence>('one_time');
-  const [error, setError] = useState<string | null>(null);
+  const [refused, setRefused] = useState<{ field: 'qty' | 'price'; text: string } | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
+  const qtyRef = useRef<HTMLInputElement>(null);
+  const priceRef = useRef<HTMLInputElement>(null);
+  const [priceFocused, enterPrice, leavePrice] = useMoneyFocus(priceRef);
+  const errorId = `quote-ghost-error-${blockId}`;
   useUnsavedForm(!busy && (hasText(name) || isTyped(qty, 1) || isTyped(price, 0)));
 
   const commit = async () => {
+    if (busy) return;
     if (!name.trim()) return; // nothing typed — Enter is a no-op, not an error
     const qtyNum = Number(qty);
     if (!Number.isFinite(qtyNum) || qtyNum <= 0 || !Number.isInteger(qtyNum)) {
-      setError(t('quotes.editor.errors.quantityWholeGreaterThanZero'));
+      setRefused({ field: 'qty', text: t('quotes.editor.errors.quantityWholeGreaterThanZero') });
+      qtyRef.current?.focus();
       return;
     }
     const priceProblem = moneyError(price, t('quotes.editor.errors.unitPriceZeroOrMore'), t('quotes.editor.errors.atMostTwoDecimals'));
     if (priceProblem) {
-      setError(priceProblem);
+      setRefused({ field: 'price', text: priceProblem });
+      priceRef.current?.focus();
       return;
     }
-    setError(null);
+    setRefused(null);
+    const from = document.activeElement;
     const ok = await onAdd({
       name, description: '', quantity: qty, unitPrice: price.trim() === '' ? '0' : price,
       cost: '', sku: '', partNumber: '', taxable: false, recurrence: rec, saveToCatalog: false,
     });
     if (ok) {
       setName(''); setQty('1'); setPrice(''); setRec('one_time');
-      // Refocus after React re-enables the input: the field is disabled during
-      // the save (which also DROPS focus — disabling the focused element moves
-      // focus to <body>), and the busy=false re-render lands async. Retry over
-      // a few frames until the node is focusable again.
-      const refocus = (tries: number) => {
-        const el = nameRef.current;
-        if (el && !el.disabled) { el.focus(); return; }
-        if (tries > 0) requestAnimationFrame(() => refocus(tries - 1));
-      };
-      requestAnimationFrame(() => refocus(10));
+      // On to the next line, unless the person went elsewhere during the save.
+      const at = document.activeElement;
+      if (!at || at === document.body || at === from) nameRef.current?.focus();
     }
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') { e.preventDefault(); void commit(); }
   };
-  const ghostField = 'h-9 rounded-md border border-transparent bg-transparent transition-colors hover:border-border focus:border-border focus:outline-hidden disabled:opacity-60';
+  const ghostField = 'h-9 rounded-md border border-transparent bg-transparent transition-colors hover:border-border focus:border-border focus:outline-hidden read-only:opacity-60 aria-disabled:opacity-60';
 
   // An untouched ghost row is a single quiet affordance: only the name field
   // shows until the user types a name or focuses into the row — then the
@@ -521,9 +560,9 @@ export function GhostRow({ blockId, busy, currency, onAdd, colSpan }: {
             ref={nameRef}
             type="text"
             value={name}
-            onChange={(e) => { setName(e.target.value); setError(null); }}
+            onChange={(e) => { setName(e.target.value); setRefused(null); }}
             onKeyDown={onKeyDown}
-            disabled={busy}
+            readOnly={busy}
             placeholder={t('quotes.editor.ghost.placeholder')}
             aria-label={t('quotes.editor.ghost.nameAria')}
             title={name || undefined}
@@ -533,43 +572,49 @@ export function GhostRow({ blockId, busy, currency, onAdd, colSpan }: {
         </td>
         <td className="px-1.5 py-1.5 text-right">
           <input
+            ref={qtyRef}
             type="number" min="1" step="1"
             value={qty}
-            onChange={(e) => { setQty(e.target.value); setError(null); }}
+            onChange={(e) => { setQty(e.target.value); setRefused(null); }}
             onKeyDown={onKeyDown}
-            disabled={busy}
+            readOnly={busy}
+            aria-invalid={refused?.field === 'qty' ? true : undefined}
+            aria-describedby={refused?.field === 'qty' ? errorId : undefined}
             // The new-line row and every persisted row used to share the bare
             // "Quantity" label, so a screen reader's form-controls list read as
             // N identical entries with nothing to tell them apart (#2151). The
             // ghost row names itself; persisted rows name their item below.
             aria-label={t('quotes.editor.ghost.quantityAria')}
             data-testid={`quote-ghost-qty-${blockId}`}
-            className={`${ghostField} w-14 px-2 text-right text-sm tabular-nums ${active ? '' : 'hidden'}`}
+            className={`${ghostField} w-14 px-2 text-right text-sm tabular-nums aria-invalid:border-destructive ${active ? '' : 'hidden'}`}
           />
         </td>
         <td className="px-1.5 py-1.5 text-right">
           <input
+            ref={priceRef}
             type="text" inputMode="decimal"
             value={ghostPriceDisplay}
-            onFocus={() => setPriceFocused(true)}
-            onChange={(e) => { setPrice(filterMoneyChars(e.target.value)); setError(null); }}
-            onBlur={() => setPriceFocused(false)}
+            onFocus={enterPrice}
+            onChange={(e) => { const typed = typedAmount(e); if (typed === null) return; setPrice(typed); setRefused(null); }}
+            onBlur={() => leavePrice()}
             onKeyDown={onKeyDown}
-            disabled={busy}
+            readOnly={busy}
+            aria-invalid={refused?.field === 'price' ? true : undefined}
+            aria-describedby={refused?.field === 'price' ? errorId : undefined}
             placeholder="0.00"
             aria-label={t('quotes.editor.ghost.unitPriceAria')}
             data-testid={`quote-ghost-price-${blockId}`}
             style={{ width: growWidth(ghostPriceDisplay, 6, 18, MONEY_INPUT_PAD_X) }}
-            className={`${ghostField} px-2 text-right text-sm tabular-nums ${active ? '' : 'hidden'}`}
+            className={`${ghostField} px-2 text-right text-sm tabular-nums aria-invalid:border-destructive ${active ? '' : 'hidden'}`}
           />
           <select
             value={rec}
-            onChange={(e) => setRec(e.target.value as QuoteLineRecurrence)}
+            onChange={(e) => { if (!busy) setRec(e.target.value as QuoteLineRecurrence); }}
             onKeyDown={onKeyDown}
-            disabled={busy}
+            aria-disabled={busy}
             aria-label={t('quotes.editor.line.billingFrequencyAria')}
             data-testid={`quote-ghost-recurrence-${blockId}`}
-            className={`ml-auto mt-1 h-7 w-24 rounded-md border border-transparent bg-transparent py-0 pl-2 pr-6 text-xs text-muted-foreground transition-colors hover:border-border focus:border-border focus:outline-hidden disabled:opacity-60 ${active ? 'block' : 'hidden'}`}
+            className={`ml-auto mt-1 h-7 w-24 rounded-md border border-transparent bg-transparent py-0 pl-2 pr-6 text-xs text-muted-foreground transition-colors hover:border-border focus:border-border focus:outline-hidden aria-disabled:opacity-60 ${active ? 'block' : 'hidden'}`}
           >
             <option value="one_time">{t('quotes.editor.recurrence.one_time')}</option>
             <option value="monthly">{t('quotes.editor.recurrence.monthly')}</option>
@@ -581,9 +626,9 @@ export function GhostRow({ blockId, busy, currency, onAdd, colSpan }: {
             <button
               type="button"
               onClick={() => void commit()}
-              disabled={busy}
+              aria-disabled={busy}
               data-testid={`quote-ghost-add-${blockId}`}
-              className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs font-medium hover:bg-muted disabled:opacity-50"
+              className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs font-medium hover:bg-muted aria-disabled:opacity-50"
             >
               {busy && <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />}
               {t('quotes.editor.ghost.add')}
@@ -592,13 +637,11 @@ export function GhostRow({ blockId, busy, currency, onAdd, colSpan }: {
         </td>
         <td className="px-1.5 py-1.5" />
       </tr>
-      {error && (
-        <tr className="border-0">
-          <td colSpan={colSpan} className="px-1.5 pb-1.5">
-            <p className="text-xs text-destructive" data-testid={`quote-ghost-error-${blockId}`}>{error}</p>
-          </td>
-        </tr>
-      )}
+      <tr className="border-0">
+        <td colSpan={colSpan} className={refused ? 'px-1.5 pb-1.5' : 'p-0'}>
+          <FieldRefusal id={errorId} text={refused?.text} />
+        </td>
+      </tr>
     </>
   );
 }
@@ -651,7 +694,7 @@ export function ReadonlyLineRow({ line: l, quoteId, currency, taxRate, isFirst, 
             </div>
           </div>
         </td>
-        <td className="px-1.5 py-2 text-right tabular-nums">{formatQuantity(l.quantity)}</td>
+        <td className="px-1.5 py-2 text-right tabular-nums">{quantityText(l.quantity)}</td>
         <td className="whitespace-nowrap px-1.5 py-2 text-right tabular-nums">
           {formatMoney(l.unitPrice, currency)}{suffix && <span className="text-xs text-muted-foreground">{suffix}</span>}
         </td>
@@ -787,8 +830,10 @@ export function EditableLineRow({
   // growWidth helpers above. An in-flight field error keeps the RAW string
   // visible even unfocused, so a rejected entry stays legible to correct rather
   // than collapsing into a misleading "$0.00".
-  const [priceFocused, setPriceFocused] = useState(false);
-  const [costFocused, setCostFocused] = useState(false);
+  const priceInputRef = useRef<HTMLInputElement>(null);
+  const [priceFocused, enterPrice, leavePrice] = useMoneyFocus(priceInputRef);
+  const costInputRef = useRef<HTMLInputElement>(null);
+  const [costFocused, enterCost, leaveCost] = useMoneyFocus(costInputRef);
   // recurrence/taxable are committed on change (not blur); keep them in local
   // state so the control updates instantly rather than lagging until the
   // refresh() round-trip lands, and revert if the save fails.
@@ -1007,6 +1052,7 @@ export function EditableLineRow({
   const costValid = moneyError(cost, 'invalid', 'invalid') === null;
   const effQty = qtyValid ? qty : line.quantity;
   const effPrice = priceValid ? price : line.unitPrice;
+  const draftCost = costValid ? cost || null : line.unitCost;
   const totalDiverged = Number(effQty) !== Number(line.quantity) || Number(effPrice) !== Number(line.unitPrice);
 
   // The row's Total/Tax use the SAME shared cents math as the rail
@@ -1027,7 +1073,8 @@ export function EditableLineRow({
   const markupFocused = useRef(false);
   const [markupInput, setMarkupInput] = useState(markupStr);
   useEffect(() => { if (!markupFocused.current) setMarkupInput(markupStr); }, [markupStr]);
-  const netCents = cost.trim() === ''
+  // "-" or "." alone is a cost being typed: no amount yet, and no reason to fail.
+  const netCents = cost.trim() === '' || !costValid
     ? null
     : toCents(computeLineTotal(effQty, effPrice, currency)) - toCents(computeLineTotal(effQty, cost, currency));
   // "No cost known" is not a cost of 0, although both are 0 as numbers.
@@ -1083,7 +1130,6 @@ export function EditableLineRow({
   // open, and focus the cost input. `rowRef` anchors the scroll; `costInputRef`
   // is the focus target.
   const rowRef = useRef<HTMLTableRowElement>(null);
-  const costInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!revealRequest || revealRequest.lineId !== line.id) return;
     setInternalOpen(true);
@@ -1112,9 +1158,9 @@ export function EditableLineRow({
   const diverged = totalDiverged || taxable !== line.taxable || rec !== line.recurrence || costDirty || depositEligibleDirty;
   useEffect(() => {
     onDraft(line.id, diverged
-      ? { quantity: String(effQty), unitPrice: String(effPrice), unitCost: cost || null, taxable, customerVisible: line.customerVisible, recurrence: rec, depositEligible, itemType: line.itemType ?? null }
+      ? { quantity: String(effQty), unitPrice: String(effPrice), unitCost: draftCost, taxable, customerVisible: line.customerVisible, recurrence: rec, depositEligible, itemType: line.itemType ?? null }
       : null);
-  }, [onDraft, line.id, line.customerVisible, line.itemType, diverged, effQty, effPrice, cost, taxable, rec, depositEligible]);
+  }, [onDraft, line.id, line.customerVisible, line.itemType, diverged, effQty, effPrice, draftCost, taxable, rec, depositEligible]);
   // Clear this row's draft when it unmounts (e.g. removed) so the rail doesn't
   // keep a phantom override.
   useEffect(() => () => onDraft(line.id, null), [onDraft, line.id]);
@@ -1162,7 +1208,9 @@ export function EditableLineRow({
     const n = Number(price);
     priceEdited.current = false;
     if (n === Number(line.unitPrice)) { setPrice(line.unitPrice); setFieldError('price', null); return; } // unchanged — silent
-    const problem = moneyError(price, t('quotes.editor.errors.unitPriceZeroOrMore'), t('quotes.editor.errors.atMostTwoDecimals'));
+    const zeroOrMore = t('quotes.editor.errors.unitPriceZeroOrMore');
+    // An empty field is no price: Number('') is 0.
+    const problem = price.trim() === '' ? zeroOrMore : moneyError(price, zeroOrMore, t('quotes.editor.errors.atMostTwoDecimals'));
     if (problem) {
       setFieldError('price', problem);
       refuse('price');
@@ -1217,10 +1265,11 @@ export function EditableLineRow({
     // Need a cost base, and treat an emptied markup field as "leave price alone" —
     // Number('') is 0 (finite), which would otherwise rewrite unitPrice down to cost
     // (zero margin) just because the user cleared the field.
-    if (cost.trim() === '' || raw.trim() === '' || !Number.isFinite(m)) return;
+    if (cost.trim() === '' || !costValid || raw.trim() === '' || !Number.isFinite(m)) return;
     const nextPrice = priceFromMarkup(cost, m, currency);
     setPrice(nextPrice);
     priceEdited.current = false;
+    setFieldError('price', null); // the refused price it stood under is gone
     if (Number(nextPrice) !== Number(line.unitPrice)) void editTyped({ unitPrice: Number(nextPrice) }, 'price');
   };
 
@@ -1233,8 +1282,9 @@ export function EditableLineRow({
           lowest-priority column (#4668) — this floor must match the header
           th's in QuoteBlockCard.tsx, and stay well under the space available
           at 1280px with the left nav sidebar open, so Qty/Price/Total never
-          get pushed into horizontal scroll to make room for it. */}
-      <td className="min-w-[8rem] px-1.5 py-2">
+          get pushed into horizontal scroll to make room for it. On a phone
+          the table scrolls anyway, and there the name gets enough to be read. */}
+      <td className="min-w-[14rem] px-1.5 py-2 sm:min-w-[8rem]">
         <div className="flex min-w-0 items-start gap-2">
           {/* Bulk-select checkbox — leading, in the same quiet reveal grammar as
               the gutter grip: hidden at rest, shown on row hover/focus-within,
@@ -1243,17 +1293,21 @@ export function EditableLineRow({
               real, focusable checkbox even while transparent, so keyboard users
               can Tab to it (focus reveals it via focus-within). */}
           {onToggleSelected && (
-            <input
-              type="checkbox"
-              checked={selected ?? false}
-              onChange={onToggleSelected}
-              disabled={removeBusy}
-              aria-label={t('quotes.editor.bulk.selectLineAria', { name: lineTitle(line) || t('quotes.editor.confirm.thisLine') })}
-              data-testid={`quote-line-select-${line.id}`}
-              className={`mt-2.5 h-3.5 w-3.5 shrink-0 accent-primary transition-opacity focus-visible:opacity-100 ${
-                selected || selectionActive ? 'opacity-100' : 'opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100'
-              }`}
-            />
+            // With a finger the whole height of the row beside the name takes the tap:
+            // next to a 14px box it would open the keyboard of the name.
+            <label className="pointer-events-none -mb-2 -ml-1.5 -mt-4 flex shrink-0 items-start self-stretch pl-1.5 pt-4 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:-mr-2 [@media(hover:none)]:w-9">
+              <input
+                type="checkbox"
+                checked={selected ?? false}
+                onChange={onToggleSelected}
+                disabled={removeBusy}
+                aria-label={t('quotes.editor.bulk.selectLineAria', { name: lineTitle(line) || t('quotes.editor.confirm.thisLine') })}
+                data-testid={`quote-line-select-${line.id}`}
+                className={`pointer-events-auto mt-2.5 h-3.5 w-3.5 shrink-0 accent-primary transition-opacity focus-visible:opacity-100 ${
+                  selected || selectionActive ? 'opacity-100' : 'opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100'
+                }`}
+              />
+            </label>
           )}
           {line.imageId
             ? <LineImageThumb quoteId={quoteId} imageId={line.imageId} />
@@ -1298,13 +1352,14 @@ export function EditableLineRow({
       </td>
       <td className="px-1.5 py-2 text-right">
         <input
+          ref={priceInputRef}
           id={`quote-line-price-${line.id}`}
           type="text" inputMode="decimal"
           value={priceDisplay}
           aria-label={t('quotes.editor.line.unitPriceForAria', { item: rowLabelItem })}
-          onFocus={() => setPriceFocused(true)}
-          onChange={(e) => { setPrice(filterMoneyChars(e.target.value)); priceEdited.current = true; hold('price'); setFieldError('price', null); }}
-          onBlur={() => { setPriceFocused(false); commitPrice(); }}
+          onFocus={enterPrice}
+          onChange={(e) => { const typed = typedAmount(e); if (typed === null) return; setPrice(typed); priceEdited.current = true; hold('price'); setFieldError('price', null); }}
+          onBlur={() => { leavePrice(); commitPrice(); }}
           disabled={fieldBusy('price')}
           aria-invalid={fieldErrors.price ? true : undefined}
           aria-describedby={describedByIds(fieldErrors.price && `quote-line-price-error-${line.id}`, priceDirty && unsavedHintId(line.id, 'price'))}
@@ -1511,20 +1566,8 @@ export function EditableLineRow({
         {/* Inline errors for the row's qty/price inputs — rendered full-width
             directly under the row (the narrow cells above can't hold a message);
             the offending input carries aria-invalid + a destructive ring. */}
-        {(fieldErrors.qty || fieldErrors.price) && (
-          <div className="mb-1 space-y-0.5">
-            {fieldErrors.qty && (
-              <p id={`quote-line-qty-error-${line.id}`} className="text-xs text-destructive" data-testid={`quote-line-qty-error-${line.id}`}>
-                {fieldErrors.qty}
-              </p>
-            )}
-            {fieldErrors.price && (
-              <p id={`quote-line-price-error-${line.id}`} className="text-xs text-destructive" data-testid={`quote-line-price-error-${line.id}`}>
-                {fieldErrors.price}
-              </p>
-            )}
-          </div>
-        )}
+        <FieldRefusal id={`quote-line-qty-error-${line.id}`} text={fieldErrors.qty} className="mb-1" />
+        <FieldRefusal id={`quote-line-price-error-${line.id}`} text={fieldErrors.price} className="mb-1" />
         {descOpen && (
           <>
             <textarea
@@ -1759,9 +1802,9 @@ export function EditableLineRow({
               id={`quote-line-cost-${line.id}`}
               type="text" inputMode="decimal"
               value={costDisplay}
-              onFocus={() => setCostFocused(true)}
-              onChange={(e) => { setCost(filterMoneyChars(e.target.value)); costEdited.current = true; hold('cost'); setFieldError('cost', null); }}
-              onBlur={() => { setCostFocused(false); commitCost(); }}
+              onFocus={enterCost}
+              onChange={(e) => { const typed = typedAmount(e); if (typed === null) return; setCost(typed); costEdited.current = true; hold('cost'); setFieldError('cost', null); }}
+              onBlur={() => { leaveCost(); commitCost(); }}
               disabled={fieldBusy('cost')}
               aria-invalid={fieldErrors.cost ? true : undefined}
               aria-describedby={describedByIds(
@@ -1804,11 +1847,6 @@ export function EditableLineRow({
             />
             {t('quotes.editor.line.noCost')}
           </label>
-          {fieldErrors.cost && (
-            <p id={`quote-line-cost-error-${line.id}`} className="w-full text-xs font-normal normal-case tracking-normal text-destructive" data-testid={`quote-line-cost-error-${line.id}`}>
-              {fieldErrors.cost}
-            </p>
-          )}
           <label className="flex items-center gap-1">{t('quotes.editor.line.markup')}
             <input
               type="text" inputMode="decimal"
@@ -1833,6 +1871,7 @@ export function EditableLineRow({
             </span>
           </span>
           </div>
+          <FieldRefusal id={`quote-line-cost-error-${line.id}`} text={fieldErrors.cost} className="pb-1 font-normal normal-case tracking-normal" />
           </InternalBandCollapse>
           {/* Outside the collapse so it shows on the summary too — a line that
               won't reach the parts order shouldn't need a click to find out. */}

@@ -13,6 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast }));
+const navigateTo = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/navigation', () => ({ navigateTo }));
 const api = vi.hoisted(() => ({
   listToolSources: vi.fn(),
   createToolSource: vi.fn(),
@@ -37,6 +39,7 @@ vi.mock('../../hooks/useDefaultOwnerScope', () => ({
 
 import { ActionError } from '@/lib/runAction';
 import ToolSourcesPage from './ToolSourcesPage';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 function source(overrides: Record<string, unknown> = {}) {
   return {
@@ -424,13 +427,64 @@ describe('ToolSourcesPage', () => {
     });
   });
 
+  describe('sorting and pages', () => {
+    beforeEach(() => window.history.replaceState({}, '', '/settings/tool-sources'));
+    const shown = () => screen.getAllByTestId(/^tool-source-row-/).map((row) => row.getAttribute('data-testid')!.replace('tool-source-row-', ''));
+
+    it('sorts by every column', async () => {
+      api.listToolSources.mockResolvedValue([
+        source({ id: 'b', name: 'Bravo', kind: 'openapi', toolCount: 10, lastDiscoveredAt: null }),
+        source({ id: 'a', name: 'Alpha', toolCount: 9, lastDiscoveredAt: '2026-10-16T00:00:00.000Z' }),
+        source({ id: 'c', name: 'Charlie', toolCount: 1, lastDiscoveredAt: '2026-10-15T00:00:00.000Z' }),
+      ]);
+      render(<ToolSourcesPage />);
+      fireEvent.click(await screen.findByTestId('tool-sources-sort-name'));
+      expect(shown()).toEqual(['a', 'b', 'c']);
+      expect(window.location.hash).toBe('#sort=name');
+      fireEvent.click(screen.getByTestId('tool-sources-sort-tools'));
+      expect(shown()).toEqual(['c', 'a', 'b']);
+      fireEvent.click(screen.getByTestId('tool-sources-sort-discovered'));
+      expect(shown()).toEqual(['c', 'a', 'b']);
+      // The cards of a narrow page have no headers.
+      fireEvent.change(screen.getByTestId('tool-sources-sort'), { target: { value: 'name:desc' } });
+      expect(shown()).toEqual(['c', 'b', 'a']);
+    });
+
+    it('has pages', async () => {
+      api.listToolSources.mockResolvedValue(Array.from({ length: 60 }, (_, i) => source({ id: `s${i}`, name: `Source ${i}` })));
+      render(<ToolSourcesPage />);
+      fireEvent.click(await screen.findByTestId('tool-sources-pager-next'));
+      expect(shown()).toHaveLength(10);
+    });
+  });
+
+  describe('an active source with a tool that is missing', () => {
+    const note = { lastError: 'enabled tools removed by re-discovery: search' };
+
+    it('has a mark beside "Active", in the table and on the card, that leads to the page that names it', async () => {
+      api.listToolSources.mockResolvedValue([source(note), source({ id: 's-2', name: 'Docs' })]);
+      render(<ToolSourcesPage />);
+      await screen.findByTestId('tool-source-row-s-1');
+      const marks = screen.getAllByRole('link', { name: 'Tool missing' });
+      expect(marks).toHaveLength(2);
+      for (const mark of marks) {
+        expect(mark).toHaveAttribute('href', '/settings/tool-sources/s-1');
+        expect(mark.parentElement).toHaveTextContent('Active');
+      }
+    });
+
+    it.each(['error', 'disabled'])('is not said of a source in the state %s', async (status) => {
+      api.listToolSources.mockResolvedValue([source({ ...note, status })]);
+      render(<ToolSourcesPage />);
+      await screen.findByTestId('tool-source-row-s-1');
+      expect(screen.queryByText('Tool missing')).toBeNull();
+    });
+  });
+
   it('creating a source navigates to its detail page, where discovery becomes visible', async () => {
     const user = userEvent.setup();
-    const assign = vi.fn();
-    Object.defineProperty(window, 'location', {
-      configurable: true,
-      value: { get href() { return ''; }, set href(v: string) { assign(v); } },
-    });
+    const asked: boolean[] = [];
+    navigateTo.mockImplementation(async () => { asked.push(leavingAsks()); return 'soft'; });
 
     render(<ToolSourcesPage />);
     await screen.findByTestId('tool-source-row-s-1');
@@ -438,8 +492,90 @@ describe('ToolSourcesPage', () => {
 
     await user.type(screen.getByTestId('tool-source-name'), 'Hudu');
     await user.type(screen.getByTestId('tool-source-endpoint'), 'https://hudu.example.test/mcp');
+    expect(leavingAsks()).toBe(true);
     await user.click(screen.getByTestId('tool-source-submit'));
 
-    await waitFor(() => expect(assign).toHaveBeenCalledWith('/settings/tool-sources/s-new'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/settings/tool-sources/s-new'));
+    expect(asked).toEqual([false]);
   });
+});
+
+describe('New tool source, with something typed', () => {
+  const ways: Array<[string, () => void]> = [
+    ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+    ['Escape', () => fireEvent.keyDown(screen.getByTestId('tool-source-name'), { key: 'Escape' })],
+    ['a click beside the window', () => fireEvent.click(document.querySelector('.dialog-backdrop')!)],
+  ];
+
+  it.each(ways)('%s asks before the text is lost, and No keeps it', async (_way, close) => {
+    render(<ToolSourcesPage />);
+    await screen.findByTestId('tool-source-row-s-1');
+    fireEvent.click(screen.getByTestId('tool-sources-add'));
+    fireEvent.change(screen.getByTestId('tool-source-name'), { target: { value: 'Docs' } });
+    close();
+    const question = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+    expect(screen.getByTestId('tool-source-name')).toHaveValue('Docs');
+    close();
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('tool-source-name')).toBeNull());
+  });
+
+  it.each(ways)('%s closes at once when nothing was typed', async (_way, close) => {
+    render(<ToolSourcesPage />);
+    await screen.findByTestId('tool-source-row-s-1');
+    fireEvent.click(screen.getByTestId('tool-sources-add'));
+    close();
+    await waitFor(() => expect(screen.queryByTestId('tool-source-name')).toBeNull());
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  });
+});
+
+describe('Edit tool source from the list, with something typed', () => {
+  const ways: Array<[string, () => void]> = [
+    ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+    ['Escape', () => fireEvent.keyDown(screen.getByTestId('tool-source-name'), { key: 'Escape' })],
+    ['a click beside the window', () => fireEvent.click(document.querySelector('.dialog-backdrop')!)],
+  ];
+
+  it.each(ways)('%s asks before the text is lost, and No keeps it', async (_way, close) => {
+    render(<ToolSourcesPage />);
+    fireEvent.click(within(await screen.findByTestId('tool-source-row-s-1')).getByRole('button'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    await screen.findByTestId('tool-source-name');
+    fireEvent.change(screen.getByTestId('tool-source-name'), { target: { value: 'Hudu EU' } });
+    close();
+    const question = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+    expect(screen.getByTestId('tool-source-name')).toHaveValue('Hudu EU');
+    close();
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('tool-source-name')).toBeNull());
+  });
+
+  it.each(ways)('%s closes at once when nothing was typed', async (_way, close) => {
+    render(<ToolSourcesPage />);
+    fireEvent.click(within(await screen.findByTestId('tool-source-row-s-1')).getByRole('button'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    await screen.findByTestId('tool-source-name');
+    close();
+    await waitFor(() => expect(screen.queryByTestId('tool-source-name')).toBeNull());
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  });
+});
+
+it('a tool source that is being created keeps its window, and Cancel waits', async () => {
+  api.createToolSource.mockReturnValue(new Promise(() => {}));
+  render(<ToolSourcesPage />);
+  await screen.findByTestId('tool-source-row-s-1');
+  fireEvent.click(screen.getByTestId('tool-sources-add'));
+  fireEvent.change(screen.getByTestId('tool-source-name'), { target: { value: 'Docs' } });
+  fireEvent.change(screen.getByTestId('tool-source-endpoint'), { target: { value: 'https://docs.example.test/mcp' } });
+  fireEvent.submit(screen.getByTestId('tool-source-form'));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled());
+  fireEvent.keyDown(screen.getByTestId('tool-source-name'), { key: 'Escape' });
+  expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  expect(screen.getByTestId('tool-source-name')).toHaveValue('Docs');
 });

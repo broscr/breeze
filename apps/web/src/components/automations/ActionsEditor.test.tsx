@@ -161,3 +161,62 @@ describe('ActionsEditor stored values that are not in the list (#14905)', () => 
     expect(screen.getByTestId('values')).toHaveTextContent('"catalogId":"c-far"');
   });
 });
+
+describe('ActionsEditor: the labels name their fields', () => {
+  it.each([
+    ['create_alert', 'Message'],
+    ['execute_command', 'Command'],
+  ])('%s', (type, label) => {
+    function ActionHost() {
+      const form = useForm({ defaultValues: { actions: [{ type }] } });
+      return (
+        <FormProvider {...form}>
+          <ActionsEditor name="actions" />
+        </FormProvider>
+      );
+    }
+    render(<ActionHost />);
+    expect(screen.getByRole('textbox', { name: label })).toBeInTheDocument();
+  });
+
+  it('keeps two editors on one page apart', () => {
+    function TwoEditors() {
+      const command = [{ type: 'execute_command', command: '' }];
+      const form = useForm({ defaultValues: { responses: command, recurrenceActions: command } });
+      return (
+        <FormProvider {...form}>
+          <section data-testid="first"><ActionsEditor name="responses" /></section>
+          <section data-testid="second"><ActionsEditor name="recurrenceActions" /></section>
+        </FormProvider>
+      );
+    }
+    render(<TwoEditors />);
+    const [first, second] = screen.getAllByLabelText('Command');
+    expect(screen.getByTestId('first')).toContainElement(first!);
+    expect(screen.getByTestId('second')).toContainElement(second!);
+  });
+});
+
+describe('two lists of actions in one form', () => {
+  const ROWS = ['run_script', 'send_notification', 'create_alert', 'execute_command', 'deploy_software'];
+  function TwoLists() {
+    const form = useForm({ defaultValues: { responses: ROWS.map((type) => ({ type })), recurrenceActions: ROWS.map((type) => ({ type })) } });
+    return (
+      <FormProvider {...form}>
+        <section data-testid="first"><ActionsEditor name="responses" /></section>
+        <section data-testid="second"><ActionsEditor name="recurrenceActions" /></section>
+      </FormProvider>
+    );
+  }
+
+  it('every id is there once, and each label belongs to a field of its own list', () => {
+    render(<TwoLists />);
+    const ids = [...document.querySelectorAll('[id]')].map((element) => element.id);
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+    for (const list of ['first', 'second']) {
+      const labels = [...screen.getByTestId(list).querySelectorAll('label')];
+      expect(labels.length).toBeGreaterThan(ROWS.length);
+      for (const label of labels) expect(screen.getByTestId(list)).toContainElement(label.control);
+    }
+  });
+});

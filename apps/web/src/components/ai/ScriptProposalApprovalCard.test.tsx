@@ -206,7 +206,7 @@ describe('ScriptProposalApprovalCard — review failure and the human override',
     render(<ScriptProposalApprovalCard proposalId="p1" />);
     fireEvent.click(screen.getByTestId('script-proposal-override-run'));
     fireEvent.click(screen.getByTestId('script-proposal-override-confirm-submit'));
-    expect(await screen.findByTestId('script-proposal-override-error')).toHaveTextContent('boom');
+    expect(await screen.findByTestId('script-proposal-override-error')).toHaveTextContent('The request failed');
   });
 
   it('opens the save dialog in override mode, saying what the person is signing', async () => {
@@ -319,6 +319,15 @@ describe('ScriptProposalApprovalCard', () => {
     expect(screen.getByTestId('script-proposal-ack-requirement')).toBeInTheDocument();
   });
 
+  it('names both decisions with what they decide, the visible word first', () => {
+    const { rerender } = render(<ScriptProposalApprovalCard proposalId="p1" requestTitle="Run script, HOST-1, Acme" />);
+    expect(screen.getByTestId('script-proposal-approve-button')).toHaveAccessibleName('Approve, Run script, HOST-1, Acme');
+    expect(screen.getByTestId('script-proposal-reject-button')).toHaveAccessibleName('Deny, Run script, HOST-1, Acme');
+    rerender(<ScriptProposalApprovalCard proposalId="p1" />);
+    expect(screen.getByTestId('script-proposal-approve-button')).toHaveAccessibleName('Approve');
+    expect(screen.getByTestId('script-proposal-reject-button')).toHaveAccessibleName('Deny');
+  });
+
   it('requires a note before Request changes submits', async () => {
     render(<ScriptProposalApprovalCard proposalId="p1" onApprove={vi.fn()} />);
     fireEvent.click(screen.getByTestId('script-proposal-request-changes-button'));
@@ -417,7 +426,7 @@ describe('ScriptProposalApprovalCard', () => {
 
   // A site-restricted viewer can see an executed proposal with its runs
   // narrowed away; the status alone must keep it out of "not run".
-  it.each(['executed', 'verified', 'verification_failed', 'promoted'])(
+  it.each(['executed', 'verified', 'verification_failed'])(
     'keeps "Verification pending" for a %s proposal even with no visible runs (#10399)',
     (status) => {
       useScriptProposal.mockReturnValue({

@@ -11,15 +11,8 @@ const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 const jsonResponse = (payload: unknown, ok = true): Response =>
   ({ ok, status: ok ? 200 : 500, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 
-// Route the events call vs the alerts call by URL.
-function mockFeed(events: unknown[], alerts: unknown[] = []) {
-  fetchWithAuthMock.mockImplementation((url: string) =>
-    Promise.resolve(
-      url.includes('/events')
-        ? jsonResponse({ data: events, pagination: { page: 1, limit: 10, total: null } })
-        : jsonResponse({ data: alerts })
-    )
-  );
+function mockFeed(events: unknown[]) {
+  fetchWithAuthMock.mockImplementation(async () => jsonResponse({ data: events, pagination: { page: 1, limit: 10, total: null } }));
 }
 
 describe('DeviceActivityFeed', () => {
@@ -37,6 +30,16 @@ describe('DeviceActivityFeed', () => {
     // predicate, never as plain action prefixes — otherwise the manual
     // (actor_type='user') twins would be re-admitted and double-listed.
     expect(url).not.toContain('agent.command');
+  });
+
+  it('says that an action was denied, and that one failed', async () => {
+    const event = (id: string, result: string) => ({ id, action: 'device.reboot', message: `Reboot ${id}`, result, timestamp: '2026-02-09T09:00:00.000Z', actor: { type: 'user', name: 'Jane Doe' } });
+    mockFeed([event('one', 'denied'), event('two', 'failure')]);
+    render(<DeviceActivityFeed deviceId="dev-1" />);
+    const [denied, failed] = await screen.findAllByRole('listitem');
+    expect(denied).toHaveTextContent('· Denied');
+    expect(denied).not.toHaveTextContent('Failed');
+    expect(failed).toHaveTextContent('· Failed');
   });
 
   it('requests device.reliability baseline events in the server-side action filter (#5876)', async () => {
@@ -107,7 +110,7 @@ describe('DeviceActivityFeed', () => {
   });
 
   it('reports no content when the feed is empty', async () => {
-    mockFeed([], []);
+    mockFeed([]);
     const onHasContentChange = vi.fn();
     render(<DeviceActivityFeed deviceId="dev-1" onHasContentChange={onHasContentChange} />);
     await waitFor(() => expect(onHasContentChange).toHaveBeenLastCalledWith(false));
@@ -134,9 +137,9 @@ describe('DeviceActivityFeed', () => {
   it('reports no content when there are active alerts but no events', async () => {
     // Open alerts live in the Overview state card beside the rail; on their own
     // they must not hold a near-empty Activity column open.
-    mockFeed([], [{ id: 'a1', status: 'active' }]);
+    mockFeed([]);
     const onHasContentChange = vi.fn();
-    render(<DeviceActivityFeed deviceId="dev-1" onHasContentChange={onHasContentChange} />);
+    render(<DeviceActivityFeed deviceId="dev-1" openAlerts={1} onHasContentChange={onHasContentChange} />);
     await waitFor(() => expect(onHasContentChange).toHaveBeenLastCalledWith(false));
   });
 
@@ -151,15 +154,31 @@ describe('DeviceActivityFeed', () => {
   });
 
   it('collapsed: shows a count badge of events plus active alerts', async () => {
-    mockFeed([evt('e1'), evt('e2')], [{ id: 'a1', status: 'active' }]);
-    render(<DeviceActivityFeed deviceId="dev-1" collapsed onToggleCollapse={() => {}} />);
+    mockFeed([evt('e1'), evt('e2')]);
+    render(<DeviceActivityFeed deviceId="dev-1" openAlerts={1} collapsed onToggleCollapse={() => {}} />);
     const bar = await screen.findByTestId('activity-rail-collapsed');
     // 2 events + 1 active alert = 3 noteworthy items.
-    expect(within(bar).getByText('3')).toBeInTheDocument();
+    expect(await within(bar).findByText('3')).toBeInTheDocument();
+  });
+
+  it('shows the number of the Alerts tab, acknowledged alerts included and not cut at 50', async () => {
+    mockFeed([evt('e1')]);
+    render(<DeviceActivityFeed deviceId="dev-1" openAlerts={73} />);
+    expect(await screen.findByRole('link', { name: /^73 open alerts/ })).toHaveAttribute('href', '#alerts');
+    await screen.findByText('Ran script');
+    // The record has the number already; the feed asks only for its events.
+    expect(fetchWithAuthMock.mock.calls.map(([url]) => String(url).split('?')[0])).toEqual(['/devices/dev-1/events']);
+  });
+
+  it('shows no alerts while their number is not known', async () => {
+    mockFeed([evt('e1')]);
+    render(<DeviceActivityFeed deviceId="dev-1" openAlerts={undefined} />);
+    expect(await screen.findByText('Ran script')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /open alert/ })).toBeNull();
   });
 
   it('collapsed: clicking the bar fires onToggleCollapse to expand', async () => {
-    mockFeed([evt('e1')], []);
+    mockFeed([evt('e1')]);
     const onToggleCollapse = vi.fn();
     render(<DeviceActivityFeed deviceId="dev-1" collapsed onToggleCollapse={onToggleCollapse} />);
     const bar = await screen.findByTestId('activity-rail-collapsed');
@@ -170,7 +189,7 @@ describe('DeviceActivityFeed', () => {
   it('collapsed: shows a "0" count badge and appends the empty-state copy to aria-label when there is nothing to show (#3452)', async () => {
     // Without this, an empty device rendered a bare "Activity" rail —
     // indistinguishable from still-loading.
-    mockFeed([], []);
+    mockFeed([]);
     render(<DeviceActivityFeed deviceId="dev-1" collapsed onToggleCollapse={() => {}} />);
     const bar = await screen.findByTestId('activity-rail-collapsed');
 
@@ -202,7 +221,7 @@ describe('DeviceActivityFeed', () => {
     // The badge is aria-hidden and an aria-label suppresses descendant text,
     // so without the count in the label this everyday state announced a bare
     // "Activity" and dropped the number entirely.
-    mockFeed([evt('e1'), evt('e2')], []);
+    mockFeed([evt('e1'), evt('e2')]);
     render(<DeviceActivityFeed deviceId="dev-1" collapsed onToggleCollapse={() => {}} />);
     const bar = await screen.findByTestId('activity-rail-collapsed');
 
@@ -212,7 +231,7 @@ describe('DeviceActivityFeed', () => {
   });
 
   it('collapsed: uses the singular form for a single item (#3452)', async () => {
-    mockFeed([evt('e1')], []);
+    mockFeed([evt('e1')]);
     render(<DeviceActivityFeed deviceId="dev-1" collapsed onToggleCollapse={() => {}} />);
     const bar = await screen.findByTestId('activity-rail-collapsed');
 
@@ -220,7 +239,7 @@ describe('DeviceActivityFeed', () => {
   });
 
   it('expanded: the header chevron fires onToggleCollapse to collapse', async () => {
-    mockFeed([evt('e1')], []);
+    mockFeed([evt('e1')]);
     const onToggleCollapse = vi.fn();
     render(<DeviceActivityFeed deviceId="dev-1" onToggleCollapse={onToggleCollapse} />);
     expect(await screen.findByText('Ran script')).toBeInTheDocument();
@@ -242,7 +261,7 @@ describe('DeviceActivityFeed', () => {
       },
     ]);
     render(<DeviceActivityFeed deviceId="dev-1" />);
-    await waitFor(() => expect(screen.getByText('AI ran a script')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Requested a script run (with AI or a flow)')).toBeTruthy());
 
     expect(screen.getByText('AI')).toBeTruthy();
     const link = screen.getByRole('link', { name: /view proposal/i });
@@ -287,7 +306,7 @@ describe('DeviceActivityFeed', () => {
       },
     ]);
     render(<DeviceActivityFeed deviceId="dev-1" />);
-    await waitFor(() => expect(screen.getByText('AI ran a script')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Requested a script run (with AI or a flow)')).toBeTruthy());
 
     expect(screen.queryByRole('link', { name: /view proposal/i })).toBeNull();
   });

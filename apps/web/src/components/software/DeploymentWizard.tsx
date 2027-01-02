@@ -148,7 +148,7 @@ export function extractDeployFailure(
     | null
     | undefined,
 ): string | null {
-  if (result?.status === "failed") return result.message ?? "Deployment failed";
+  if (result?.status === "failed") return result.message ?? i18n.t("policies:software.deploymentWizard.deploymentFailed");
   return null;
 }
 /** A chosen start time that is not ahead any more; the server refuses it. */
@@ -351,6 +351,7 @@ function DeploymentWizardSteps({
   // injects ?orgId= and the API stamps the deployment's org from it), so state
   // that context explicitly instead of leaving the user to infer it.
   const orgScope = useOrgScope();
+  const { eligible: mayDeployToAll } = useFleetDeploymentMode();
   const [fleetGroupIds, setFleetGroupIds] = useState<string[]>([]);
   const [fleetPreview, setFleetPreview] = useState<FleetPreviewState>({ status: "loading" });
   const [fleetPreviewAttempt, setFleetPreviewAttempt] = useState(0);
@@ -1273,7 +1274,7 @@ function DeploymentWizardSteps({
       }
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
-      const msg = err instanceof Error ? err.message : "Deployment failed";
+      const msg = err instanceof Error ? err.message : i18n.t("policies:software.deploymentWizard.deploymentFailed");
       if (!formMoved()) setError(msg);
       // A refusal can be about the window, so read them again: one that is gone is
       // no longer offered, and the effect above goes back to the schedule. A lost
@@ -1803,6 +1804,11 @@ function DeploymentWizardSteps({
               orgId={orgScope.scope === "org" ? orgScope.orgId : undefined}
               onCanSubmitChange={setAdvancedTargetsReady}
             />
+            {targetConfig.type === "groups" && orgScope.scope === "org" && mayDeployToAll && !initialDeviceIds?.length && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                {i18n.t("scripts:scriptExecutionModal.groups.allOrganizationsHint")}
+              </p>
+            )}
             {targetFilterMessage && (
               <div
                 role="alert"

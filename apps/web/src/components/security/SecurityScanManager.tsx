@@ -1,11 +1,13 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Loader2, Play, RefreshCw } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { friendlyFetchError } from "@/lib/utils";
 import { usePermissions } from "@/lib/permissions";
-import { runAction } from "@/lib/runAction";
+import { extractApiError } from "@/lib/apiError";
+import { ActionError, runAction } from "@/lib/runAction";
+import { useHashState } from "@/lib/useHashState";
 import { showToast } from "../shared/Toast";
 import { useDeviceOptions } from "../../hooks/useDeviceOptions";
 import { DeviceOptionPicker } from "../filters/DeviceOptionPicker";
@@ -16,8 +18,8 @@ import ProgressBar, {
 } from "../shared/ProgressBar";
 import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import FleetScans from "./FleetScans";
-import type { ScansView } from "./scansHash";
-import { useFleetScans, type ChangeScansView } from "./useFleetScans";
+import { parseScansHash, type ScansView } from "./scansHash";
+import { allScansHash, parseFailedOf, useFleetScans, type ChangeScansView } from "./useFleetScans";
 const NO_FILTERS: ScansView = {};
 interface SecurityScanManagerProps {
   /** Filters and pages of the scans, when the address keeps them. */
@@ -39,10 +41,15 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
     "quick",
   );
   const [customPath, setCustomPath] = useState("");
+  const [pathMissing, setPathMissing] = useState(false);
+  const pathRef = useRef<HTMLInputElement>(null);
+  const formId = useId();
   const [ownView, setOwnView] = useState<ScansView>(NO_FILTERS);
   const view = keptView ?? (onViewChange ? NO_FILTERS : ownView);
   const setView = onViewChange ?? setOwnView;
-  const scans = useFleetScans(view, setView);
+  // Undefined until the address is read, so that no other scans are asked for first.
+  const [failedOf] = useHashState<string | null | undefined>(undefined, parseFailedOf);
+  const scans = useFleetScans(view, setView, failedOf);
   const [runningScan, setRunningScan] = useState(false);
   const [scanProgress, setScanProgress] = useState<{
     completed: number;
@@ -62,8 +69,15 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
   const optionsKnown = !["loading", "stale", "error"].includes(deviceOptions.state);
   const optionIds = new Set(deviceOptions.options.map((device) => device.id));
   const chosenIds = optionsKnown ? selectedIds.filter((id) => optionIds.has(id)) : selectedIds;
+  const showAllScans = () => { window.location.hash = allScansHash(window.location.hash); };
   const startScan = async () => {
-    if (!optionsKnown || chosenIds.length === 0) return;
+    if (runningScan || !optionsKnown || chosenIds.length === 0) return;
+    if (scanType === "custom" && customPath.trim() === "") {
+      setPathMissing(true);
+      pathRef.current?.focus();
+      return;
+    }
+    const startedIn = failedOf;
     const deviceIds = chosenIds;
     const names = new Map(
       deviceOptions.options.map((device) => [device.id, deviceDisplayLabel(device.displayName, device.hostname)]),
@@ -82,6 +96,7 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
     });
     let completedCount = 0;
     let failedCount = 0;
+    const reasons = new Set<string>();
     try {
       const body = {
         scanType,
@@ -106,10 +121,14 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
                   body: JSON.stringify(body),
                 }),
               errorFallback: t("securitySecurityScanManager.scanRequestFailed"),
+              // Told once, under the button. A refusal keeps its own: a device that is not trusted is explained there.
+              suppressErrorToast: (status) => status !== 403,
             });
             completedCount++;
             itemMap.set(deviceId, "success");
-          } catch {
+          } catch (err) {
+            // The body holds what the server said: nothing without an answer.
+            if (err instanceof ActionError && err.status !== 403 && extractApiError(err.body, "")) reasons.add(err.message);
             failedCount++;
             itemMap.set(deviceId, "failed");
           }
@@ -129,19 +148,22 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
           }),
           type: "success",
         });
+        // The new scans are not among the failed ones of a sweep. Whoever has gone elsewhere meanwhile stays there.
+        const { hash } = window.location;
+        if (startedIn && parseFailedOf(hash) === startedIn && parseScansHash(hash).tab === "scans") showAllScans();
       }
       if (failedCount > 0 && completedCount === 0) {
         setError(
-          t("securitySecurityScanManager.allScanRequestsFailed", {
+          [t("securitySecurityScanManager.allScanRequestsFailed", {
             count: failedCount,
-          }),
+          }), ...reasons].join("\n"),
         );
       } else if (failedCount > 0) {
         setError(
-          t("securitySecurityScanManager.someScanRequestsFailed", {
+          [t("securitySecurityScanManager.someScanRequestsFailed", {
             failed: failedCount,
             total,
-          }),
+          }), ...reasons].join("\n"),
         );
       }
       scans.reload();
@@ -202,12 +224,6 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
     <div className="space-y-6">
       {managerHeader}
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
       {canScan && (
         <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="scan-start">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -221,10 +237,15 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
                 })}
               </p>
             </div>
-            <div className="inline-flex rounded-md border bg-muted/30 p-1 text-sm">
+            <div
+              role="group"
+              aria-label={t("securitySecurityScanManager.selectionMode")}
+              className="inline-flex rounded-md border bg-muted/30 p-1 text-sm"
+            >
               <button
                 type="button"
                 onClick={() => handleSelectMode("single")}
+                aria-pressed={selectionMode === "single"}
                 className={`rounded-md px-3 py-1 ${selectionMode === "single" ? "bg-background shadow-xs" : "text-muted-foreground"}`}
               >
                 {t("securitySecurityScanManager.singleSelect")}
@@ -232,6 +253,7 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
               <button
                 type="button"
                 onClick={() => handleSelectMode("multi")}
+                aria-pressed={selectionMode === "multi"}
                 className={`rounded-md px-3 py-1 ${selectionMode === "multi" ? "bg-background shadow-xs" : "text-muted-foreground"}`}
               >
                 {t("securitySecurityScanManager.multiSelect")}
@@ -239,7 +261,7 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
             </div>
           </div>
 
-          <div className="mt-4 grid gap-4 lg:grid-cols-3">
+          <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
             <div className="rounded-md border bg-muted/20 p-4">
               <p className="text-xs uppercase text-muted-foreground">
                 {t("securitySecurityScanManager.devices")}
@@ -267,16 +289,18 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
             <div className="rounded-md border bg-muted/20 p-4 lg:col-span-2">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="text-xs uppercase text-muted-foreground">
+                  <label htmlFor={`${formId}-type`} className="text-xs uppercase text-muted-foreground">
                     {t("securitySecurityScanManager.scanType")}
                   </label>
                   <select
+                    id={`${formId}-type`}
                     value={scanType}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setScanType(
                         event.target.value as "quick" | "full" | "custom",
-                      )
-                    }
+                      );
+                      setPathMissing(false);
+                    }}
                     className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   >
                     <option value="quick">
@@ -292,16 +316,28 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
                 </div>
                 {scanType === "custom" && (
                   <div>
-                    <label className="text-xs uppercase text-muted-foreground">
+                    <label htmlFor={`${formId}-path`} className="text-xs uppercase text-muted-foreground">
                       {t("securitySecurityScanManager.customPath")}
                     </label>
                     <input
+                      ref={pathRef}
+                      id={`${formId}-path`}
                       type="text"
                       value={customPath}
-                      onChange={(event) => setCustomPath(event.target.value)}
+                      aria-invalid={pathMissing || undefined}
+                      aria-describedby={pathMissing ? `${formId}-path-error` : undefined}
+                      onChange={(event) => {
+                        setCustomPath(event.target.value);
+                        setPathMissing(false);
+                      }}
                       placeholder={t("securitySecurityScanManager.cData")}
-                      className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                      className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring aria-invalid:border-destructive"
                     />
+                    {pathMissing && (
+                      <p id={`${formId}-path-error`} role="alert" className="mt-1 text-sm text-destructive-ink">
+                        {t("securitySecurityScanManager.pathNeeded")}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
@@ -310,8 +346,11 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
                 <button
                   type="button"
                   onClick={startScan}
-                  disabled={!optionsKnown || chosenIds.length === 0 || runningScan}
-                  className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={!runningScan && (!optionsKnown || chosenIds.length === 0)}
+                  // Not `disabled`: the button keeps its focus while the requests are sent.
+                  aria-disabled={runningScan || undefined}
+                  aria-busy={runningScan || undefined}
+                  className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                 >
                   {runningScan ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -325,6 +364,15 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
                     "securitySecurityScanManager.scansAreQueuedImmediatelyOnSelectedDevices",
                   )}
                 </div>
+              </div>
+
+              {/* Always there, so that an error that appears in it is read out. */}
+              <div role="alert" data-testid="scan-start-error">
+                {error && (
+                  <div className="mt-4 whitespace-pre-line break-words rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                    {error}
+                  </div>
+                )}
               </div>
 
               {/* Scan submission progress */}
@@ -360,7 +408,13 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
         </div>
       )}
 
-      <FleetScans view={view} onViewChange={setView} scans={scans} />
+      <FleetScans
+        view={view}
+        onViewChange={setView}
+        scans={scans}
+        failedOfSweep={Boolean(failedOf)}
+        onShowAll={showAllScans}
+      />
     </div>
   );
 }

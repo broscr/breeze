@@ -11,36 +11,46 @@ import {
   ACTIVE_STATUSES,
   type ElevationRequest,
   type ElevationStatus,
-  FLOW_LABELS,
-  STATUS_LABELS,
+  FLOW_KEYS,
+  STATUS_KEYS,
   decisionAttribution,
-  requestTarget,
 } from './types';
+import { requestTarget } from './requestTarget';
 import {
   EmptyState,
   ErrorAlert,
+  RequestDevice,
+  RowCard,
+  RowCards,
   StatusBadge,
   TableSkeleton,
   actionsClass,
+  requestName,
   btnOutlineDestructiveClass,
   tableClass,
-  tableWrapClass,
   tbodyClass,
   tdClass,
+  tdDeviceClass,
+  tdUserClass,
   tdActionsClass,
   thClass,
   thActionsClass,
   theadClass,
   theadRowClass,
   rowClass,
+  useSeveralOrganizations,
 } from './ui';
+import { WAITING_REQUESTS_HASH } from './requestsHash';
+import { RowOrganization } from '../security/RowOrganization';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
 import { usePermissions } from '../../lib/permissions';
 import { EntityLink } from '../shared/EntityLink';
-import { DeviceCell } from '../shared/list';
-import { ErrorState } from '../shared/states';
+import { useListFocus } from '../shared/list/useListFocus';
+import HashLink from '../shared/HashLink';
+import { CardField, ResponsiveTable } from '../shared/ResponsiveTable';
+import { AccessDenied, ErrorState } from '../shared/states';
 import { MissingValue } from '../shared/states/MissingValue';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 
@@ -117,8 +127,10 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
   const [held, setData] = useState<OverviewData | null>(null);
   const data = held?.scope === scope ? held : null;
   const [reading, setLoading] = useState(true);
-  const [failure, setError] = useState<{ scope: string; message: string } | null>(null);
+  const [failure, setError] = useState<{ scope: string; message: string; refused: boolean } | null>(null);
   const error = failure?.scope === scope ? failure.message : null;
+  const denied = error !== null && failure!.refused;
+  const showOrg = useSeveralOrganizations();
   const loading = reading || (data === null && error === null);
   // What was revoked on this page, as the server last told it.
   const [revokedHere, setRevokedHere] = useState<{ scope: string; rows: ElevationRequest[] }>({ scope, rows: [] });
@@ -129,6 +141,8 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
   const [revoking, setRevoking] = useState<ElevationRequest | null>(null);
   // The question goes with the organization it was asked in.
   useEffect(() => setRevoking(null), [scope]);
+  const activeRef = useRef<HTMLElement>(null);
+  useListFocus(activeRef, t('pamPamOverviewTab.active.title'));
   const tell = useRef(onRead);
   tell.current = onRead;
 
@@ -137,7 +151,6 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
     if (scopeNow.current !== scope) return;
     const mine = ++readSeq.current;
     const own = ownRevokedNow.current;
-    setError(null);
     let refused = false;
     try {
       const [ownReads, activeRes, pendingRes, ...decidedReads] = await Promise.all([
@@ -179,6 +192,8 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
         scope,
         rows: prev.rows.map((r) => told.get(r.id) ?? r),
       }));
+      // A failure, or the word that access is missing, stays while it is read again.
+      setError(null);
       setData((last) => {
         const prev = last?.scope === scope ? last : null;
         const readAt = { ...prev?.readAt };
@@ -206,6 +221,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
       if (refused) setData(null);
       setError({
         scope,
+        refused,
         message: err instanceof Error
           ? err.message
           : stableT('pamPamOverviewTab.errors.load', { defaultValue: 'Failed to load overview' }),
@@ -271,9 +287,22 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
   const noneDecided = !!data && recent.length === 0 && data.old.length === 0;
   const isFirstRun = noneDecided && data.active.length === 0 && data.pendingTotal === 0;
 
+  const revokeButton = (r: ElevationRequest, testId: string) => (
+    <button
+      type="button"
+      onClick={() => setRevoking(r)}
+      data-testid={testId}
+      aria-label={`${t('pamPamRequestsTab.actions.revoke')}: ${requestName(t, r)}`}
+      className={btnOutlineDestructiveClass}
+    >
+      {t('pamPamRequestsTab.actions.revoke')}
+    </button>
+  );
+
   return (
     <div className="space-y-6">
-      {error && <ErrorAlert>{error}</ErrorAlert>}
+      {denied && <AccessDenied testId="pam-overview-denied" />}
+      {error && !denied && <ErrorAlert>{error}</ErrorAlert>}
 
       {isFirstRun && (
         <div className="rounded-lg border bg-card p-5 shadow-xs" data-testid="pam-setup-steps">
@@ -318,7 +347,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      {!denied && <div className="grid gap-4 sm:grid-cols-3">
         <StatCard
           icon={ShieldCheck}
           iconClass="bg-green-500/10 text-green-600 dark:text-green-400"
@@ -331,6 +360,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
           iconClass="bg-amber-500/10 text-amber-600 dark:text-amber-400"
           label={t('pamPamOverviewTab.stats.pendingRequests', { defaultValue: 'Pending requests' })}
           value={data?.pendingTotal}
+          hash={WAITING_REQUESTS_HASH}
           testId="pam-stat-pending"
         />
         <StatCard
@@ -341,18 +371,19 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
           hint={recent.length === RECENT_MAX ? t('pamPamOverviewTab.recent.newest', { count: RECENT_MAX }) : null}
           testId="pam-stat-recent"
         />
-      </div>
+      </div>}
 
       {/* After a failed first read there is nothing to say about either list. */}
       {data && (
         <>
-          <section>
+          <section ref={activeRef}>
             <h2 className="mb-2 text-sm font-semibold">
               {t('pamPamOverviewTab.active.title', { defaultValue: 'Active elevations' })}
             </h2>
             {data.active.length === 0 ? (
               <EmptyState
                 icon={ShieldCheck}
+                headingLevel={3}
                 title={t('pamPamOverviewTab.active.emptyTitle', { defaultValue: 'No active elevations' })}
                 description={t('pamPamOverviewTab.active.emptyDescription', {
                   defaultValue:
@@ -360,57 +391,71 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
                 })}
               />
             ) : (
-              <div className={tableWrapClass}>
-                <table className={tableClass}>
-                  <thead className={theadClass}>
-                    <tr className={theadRowClass}>
-                      <th className={thClass}>{t('pamPamOverviewTab.table.device', { defaultValue: 'Device' })}</th>
-                      <th className={thClass}>{t('pamPamOverviewTab.table.user', { defaultValue: 'User' })}</th>
-                      <th className={thClass}>{t('pamPamOverviewTab.table.target', { defaultValue: 'Target' })}</th>
-                      <th className={thClass}>{t('pamPamOverviewTab.table.flow', { defaultValue: 'Flow' })}</th>
-                      <th className={thClass}>{t('pamPamOverviewTab.table.status', { defaultValue: 'Status' })}</th>
-                      <th className={thClass}>{t('pamPamOverviewTab.table.expires', { defaultValue: 'Expires' })}</th>
-                      {canRevoke && <th className={thActionsClass} />}
-                    </tr>
-                  </thead>
-                  <tbody className={tbodyClass}>
-                    {data.active.map((r) => (
-                      <tr key={r.id} className={rowClass} data-testid={`pam-active-row-${r.id}`}>
-                        <td className={`${tdClass} font-medium`}>
-                        <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId), hostname: r.deviceHostname }} showOrg={false} />
-                      </td>
-                        <td className={tdClass}>{r.subjectUsername}</td>
-                        <td className={`${tdClass} max-w-[200px] 2xl:max-w-[280px] truncate`} title={requestTarget(r)}>
-                          {requestTarget(r)}
-                        </td>
-                        <td className={`${tdClass} whitespace-nowrap`}>{FLOW_LABELS[r.flowType]}</td>
-                        <td className={tdClass}>
-                          <StatusBadge status={r.status} />
-                        </td>
-                        <td className={`${tdClass} whitespace-nowrap tabular-nums text-muted-foreground`}>
-                          {r.expiresAt ? <ExpiresIn at={r.expiresAt} /> : '—'}
-                        </td>
-                        {canRevoke && (
-                          <td className={tdActionsClass}>
-                            {ACTIVE_STATUSES.includes(r.status) && (
-                              <div className={actionsClass}>
-                                <button
-                                  type="button"
-                                  onClick={() => setRevoking(r)}
-                                  data-testid={`pam-active-revoke-${r.id}`}
-                                  className={btnOutlineDestructiveClass}
-                                >
-                                  {t('pamPamRequestsTab.actions.revoke')}
-                                </button>
-                              </div>
-                            )}
-                          </td>
-                        )}
+              <ResponsiveTable
+                table={(
+                  <table className={tableClass}>
+                    <thead className={theadClass}>
+                      <tr className={theadRowClass}>
+                        <th className={thClass}>{t('pamPamOverviewTab.table.device', { defaultValue: 'Device' })}</th>
+                        <th className={thClass}>{t('pamPamOverviewTab.table.user', { defaultValue: 'User' })}</th>
+                        <th className={thClass}>{t('pamPamOverviewTab.table.target', { defaultValue: 'Target' })}</th>
+                        <th className={thClass}>{t('pamPamOverviewTab.table.flow', { defaultValue: 'Flow' })}</th>
+                        <th className={thClass}>{t('pamPamOverviewTab.table.status', { defaultValue: 'Status' })}</th>
+                        <th className={thClass}>{t('pamPamOverviewTab.table.expires', { defaultValue: 'Expires' })}</th>
+                        {canRevoke && <th className={thActionsClass} />}
                       </tr>
+                    </thead>
+                    <tbody className={tbodyClass}>
+                      {data.active.map((r) => (
+                        <tr key={r.id} className={rowClass} data-focus-row={r.id} data-testid={`pam-active-row-${r.id}`}>
+                          <td className={tdDeviceClass}>
+                            <RequestDevice request={r} showOrg={showOrg} />
+                          </td>
+                          <td className={tdUserClass}>{r.subjectUsername}</td>
+                          <td className={`${tdClass} max-w-[200px] 2xl:max-w-[280px] truncate`} title={requestTarget(t, r)}>
+                            {requestTarget(t, r)}
+                          </td>
+                          <td className={`${tdClass} whitespace-nowrap`}>{t(/* i18n-dynamic */ FLOW_KEYS[r.flowType])}</td>
+                          <td className={tdClass}>
+                            <StatusBadge status={r.status} />
+                          </td>
+                          <td className={`${tdClass} whitespace-nowrap tabular-nums text-muted-foreground`}>
+                            {r.expiresAt ? <ExpiresIn at={r.expiresAt} /> : '—'}
+                          </td>
+                          {canRevoke && (
+                            <td className={tdActionsClass}>
+                              {ACTIVE_STATUSES.includes(r.status) && (
+                                <div className={actionsClass}>
+                                  {revokeButton(r, `pam-active-revoke-${r.id}`)}
+                                </div>
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                cards={(
+                  <RowCards>
+                    {data.active.map((r) => (
+                      <RowCard
+                        key={r.id}
+                        id={r.id}
+                        testId={`pam-active-card-${r.id}`}
+                        title={<RequestDevice request={r} showOrg={showOrg} />}
+                        actions={canRevoke && ACTIVE_STATUSES.includes(r.status) ? revokeButton(r, `pam-card-active-revoke-${r.id}`) : null}
+                      >
+                        <CardField label={t('pamPamOverviewTab.table.user')}>{r.subjectUsername}</CardField>
+                        <CardField label={t('pamPamOverviewTab.table.target')}>{requestTarget(t, r)}</CardField>
+                        <CardField label={t('pamPamOverviewTab.table.expires')}>{r.expiresAt ? <ExpiresIn at={r.expiresAt} /> : '—'}</CardField>
+                        <CardField label={t('pamPamOverviewTab.table.status')}><StatusBadge status={r.status} /></CardField>
+                        <CardField label={t('pamPamOverviewTab.table.flow')}>{t(/* i18n-dynamic */ FLOW_KEYS[r.flowType])}</CardField>
+                      </RowCard>
                     ))}
-                  </tbody>
-                </table>
-              </div>
+                  </RowCards>
+                )}
+              />
             )}
           </section>
 
@@ -424,8 +469,8 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
                   size="sm"
                   title={t('pamPamOverviewTab.recent.partFailed')}
                   message={data.old.map(({ status, readAt }) => (readAt
-                    ? t('pamPamOverviewTab.recent.oldSince', { status: STATUS_LABELS[status], time: formatDateTime(readAt) })
-                    : t('pamPamOverviewTab.recent.neverRead', { status: STATUS_LABELS[status] }))).join(' · ')}
+                    ? t('pamPamOverviewTab.recent.oldSince', { status: t(/* i18n-dynamic */ STATUS_KEYS[status]), time: formatDateTime(readAt) })
+                    : t('pamPamOverviewTab.recent.neverRead', { status: t(/* i18n-dynamic */ STATUS_KEYS[status]) }))).join(' · ')}
                   onRetry={() => void fetchOverview()}
                   testId="pam-recent-failed"
                 />
@@ -434,13 +479,14 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
             {noneDecided && (
               <EmptyState
                 icon={History}
+                headingLevel={3}
                 title={t('pamPamOverviewTab.recent.empty', { defaultValue: 'No decided requests yet.' })}
               />
             )}
             {recent.length > 0 && (
               <ul className="divide-y rounded-lg border bg-card shadow-xs">
                 {recent.map((r) => {
-                  const attribution = decisionAttribution(r);
+                  const attribution = decisionAttribution(t, r);
                   const openCleanup = openCleanupLabel(t, r);
                   return (
                     <li
@@ -452,10 +498,15 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
                         <span className="min-w-0 max-w-[50%] shrink-0 truncate font-medium">
                           <EntityLink kind="device" id={r.deviceId} name={deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId)} />
                         </span>
-                        <span className="min-w-0 truncate text-muted-foreground" title={requestTarget(r)}>
-                          · {r.subjectUsername} · {requestTarget(r)}
+                        <span className="min-w-0 truncate text-muted-foreground" title={requestTarget(t, r)}>
+                          · {r.subjectUsername} · {requestTarget(t, r)}
                         </span>
                       </div>
+                      {showOrg && (
+                        <span className="min-w-0 max-w-full truncate text-xs">
+                          <RowOrganization orgId={r.orgId} />
+                        </span>
+                      )}
                       {attribution && (
                         <span
                           className="min-w-0 max-w-full truncate text-xs text-muted-foreground"
@@ -497,6 +548,7 @@ function StatCard({
   label,
   value,
   hint,
+  hash,
   testId,
 }: {
   icon: typeof ShieldCheck;
@@ -505,13 +557,13 @@ function StatCard({
   /** Undefined when it could not be read. */
   value: number | undefined;
   hint?: string | null;
+  /** The list that the number counts. */
+  hash?: string;
   testId: string;
 }) {
-  return (
-    <div
-      className="flex items-start justify-between gap-3 rounded-lg border bg-card p-4 shadow-xs"
-      data-testid={testId}
-    >
+  const cardClass = 'flex items-start justify-between gap-3 rounded-lg border bg-card p-4 shadow-xs';
+  const content = (
+    <>
       <div>
         <div className="text-xs font-medium text-muted-foreground">{label}</div>
         <div className="mt-1.5 text-3xl font-bold tabular-nums tracking-tight">
@@ -526,7 +578,17 @@ function StatCard({
       <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${iconClass}`}>
         <Icon className="h-4.5 w-4.5" aria-hidden="true" />
       </div>
-    </div>
+    </>
+  );
+  if (hash === undefined || value === undefined) return <div className={cardClass} data-testid={testId}>{content}</div>;
+  return (
+    <HashLink
+      hash={hash}
+      data-testid={testId}
+      className={`${cardClass} transition hover:bg-muted/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring`}
+    >
+      {content}
+    </HashLink>
   );
 }
 

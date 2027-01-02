@@ -17,10 +17,13 @@ import '@/lib/i18n';
 import { AI_AGENT_TOOL_ALLOWLIST_MAX, type AiOperatorMissingCapabilityDto, type AiOperatorWorkflowDto } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { usePermissions } from '@/lib/permissions';
+import { useSiteLimit } from '@/lib/siteLimit';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { addToolsToAgent, fetchAgentSummary } from '@/lib/api/aiOperatorWorkflows';
+import { useAuthStore } from '../../stores/auth';
 import { effectToolLabel } from './operatorTaskLabels';
+import { RecipeStartNotAllowed, useMayStartIdentityRecipe } from './StartRecipeForm';
 
 export interface RecipeCardProps {
   workflow: AiOperatorWorkflowDto;
@@ -116,8 +119,13 @@ function AddAgentToolsAction({ capability, fallbackAgentId, onChanged }: {
   onChanged?: () => void;
 }) {
   const { t } = useTranslation('aiOperator');
+  // Changing an agent asks for this permission; a reader sees what is missing.
+  const mayWriteAgents = usePermissions().can('ai_agents', 'write');
+  const managesPartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const agentId = capability.action.agentId ?? fallbackAgentId;
-  const agent = useAgentName(agentId);
+  const agent = useAgentName(mayWriteAgents ? agentId : null);
+  // An agent of all organizations belongs to the partner. Until its reach is known, it may be one.
+  const mayChange = mayWriteAgents && (managesPartnerWide || agent.reach === 'org');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const agentLabel = agent.name ?? t('recipeLibrary.action.agentFallback');
@@ -159,25 +167,29 @@ function AddAgentToolsAction({ capability, fallbackAgentId, onChanged }: {
 
   return (
     <div className="mt-2 space-y-1">
-      <p data-testid={`recipe-missing-scope-${capability.key}`} className="text-xs text-muted-foreground">
-        {agent.reach === 'org'
-          ? t('recipeLibrary.action.allowToolsScope', { agent: agentLabel })
-          : t('recipeLibrary.action.allowToolsScopeAllOrgs', { agent: agentLabel })}
-        {agent.failed && <> {t('recipeLibrary.action.allowToolsScopeUnknown')}</>}
-      </p>
+      {mayChange && (
+        <p data-testid={`recipe-missing-scope-${capability.key}`} className="text-xs text-muted-foreground">
+          {agent.reach === 'org'
+            ? t('recipeLibrary.action.allowToolsScope', { agent: agentLabel })
+            : t('recipeLibrary.action.allowToolsScopeAllOrgs', { agent: agentLabel })}
+          {agent.failed && <> {t('recipeLibrary.action.allowToolsScopeUnknown')}</>}
+        </p>
+      )}
       <p className="text-xs text-muted-foreground">
         {t('recipeLibrary.action.allowToolsList')}{' '}
         <span className="font-mono">{toolNames.join(', ')}</span>
       </p>
-      <button
-        type="button"
-        data-testid={`recipe-missing-action-${capability.key}`}
-        disabled={busy}
-        onClick={() => void submit()}
-        className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
-      >
-        {t('recipeLibrary.action.allowTools', { count: toolNames.length, agent: agentLabel })}
-      </button>
+      {mayChange && (
+        <button
+          type="button"
+          data-testid={`recipe-missing-action-${capability.key}`}
+          disabled={busy}
+          onClick={() => void submit()}
+          className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+        >
+          {t('recipeLibrary.action.allowTools', { count: toolNames.length, agent: agentLabel })}
+        </button>
+      )}
       {error && (
         <p role="alert" data-testid={`recipe-missing-error-${capability.key}`} className="text-xs text-destructive">
           {error}
@@ -250,6 +262,9 @@ export default function RecipeCard({ workflow, onStart, onChanged }: RecipeCardP
   const key = workflow.recipeKey;
   const start = startLabel(t, workflow);
   const unavailable = workflow.readiness === 'unavailable';
+  // Without it the form would be filled in for nothing: the server refuses the start.
+  const roleMayStart = useMayStartIdentityRecipe();
+  const mayStart = useSiteLimit() !== 'limited' && roleMayStart;
 
   return (
     <article data-testid={`recipe-card-${key}`} className="space-y-3 rounded-lg border bg-card p-4 shadow-xs">
@@ -318,7 +333,7 @@ export default function RecipeCard({ workflow, onStart, onChanged }: RecipeCardP
       )}
 
       <footer>
-        {start && onStart ? (
+        {start && onStart ? mayStart && (
           <button
             type="button"
             data-testid={`recipe-start-${key}`}
@@ -332,7 +347,8 @@ export default function RecipeCard({ workflow, onStart, onChanged }: RecipeCardP
         ) : (
           <StartElsewhere />
         )}
-        {unavailable && start && (
+        {start && onStart && !mayStart && <div className="text-xs text-muted-foreground"><RecipeStartNotAllowed /></div>}
+        {unavailable && start && mayStart && (
           <p data-testid={`recipe-unavailable-reason-${key}`} className="mt-1 text-xs text-muted-foreground">
             {unavailableReason(t, workflow)}
           </p>

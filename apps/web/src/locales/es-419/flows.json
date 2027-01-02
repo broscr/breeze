@@ -78,6 +78,12 @@
     "back": "Volver a los flujos",
     "trigger": "Disparador",
     "inputs": "Entradas",
+    "inputType": {
+      "string": "Texto",
+      "number": "Número",
+      "boolean": "Sí o no",
+      "uuid": "Identificador"
+    },
     "steps": "Pasos",
     "version": "Revisión {{version}}",
     "quietPeriod": "Período de espera: {{duration}}",
@@ -316,7 +322,7 @@
     "title": "Ejecución del flujo",
     "object": "ejecución del flujo",
     "awaitingApproval": "Esta ejecución está en pausa hasta que alguien apruebe un paso.",
-    "openApprovals": "Abrir aprobaciones",
+    "openApprovals": "Abrir Aprobaciones de acciones",
     "openRequest": "Abrir la solicitud",
     "openRequestOfItem": "Abrir la solicitud de {{step}}, elemento {{index}}",
     "cancel": {
@@ -390,6 +396,11 @@
       "output": "Salida",
       "records": {
         "script": "Script ejecutado:",
+        "result": {
+          "label": "Resultado:",
+          "withScript": "Este paso solo indica que el script se envió. Cómo terminó se ve en el script.",
+          "open": "Ver todas las ejecuciones de este script"
+        },
         "devices": {
           "all": "Dispositivos:",
           "sent": "Enviado a:",
@@ -927,6 +938,7 @@
     "notFormShaped": "El formulario no puede mostrar todo lo de este documento, así que aquí es de solo lectura. Edita el documento en su lugar.",
     "openDocument": "Abrir el documento",
     "validateFailed": "No se pudo comprobar el documento: {{message}}",
+    "validateNoReason": "el servidor no indicó el motivo",
     "conflict": "Otra persona guardó este flujo mientras lo editabas. Tus cambios siguen aquí. Recarga para obtener la versión más reciente; al recargar se descartan tus cambios.",
     "reload": "Recargar",
     "saveInvalid": "El flujo no se guardó porque el documento tiene errores. Corrige los problemas indicados y vuelve a guardar.",

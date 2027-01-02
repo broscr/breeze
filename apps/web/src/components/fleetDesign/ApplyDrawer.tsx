@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   FleetDesignApplyDisplacement,
@@ -11,6 +11,7 @@ import type {
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { Drawer } from "../shared/Drawer";
 import { EntityLink } from "../shared/EntityLink";
+import { focusLost } from "../shared/overlayFocus";
 import { ActionError, runAction } from "@/lib/runAction";
 import { apply, previewApply, rollback } from "@/lib/api/fleetDesign";
 import { getDeviceRoleLabel } from "@/lib/deviceRoles";
@@ -76,6 +77,13 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
   const approvalBaseRef = useRef(approvalBase);
   approvalBaseRef.current = approvalBase;
 
+  // The pressed button (Confirm, or the yes to a rollback) goes with its result.
+  // In the same commit: later, the drawer would already hold the focus itself.
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (result && focusLost()) closeRef.current?.focus();
+  }, [result, rollbackResult]);
+
   const friendly = (code: string): string | undefined => {
     if (code === "blocked") return t("errors.blocked");
     if (code === "site_restricted") return t("errors.site_restricted");
@@ -96,10 +104,17 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
     typeof err.body === "object" &&
     (err.body as Record<string, unknown>).error === "scripts_write_required";
 
+  // Counts the openings. The design can change under the open drawer (Back in
+  // the browser), and an answer about the one before is not shown for this one.
+  const opening = useRef(0);
+
   useEffect(() => {
     if (!open) return;
+    const mine = ++opening.current;
+    const isCurrent = () => opening.current === mine;
     setResult(null);
     setRollbackResult(null);
+    setConfirmRollback(false);
     setPreview(null);
     setPreviewFailed(false);
     setScriptsWriteRequired(false);
@@ -111,17 +126,20 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
         const data = await runAction<FleetDesignApplyPreview>({
           request: () => previewApply(reportRunId, body),
           errorFallback: t("errors.genericPreview"),
+          suppressErrorToast: () => !isCurrent(),
           friendly,
           parseSuccess: (d) => d as FleetDesignApplyPreview,
         });
-        setPreview(data);
+        if (isCurrent()) setPreview(data);
       } catch (err) {
+        if (!isCurrent()) return;
         setPreviewFailed(true);
         if (isScriptsWriteRequired(err)) setScriptsWriteRequired(true);
       } finally {
-        setPreviewLoading(false);
+        if (isCurrent()) setPreviewLoading(false);
       }
     })();
+    return () => { opening.current += 1; };
   }, [open, reportRunId]);
 
   const displacements: FleetDesignApplyDisplacement[] = preview?.policies.flatMap((p) => p.displaces) ?? [];
@@ -139,7 +157,8 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
   };
 
   const handleConfirm = async () => {
-    if (!preview) return;
+    if (!canConfirm) return;
+    const mine = opening.current;
     setApplying(true);
     setScriptsWriteRequired(false);
     try {
@@ -150,9 +169,10 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
         friendly,
         parseSuccess: (d) => d as FleetDesignApplyResult,
       });
-      setResult(data);
+      if (opening.current === mine) setResult(data);
       onApplied();
     } catch (err) {
+      if (opening.current !== mine) return;
       if (err instanceof ActionError && err.status === 409 && err.body && typeof err.body === "object") {
         const body = err.body as { blockers?: FleetDesignApplyPreview["blockers"]; unaccepted?: FleetDesignApplyDisplacement[] };
         // The world moved under us between preview and apply — surface what
@@ -168,6 +188,7 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
   };
 
   const handleRollback = async () => {
+    const mine = opening.current;
     setRollingBack(true);
     try {
       const data = await runAction<FleetDesignRollbackResult>({
@@ -176,7 +197,7 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
         successMessage: (d) => t("result.rollbackDone", { count: d.rolledBack.length }),
         parseSuccess: (d) => d as FleetDesignRollbackResult,
       });
-      setRollbackResult(data);
+      if (opening.current === mine) setRollbackResult(data);
       onApplied();
     } catch {
       // Already toasted.
@@ -210,39 +231,43 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
           </p>
         )}
 
-        {result && (
-          <div className="space-y-3" data-testid="fleet-design-apply-drawer-result">
-            <p className="text-sm">{t("result.applied", { count: result.applied.length })}</p>
-            {result.skipped.length > 0 && <p className="text-sm text-muted-foreground">{t("result.skipped", { count: result.skipped.length })}</p>}
-            {result.partial && (
-              <div className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-foreground dark:text-warning" data-testid="fleet-design-apply-drawer-partial">
-                <p>{t("result.partial")} {applyStoppedText(t, result.partial.failedStep)}</p>
-                {result.rollbackAvailable && !rollbackResult && (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmRollback(true)}
-                    disabled={rollingBack}
-                    data-testid="fleet-design-apply-drawer-rollback"
-                    className="mt-2 inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
-                  >
-                    {t("result.rollback")}
-                  </button>
-                )}
-              </div>
+        {/* Both regions stand in the drawer before their text comes, so that it is read out. */}
+        <div className={result ? "space-y-3" : undefined} data-testid={result ? "fleet-design-apply-drawer-result" : undefined}>
+          <div role="status" className="space-y-3 text-sm">
+            {result && <p>{t("result.applied", { count: result.applied.length })}</p>}
+            {result && result.skipped.length > 0 && <p className="text-muted-foreground">{t("result.skipped", { count: result.skipped.length })}</p>}
+          </div>
+          {/* Not in a region: the toast reads it. */}
+          {rollbackResult && (
+            <p className="text-sm" data-testid="fleet-design-apply-drawer-rollback-result">
+              {t("result.rollbackDone", { count: rollbackResult.rolledBack.length })}
+            </p>
+          )}
+          <div role="alert">
+            {result?.partial && !rollbackResult && (
+              <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-foreground dark:text-warning" data-testid="fleet-design-apply-drawer-partial">
+                {t("result.partial")} {applyStoppedText(t, result.partial.failedStep)}
+              </p>
             )}
-            {rollbackResult && (
-              <div data-testid="fleet-design-apply-drawer-rollback-result" className="space-y-1 text-sm">
-                <p>{t("result.rollbackDone", { count: rollbackResult.rolledBack.length })}</p>
-                {rollbackResult.refused.length > 0 && (
-                  <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                    <p>{t("result.rollbackRefused")}</p>
-                    <DesignProblemList problems={rollbackResult.refused} outcome={outcome} deviceNames={deviceNames} className="mt-1 list-disc pl-4" />
-                  </div>
-                )}
+            {rollbackResult && rollbackResult.refused.length > 0 && (
+              <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                <p>{t("result.rollbackRefused")}</p>
+                <DesignProblemList problems={rollbackResult.refused} outcome={outcome} deviceNames={deviceNames} className="mt-1 list-disc pl-4" />
               </div>
             )}
           </div>
-        )}
+          {result?.partial && result.rollbackAvailable && !rollbackResult && (
+            <button
+              type="button"
+              onClick={() => setConfirmRollback(true)}
+              disabled={rollingBack}
+              data-testid="fleet-design-apply-drawer-rollback"
+              className="inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
+            >
+              {t("result.rollback")}
+            </button>
+          )}
+        </div>
 
         {!result && preview && (
           <div className="space-y-4">
@@ -313,6 +338,7 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
                           type="checkbox"
                           checked={accepted.has(d.policyId)}
                           onChange={() => toggleAccepted(d.policyId)}
+                          aria-label={t("drawer.acceptDisplacementOf", { name: d.policyName })}
                           data-testid={`fleet-design-apply-drawer-accept-${d.policyId}`}
                         />
                         {t("drawer.acceptDisplacement")}
@@ -367,9 +393,11 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
           <button
             type="button"
             onClick={() => void handleConfirm()}
-            disabled={!canConfirm}
+            // Not `disabled`, which would drop the focus while it applies.
+            aria-disabled={!canConfirm}
+            aria-busy={applying}
             data-testid="fleet-design-apply-drawer-confirm"
-            className="inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+            className="inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             {t("drawer.confirm")}
           </button>
@@ -378,6 +406,7 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
       {result && (
         <div className="flex items-center justify-end gap-2 border-t px-5 py-4">
           <button
+            ref={closeRef}
             type="button"
             onClick={onClose}
             className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"

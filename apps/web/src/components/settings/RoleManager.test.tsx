@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RoleManager, { DeleteRoleModal, PermissionMatrix, RoleFormModal, RoleUsersModal, type PermissionCatalog, type Permission, type Role } from './RoleManager';
 import { fetchWithAuth } from '../../stores/auth';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -644,6 +645,15 @@ describe('role windows are dialogs', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
+  it('a closed window holds nothing, also when its page speaks of another role meanwhile', async () => {
+    const props = { mode: 'edit' as const, onSubmit: vi.fn(), onCancel: vi.fn() };
+    const { rerender } = render(<RoleFormModal isOpen role={role} {...props} />);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Senior technician' } });
+    expect(leavingAsks()).toBe(true);
+    rerender(<RoleFormModal isOpen={false} role={{ ...role, name: 'Viewer' }} {...props} />);
+    expect(leavingAsks()).toBe(false);
+  });
+
   it('Escape does nothing while the role is being saved', () => {
     const { onCancel, dialog } = openForm(true);
     escape(dialog);
@@ -668,4 +678,17 @@ describe('role windows are dialogs', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(2);
   });
+});
+
+it('each button of a row says which role it is for', () => {
+  const role = (id: string, name: string, isSystem: boolean, userCount: number): Role => ({
+    id, name, isSystem, userCount, description: null, scope: 'partner', createdAt: '2026-05-21T00:00:00Z', updatedAt: '2026-05-21T00:00:00Z',
+  });
+  const none = () => {};
+  render(<RoleManager roles={[role('r1', 'Dispatcher', false, 2), role('r2', 'Technician', false, 1), role('r3', 'Viewer', true, 2)]} onEditRole={none} onCloneRole={none} onDeleteRole={none} onViewUsers={none} />);
+  const names = (id: string) => within(screen.getByTestId(`roles-list-table-row-${id}`)).getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent);
+  expect(names('r1')).toEqual(['Dispatcher', '2 users: Dispatcher', 'Edit: Dispatcher', 'Actions for Dispatcher']);
+  expect(names('r2')).toEqual(['Technician', '1 user: Technician', 'Edit: Technician', 'Actions for Technician']);
+  // A built-in role is only copied.
+  expect(names('r3').slice(0, 3)).toEqual(['Viewer', '2 users: Viewer', 'Clone: Viewer']);
 });

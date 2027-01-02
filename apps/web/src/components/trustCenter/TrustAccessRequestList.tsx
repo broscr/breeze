@@ -13,8 +13,9 @@ import { useListFilterHash, type ListFilterHashState } from '@/components/shared
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction, type Page } from '@/components/shared/list';
 import { lastPage } from '@/components/shared/list/ListPager';
 import { EmptyState, MissingValue } from '@/components/shared/states';
+import { MailAddress } from '@/components/shared/MailAddress';
 import { loadErrorFromThrown } from '@/components/shared/states/loadError';
-import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
+import { formatDate } from '@/lib/dateTimeFormat';
 import {
   pageTrustAccessRequests, type TrustAccessRequestItem, type TrustAccessRequestPageQuery, type TrustAccessRequestSort,
 } from '@/lib/api/trustPageAccess';
@@ -76,7 +77,7 @@ function requestColumns(t: TFunction): ListColumn<TrustAccessRequestItem>[] {
           <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${STATUS_TONE[r.status]}`}>
             {t(/* i18n-dynamic */ `orgRecord.trust.access.status.${r.status}`)}
           </span>
-          {r.expired && <div className="text-xs text-warning" data-testid={`trust-access-expired-${r.id}`}>{t('orgRecord.trust.access.expired')}</div>}
+          {r.expired && <div className="text-xs text-warning-ink" data-testid={`trust-access-expired-${r.id}`}>{t('orgRecord.trust.access.expired')}</div>}
           {r.status === 'approved' && <div className="text-xs text-muted-foreground">{t('orgRecord.trust.access.downloads', { count: r.downloadCount })}</div>}
         </div>
       ),
@@ -86,7 +87,7 @@ function requestColumns(t: TFunction): ListColumn<TrustAccessRequestItem>[] {
       cell: (r) => (
         <div className="min-w-0">
           <div className="break-words font-medium">{r.requesterName}</div>
-          <div className="break-all text-xs font-normal text-muted-foreground">{r.requesterEmail}</div>
+          <div className="break-words text-xs font-normal text-muted-foreground"><MailAddress email={r.requesterEmail} /></div>
           {r.ndaAccepted && <div className="text-xs font-normal text-muted-foreground">{t('orgRecord.trust.access.ndaAccepted')}</div>}
         </div>
       ),
@@ -204,8 +205,9 @@ export default function TrustAccessRequestList({ orgId, orgFetch, canWrite, acti
       filterState={filterState}
       refreshToken={refreshToken}
       getRowId={getRowId}
-      // The row menu puts this in a title attribute, so it names the request by its state and time, not by the person.
-      getRowLabel={(r) => `${t(/* i18n-dynamic */ `orgRecord.trust.access.status.${r.status}`)}, ${formatDateTime(r.createdAt)}`}
+      getRowLabel={(r) => r.requesterName}
+      // A person's name belongs in no tooltip.
+      noMenuTitle
       rowSelection={false}
       actions={actions}
       toolbar={(list) => (

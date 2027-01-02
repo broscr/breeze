@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../../stores/auth';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { navigateTo } from '@/lib/navigation';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
@@ -153,7 +154,7 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
       setSecret(body.data.token);
       setCreating(false);
       setLabel('');
-      await load();
+      void load();
     } catch (err) {
       handleError(err, t('portalScim.errors.create'));
     } finally {
@@ -185,6 +186,25 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
     }
   };
 
+  // The form and "Create token" take each other's place, each with the focus that was in it:
+  // the field takes it when the form opens, the button when the form is gone.
+  const createRef = useRef<HTMLButtonElement>(null);
+  const labelRef = useRef<HTMLInputElement>(null);
+  const wasCreating = useRef(false);
+  useLayoutEffect(() => {
+    if (creating) labelRef.current?.focus();
+    else if (wasCreating.current && document.activeElement === document.body) createRef.current?.focus();
+    wasCreating.current = creating;
+  }, [creating]);
+
+  // The secret is put away by a button that goes with it.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const hadSecret = useRef(false);
+  useLayoutEffect(() => {
+    if (secret === null && hadSecret.current && document.activeElement === document.body) (createRef.current ?? headingRef.current)?.focus();
+    hadSecret.current = secret !== null;
+  }, [secret]);
+
   const notePressed = useDialogReturnFocus(revoking !== null, revoking !== null);
 
   if (state.status === 'loading') {
@@ -212,7 +232,7 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
   return (
     <section onClickCapture={notePressed} data-testid="portal-scim" className="space-y-3 rounded-lg border p-4">
       <div>
-        <h3 className="text-sm font-semibold">{t('portalScim.title')}</h3>
+        <h3 ref={headingRef} tabIndex={-1} className="text-sm font-semibold">{t('portalScim.title')}</h3>
         <p className="text-xs text-muted-foreground">{t('portalScim.description')}</p>
         {refreshFailed && (
           <p data-testid="portal-scim-refresh-failed" className="mt-1 text-xs text-destructive">{t('portalScim.refreshFailed')}</p>
@@ -255,7 +275,7 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
                 <p className="truncate font-medium">{tk.label} <span className="font-mono text-xs text-muted-foreground">…{tk.hint}</span></p>
                 <p className="text-xs text-muted-foreground">
                   {tk.lastUsedAt
-                    ? t('portalScim.lastUsed', { date: new Date(tk.lastUsedAt).toLocaleString() })
+                    ? t('portalScim.lastUsed', { date: formatDateTime(tk.lastUsedAt) })
                     : t('portalScim.neverUsed')}
                   {!tk.usable && (
                     <span data-testid="portal-scim-token-unusable" className="ml-2 text-destructive">{t('portalScim.notWorking')}</span>
@@ -283,6 +303,7 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
             <div className="min-w-0 flex-1 space-y-1">
               <label htmlFor="portal-scim-label" className="text-xs font-medium">{t('portalScim.label')}</label>
               <input
+                ref={labelRef}
                 id="portal-scim-label"
                 data-testid="portal-scim-label"
                 value={label}
@@ -310,6 +331,7 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
           </div>
         ) : (
           <button
+            ref={createRef}
             type="button"
             data-testid="portal-scim-create"
             onClick={() => setCreating(true)}

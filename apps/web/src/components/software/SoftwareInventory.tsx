@@ -29,13 +29,14 @@ import {
 } from "./titles/registry";
 import { SOFTWARE_TITLE_DEFAULT_COLUMNS, softwareTitleColumns } from "./titles/columns";
 import { createSoftwareTitleSource, DEFAULT_SOFTWARE_TITLE_SORT } from "./titles/source";
-import { titleRowId, type SoftwareTitleQuery, type SoftwareTitleRow } from "./titles/types";
+import { titleRowId, type PolicyPrefill, type SoftwareTitleQuery, type SoftwareTitleRow } from "./titles/types";
 import { TitleFilterBar } from "./titles/TitleFilterBar";
 import { preflightSoftwareTitleTargets } from "./titles/targets";
 import { TitleRemovalNotice, TitleRemovalSiteContext, TitleRowsCurrentContext, useTitleRemovalPolling } from "./removal/TitleRemovalStatus";
 import type { ActionTargets, ObjectAction } from "../shared/list/types";
 import type { SettledRows } from "../shared/list/useListSelection";
 import { useSiteLimited } from "./titles/useSiteLimited";
+import { wasReplaced } from "@/hooks/requestLimit";
 
 // The site key in `#inventory&site=<id>` (#14521), resolved before any read.
 const SITE_FROM_HASH: SiteFromHashOptions = {
@@ -51,11 +52,7 @@ type DrawerState = {
 } | null;
 
 type SoftwareInventoryProps = {
-  onSwitchToPolicies?: (prefill?: {
-    name: string;
-    vendor?: string;
-    mode?: string;
-  }) => void;
+  onSwitchToPolicies?: (prefill?: PolicyPrefill) => void;
   /** The organization a site in the hash belongs to, once it is read; null for a site that cannot be read. */
   onSiteRead?: (siteId: string, orgId: string | null) => void;
 };
@@ -144,13 +141,16 @@ export default function SoftwareInventory({
   useTitleRemovalPolling(() => setRefreshToken((n) => n + 1));
 
   const openPolicies = useCallback(
-    (prefill: { name: string; vendor?: string; mode?: string }) => {
+    (prefill: PolicyPrefill) => {
       if (onSwitchToPolicies) {
         onSwitchToPolicies(prefill);
         return;
       }
-      const params = new URLSearchParams({ prefill: "1", name: prefill.name });
-      if (prefill.vendor) params.set("vendor", prefill.vendor);
+      // Without the page around it: an address carries one title.
+      const [title] = prefill.titles;
+      if (!title) return;
+      const params = new URLSearchParams({ prefill: "1", name: title.name });
+      if (title.vendor) params.set("vendor", title.vendor);
       if (prefill.mode) params.set("mode", prefill.mode);
       void navigateTo(`/software-policies?${params}`);
     },
@@ -218,7 +218,7 @@ export default function SoftwareInventory({
         } catch (err) {
           // A quiet re-read would keep the rows from before the change without a word:
           // the list is mounted again, which reads once more and says when it cannot.
-          if (!signal.aborted && readAfter.current !== seen) {
+          if (!wasReplaced(signal) && readAfter.current !== seen) {
             readAfter.current = seen;
             refresh();
           }

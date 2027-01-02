@@ -5,11 +5,16 @@ import RemoteToolsPage from './RemoteToolsPage';
 import { fetchWithAuth } from '@/stores/auth';
 import { showToast } from '@/components/shared/Toast';
 
+// A partner's person with every right; what others see is in the *.readers.test.tsx files.
+const signedIn = vi.hoisted(() => ({
+  user: { permissions: [{ resource: '*', action: '*' }] },
+  tokens: { accessToken: `x.${btoa('{"scope":"partner"}')}.x` },
+}));
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
+  useAuthStore: (select: (state: unknown) => unknown) => select(signedIn),
 }));
 vi.mock('@/hooks/useEventStream', () => ({
   useEventStream: () => ({ connected: false, subscribe: vi.fn(), send: vi.fn() }),
@@ -266,6 +271,7 @@ describe('RemoteToolsPage scheduled tasks', () => {
     await act(async () => { answerFirst(answer({ data: task('First') })); });
     expect(screen.getByTestId('task-detail')).not.toHaveTextContent('First');
     fireEvent.click(run);
+    fireEvent.click(await screen.findByTestId('device-question-confirm'));
     await waitFor(() => expect(requests('/run')).toHaveLength(1));
     expect(decodeURIComponent(requests('/run')[0]!.url.pathname)).toContain('\\Second/run');
   });
@@ -425,13 +431,14 @@ describe('RemoteToolsPage services and processes', () => {
 
 describe('RemoteToolsPage actions whose outcome is not known', () => {
   const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+  const confirm = () => fireEvent.click(screen.getByTestId('device-question-confirm'));
   const service = (action: string, status: string) => ({
     tab: 'services', list: '/services', sent: `/services/web/${action}`,
     rows: [{ name: 'web', displayName: 'web unit', status, startType: 'auto', account: '' }],
     act: async () => {
       const label = action[0]!.toUpperCase() + action.slice(1);
       fireEvent.click(within((await screen.findByText('web unit')).closest('tr')!).getByTitle(new RegExp(`^${label}`)));
-      fireEvent.click(screen.getByText(`${label} Service`));
+      if (action !== 'start') confirm();
     },
   });
   const taskAction = (action: string, state: string) => ({
@@ -439,6 +446,7 @@ describe('RemoteToolsPage actions whose outcome is not known', () => {
     act: async () => {
       fireEvent.click(await screen.findByText('Backup'));
       fireEvent.click(await within(await screen.findByTestId('task-detail')).findByRole('button', { name: action[0]!.toUpperCase() + action.slice(1) }));
+      if (action !== 'enable') confirm();
     },
   });
   const actions = {
@@ -447,7 +455,7 @@ describe('RemoteToolsPage actions whose outcome is not known', () => {
       act: async () => {
         await screen.findByText('job');
         fireEvent.click(screen.getByTitle('Kill Process'));
-        fireEvent.click(screen.getAllByRole('button', { name: 'Kill Process' }).at(-1)!);
+        confirm();
       },
     },
     'starting a service': service('start', 'stopped'),
@@ -462,6 +470,7 @@ describe('RemoteToolsPage actions whose outcome is not known', () => {
     const { tab, list, sent, rows, act: start } = actions[name];
     on((url) => (url.pathname.endsWith(list) ? answer({ data: rows, meta: { total: 1 } }) : undefined));
     on((url) => (decodeURIComponent(url.pathname).endsWith('/tasks/\\Backup') ? answer({ data: rows[0] }) : undefined));
+    on((url, init) => (!init?.method && url.pathname.endsWith('/processes/7') ? answer({ data: rows[0] }) : undefined));
     on((_url, init) => (init?.method === 'POST' ? outcome() : undefined));
     open(tab);
     await start();
@@ -486,7 +495,7 @@ describe('RemoteToolsPage actions whose outcome is not known', () => {
       // The list is read again: it is what the message sends the technician to.
       await waitFor(() => expect(readAgain()).toBe(true));
       // Nothing is left on screen that repeats it with one click.
-      if (name === 'ending a process') await waitFor(() => expect(screen.getAllByRole('button', { name: 'Kill Process' })).toHaveLength(1));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     });
 
     it('an answer of the device stays a failure', async () => {
@@ -535,12 +544,19 @@ describe('RemoteToolsPage while a list is read', () => {
 
   it.each([
     ['processes', '/processes', () => screen.getByTestId('processes-tiles')],
-    ['services', '/services', () => screen.getByText(/services on host-1/)],
   ])('%s: shows no zeros', async (tab, path, counts) => {
     on((url) => (url.pathname.endsWith(path) ? never() : undefined));
     open(tab);
     await screen.findByTestId('remote-device-line');
     expect(counts()).not.toHaveTextContent('0');
+    expect(screen.queryByText(/Showing 0/)).toBeNull();
+  });
+
+  it('services: no count at all', async () => {
+    on((url) => (url.pathname.endsWith('/services') ? never() : undefined));
+    open('services');
+    await screen.findByTestId('remote-device-line');
+    expect(screen.queryByText(/services on host-1/)).toBeNull();
     expect(screen.queryByText(/Showing 0/)).toBeNull();
   });
 
@@ -567,15 +583,15 @@ describe('RemoteToolsPage dialogs', () => {
     on((url) => (url.pathname.endsWith('/processes') ? answer({ data: [{ pid: 7, name: 'calc.exe', user: 'x', cpuPercent: 1, memoryMb: 1 }], meta: { total: 1 } }) : undefined));
     open('processes');
     fireEvent.click(await screen.findByTitle('Kill Process'));
-    const dialog = await screen.findByRole('dialog', { name: 'Kill Process' });
-    expect(within(dialog).getByText('calc.exe')).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: 'Kill this process?' });
+    expect(dialog).toHaveTextContent('calc.exe');
     fireEvent.keyDown(dialog, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it.each([
-    ['Spooler', 'Stop Service', 'Confirm Action'],
-    ['BreezeAgent', 'Restart Service', 'Confirm Action'],
+    ['Spooler', 'Stop Service', 'Stop this service?'],
+    ['BreezeAgent', 'Restart Service', 'Restart this service?'],
   ])('%s, %s: a dialog that Escape closes', async (name, action, title) => {
     on((url) => (url.pathname.endsWith('/services') ? answer({ data: [{ name, displayName: name, status: 'running', startType: 'auto', account: 'x' }], meta: { total: 1 } }) : undefined));
     open('services');
@@ -607,7 +623,7 @@ describe('RemoteToolsPage agent restart', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     open('services');
     fireEvent.click(await screen.findByTitle('Restart Service'));
-    fireEvent.click(await screen.findByText('Restart Service', { selector: 'button' }));
+    fireEvent.click(await screen.findByTestId('device-question-confirm'));
     await screen.findByText('Agent Restarting');
     await act(async () => { await vi.advanceTimersByTimeAsync(61_000); });
   };

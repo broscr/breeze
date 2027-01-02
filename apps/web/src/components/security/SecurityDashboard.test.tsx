@@ -5,6 +5,10 @@ const { fetchWithAuth } = vi.hoisted(() => ({
   fetchWithAuth: vi.fn()
 }));
 
+vi.mock('recharts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('recharts')>()),
+  ResponsiveContainer: ({ width }: { width?: number | string }) => <div data-testid="chart-box" data-width={width} />,
+}));
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth,
   registerOrgIdProvider: vi.fn()
@@ -17,8 +21,13 @@ vi.mock('../../lib/featureFlags', () => ({
 import { act, fireEvent } from '@testing-library/react';
 import { useOrgStore } from '@/stores/orgStore';
 import SecurityDashboard from './SecurityDashboard';
+import { ANTIVIRUS_TILES } from './antivirusDeviceList';
 import { ENCRYPTION_TILES } from './EncryptionPage';
+import { FIREWALL_TILES } from './FirewallPage';
+import { PASSWORD_POLICY_TILES } from './PasswordPolicyPage';
+import { RECOMMENDATIONS_LINK, recommendationFilterSupports, recommendationParams } from './recommendationFilter';
 import { parseListHash } from '../shared/list/useListHashState';
+import { MAX_LIST_COUNTS } from '@breeze/shared';
 
 // fetchJson in the component reads response.text(), not json().
 function ok(body: unknown) {
@@ -78,7 +87,7 @@ const emptyThreatsPayload = {
 };
 
 function routeSecurity(overview: unknown, threats: unknown) {
-  fetchWithAuth.mockImplementation((url: string) => {
+  fetchWithAuth.mockImplementation((url: string, init?: { body?: string }) => {
     if (url.startsWith('/security/dashboard')) {
       return overview instanceof Error
         ? Promise.reject(overview)
@@ -89,16 +98,38 @@ function routeSecurity(overview: unknown, threats: unknown) {
         ? Promise.reject(threats)
         : Promise.resolve(ok(threats));
     }
-    if (url === '/devices/query/counts') return Promise.resolve(ok({ counts: encryptionCounts }));
+    if (url === '/devices/query/counts') return Promise.resolve(ok({ counts: countsOf(init) }));
     return Promise.resolve(ok({}));
   });
 }
 
-// POST /devices/query/counts for the encryption card: every method, Linux too.
+// POST /devices/query/counts, by what each card counts. Ten devices have the agent
+// and two of them never reported; the encryption card counts every method, Linux too.
 const encryptionCounts = { encrypted: 31, partial: 4, unencrypted: 5, unknown: 0, notReported: 3 };
+const antivirusCounts = { protected: 6, unprotected: 1, unknown: 1, notReported: 2 };
+const firewallCounts = { enabled: 4, disabled: 4, unknown: 0, notReported: 2 };
+type Counts = Record<string, number>;
+let deviceCounts: { antivirus: Counts; firewall: Counts; encryption: Counts };
+type Asked = { key: string; filter: { conditions: Array<{ field: string; value: unknown }> } };
+const askedCounts = (init?: { body?: string }) => (JSON.parse(init?.body ?? '{"counts":[]}') as { counts: Asked[] }).counts;
+/** As the server: each count by its condition, whatever the page calls it. */
+const countsOf = (init?: { body?: string }) => {
+  const asked = askedCounts(init);
+  const ofEncryption = asked.some(({ filter }) => filter.conditions[0]!.field.endsWith('encryptionStatus'));
+  return Object.fromEntries(asked.map(({ key, filter }) => {
+    const { field, value } = filter.conditions[0]!;
+    if (field.endsWith('antivirusStatus')) return [key, deviceCounts.antivirus[String(value)]];
+    if (field.endsWith('encryptionStatus')) return [key, deviceCounts.encryption[String(value)]];
+    if (field.endsWith('firewallEnabled')) return [key, deviceCounts.firewall[value === true ? 'enabled' : value === false ? 'disabled' : 'unknown']];
+    return [key, (ofEncryption ? deviceCounts.encryption : deviceCounts.antivirus).notReported];
+  }));
+};
+const COUNTS_URL = '/devices/query/counts';
+const countsRequests = () => fetchWithAuth.mock.calls.filter(([url]) => url === COUNTS_URL).map(([, init]) => init as { body: string });
 
 beforeEach(() => {
   fetchWithAuth.mockReset();
+  deviceCounts = { antivirus: antivirusCounts, firewall: firewallCounts, encryption: encryptionCounts };
 });
 
 describe('SecurityDashboard', () => {
@@ -114,7 +145,7 @@ describe('SecurityDashboard', () => {
     expect(screen.queryByText('1 devices reviewed')).toBeNull();
   });
 
-  it('says that no device was measured instead of 0/100 High risk', async () => {
+  it('says that no device was measured instead of 0/100 At risk', async () => {
     routeSecurity({ ...overviewPayload, securityScore: null }, threatsPayload);
     render(<SecurityDashboard />);
 
@@ -122,7 +153,7 @@ describe('SecurityDashboard', () => {
     expect(screen.getByTestId('security-overview-trend-card')).toHaveTextContent('No device was measured yet');
     const score = screen.getByTestId('security-overview-score-card');
     expect(score).not.toHaveTextContent('100');
-    expect(score).not.toHaveTextContent('High risk');
+    expect(score).not.toHaveTextContent('At risk');
   });
 
   it('writes an administrator issue and a priority in words', async () => {
@@ -160,13 +191,13 @@ describe('SecurityDashboard', () => {
     render(<SecurityDashboard />);
 
     expect(await screen.findByText('62')).toBeInTheDocument();
-    expect(screen.getByText('Elevated')).toBeInTheDocument();
+    expect(screen.getByText('Needs work')).toBeInTheDocument();
 
     // Regression for the #2340 glued-text bug: these must render with a space
     // ("5 open items", never "5open items").
     expect(screen.getByText('23 open items')).toBeInTheDocument();
-    expect(screen.getByText('43 devices tracked')).toBeInTheDocument();
-    expect(screen.getByText('43 devices audited')).toBeInTheDocument();
+    expect(await screen.findByText('8 devices tracked')).toBeInTheDocument();
+    expect(await screen.findByText('8 devices audited')).toBeInTheDocument();
     expect(screen.getByText(/^Updated\s/)).toBeInTheDocument();
 
     // The card counts CVE findings, so its links open the CVE fleet page
@@ -182,15 +213,12 @@ describe('SecurityDashboard', () => {
       '/vulnerabilities'
     );
 
-    // Flagged devices link to the device, with a "+N more" overflow link.
+    // Flagged devices link to the device, the number of the others to all of them.
     expect(screen.getByRole('link', { name: /FIN-WS-014/ })).toHaveAttribute(
       'href',
       '/devices/dev-1'
     );
-    expect(screen.getByRole('link', { name: '+2 more' })).toHaveAttribute(
-      'href',
-      '/security/admin-audit'
-    );
+    expect(screen.getByRole('link', { name: '+2 more' })).toHaveAttribute('href', '/security/admin-audit#accounts=any_issue');
   });
 
   it('says Refresh reloads the latest snapshot, and shows partial encryption separately (#9643)', async () => {
@@ -240,10 +268,202 @@ describe('SecurityDashboard', () => {
     }
   });
 
+  describe('each card counts as the page it opens', () => {
+    const open = async () => {
+      routeSecurity(overviewPayload, threatsPayload);
+      render(<SecurityDashboard />);
+      await screen.findByText('62');
+    };
+    const card = (id: string) => screen.findByTestId(`security-overview-${id}-card`);
+
+    /** Each link of the card opens the devices that the page's tile of that name counts. */
+    function expectTileLinks(el: HTMLElement, path: string, tiles: Record<string, unknown>, names: Record<string, string>) {
+      for (const [tile, name] of Object.entries(names)) {
+        const [target, hash] = within(el).getByRole('link', { name }).getAttribute('href')!.split('#');
+        expect(target).toBe(path);
+        expect(parseListHash(hash!).filter, name).toEqual({ operator: 'AND', conditions: [tiles[tile]] });
+      }
+    }
+
+    it('Antivirus: of ten devices of which two never reported, 6 are 75% and not 60%', async () => {
+      await open();
+      const el = await card('antivirus');
+      await within(el).findByText('8 devices tracked');
+      expectTileLinks(el, '/security/antivirus', ANTIVIRUS_TILES, {
+        protected: 'Protected 6 (75%)', unprotected: 'Unprotected 1 (13%)', unknown: 'Unknown 1 (13%)', notReported: 'Not reported 2',
+      });
+    });
+
+    it('Firewall: says On and Off like its page, and leaves an empty group out', async () => {
+      deviceCounts.firewall = { enabled: 6, disabled: 2, unknown: 0, notReported: 2 };
+      await open();
+      const el = await card('firewall');
+      await within(el).findByText('8 devices audited');
+      expectTileLinks(el, '/security/firewall', FIREWALL_TILES, { enabled: 'On 6 (75%)', disabled: 'Off 2 (25%)', notReported: 'Not reported 2' });
+      expect(el).not.toHaveTextContent(/Enabled|Disabled|Unknown/);
+    });
+
+    it('Password policy: each number opens its devices', async () => {
+      await open();
+      expectTileLinks(await card('password'), '/security/password-policy', PASSWORD_POLICY_TILES, {
+        compliant: 'Compliant 18', nonCompliant: 'Non-compliant 16', unknown: 'Unknown 2', notReported: 'Not reported 12',
+      });
+    });
+
+    it('asks for the devices of the organization in view, as the lists do', async () => {
+      act(() => useOrgStore.setState({ currentOrgId: 'org-a' }));
+      await open();
+      const asked = fetchWithAuth.mock.calls.filter(([url]) => url === '/devices/query/counts').map(([, init]) => JSON.parse((init as { body: string }).body).query);
+      expect(asked).toHaveLength(2);
+      for (const query of asked) expect(query).toMatchObject({ scope: { orgIds: ['org-a'] }, class: 'agent' });
+      act(() => useOrgStore.setState({ currentOrgId: null }));
+    });
+
+    it('a late answer about the former organization is not shown for the next one', async () => {
+      act(() => useOrgStore.setState({ currentOrgId: 'org-a' }));
+      await open();
+      await within(await card('antivirus')).findByText('8 devices tracked');
+      const route = fetchWithAuth.getMockImplementation()!;
+      const late: Array<() => void> = [];
+      fetchWithAuth.mockImplementation((url: string, init?: { body?: string }) => (url === '/devices/query/counts' && init?.body?.includes('antivirusStatus')
+        ? new Promise((resolve) => { const protectedNow = late.length + 1; late.push(() => resolve(ok({ counts: Object.fromEntries(askedCounts(init).map(({ key, filter }) => [key, filter.conditions[0]!.value === 'protected' ? protectedNow : 0])) }))); }) : route(url, init)));
+      act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
+      await waitFor(() => expect(late).toHaveLength(1));
+      act(() => useOrgStore.setState({ currentOrgId: 'org-c' }));
+      await waitFor(() => expect(late).toHaveLength(2));
+      await act(async () => { late[0]!(); });
+      expect(await card('antivirus')).not.toHaveTextContent('Protected');
+      await act(async () => { late[1]!(); });
+      expect(await card('antivirus')).toHaveTextContent('Protected 2 (100%)');
+      act(() => useOrgStore.setState({ currentOrgId: null }));
+    });
+
+    it('with no device that reported there is no percentage', async () => {
+      deviceCounts.antivirus = { protected: 0, unprotected: 0, unknown: 0, notReported: 3 };
+      await open();
+      const el = await card('antivirus');
+      expect(await within(el).findByRole('link', { name: 'Not reported 3' })).toBeInTheDocument();
+      expect(el).toHaveTextContent('0 devices tracked');
+      expect(el).not.toHaveTextContent('%');
+    });
+
+    it('one device is a device, and a thousand have a separator', async () => {
+      deviceCounts.antivirus = { protected: 1, unprotected: 0, unknown: 0, notReported: 0 };
+      deviceCounts.firewall = { enabled: 1200, disabled: 0, unknown: 0, notReported: 0 };
+      await open();
+      await waitFor(async () => expect(await card('antivirus')).toHaveTextContent('1 device tracked'));
+      await waitFor(async () => expect(await card('firewall')).toHaveTextContent('1,200 devices audited'));
+      deviceCounts.firewall = { enabled: 1, disabled: 0, unknown: 0, notReported: 0 };
+      fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
+      await waitFor(async () => expect(await card('firewall')).toHaveTextContent('1 device audited'));
+    });
+
+    it('asks for the eleven numbers of the three cards in two requests, and for each card again on Refresh', async () => {
+      await open();
+      const el = await card('encryption');
+      await within(el).findByText('31');
+      const conditions = countsRequests().flatMap((init) => askedCounts(init)).map(({ filter }) => JSON.stringify(filter));
+      expect(countsRequests()).toHaveLength(2);
+      expect(new Set(conditions).size).toBe(11);
+      for (const init of countsRequests()) expect(askedCounts(init).length).toBeLessThanOrEqual(MAX_LIST_COUNTS);
+
+      deviceCounts.antivirus = { protected: 8, unprotected: 0, unknown: 0, notReported: 2 };
+      deviceCounts.firewall = { enabled: 8, disabled: 0, unknown: 0, notReported: 2 };
+      deviceCounts.encryption = { ...encryptionCounts, encrypted: 32 };
+      fireEvent.click(screen.getByRole('button', { name: /^Refresh$/ }));
+      await waitFor(async () => expect(await card('antivirus')).toHaveTextContent('Protected 8 (100%)'));
+      await waitFor(async () => expect(await card('firewall')).toHaveTextContent('On 8 (100%)'));
+      await within(el).findByText('32');
+      expect(countsRequests()).toHaveLength(4);
+    });
+
+    describe('a request for counts that fails', () => {
+      let down: string | null;
+      beforeEach(() => {
+        down = null;
+        routeSecurity(overviewPayload, threatsPayload);
+        const route = fetchWithAuth.getMockImplementation()!;
+        fetchWithAuth.mockImplementation((url: string, init?: { body?: string }) =>
+          (down && url === COUNTS_URL && init?.body?.includes(down) ? Promise.reject(new Error('down')) : route(url, init)));
+      });
+
+      it('leaves the cards of the other one alone, shows no zero, and Retry asks again for it alone', async () => {
+        down = 'encryptionStatus';
+        render(<SecurityDashboard />);
+        const encryption = await card('encryption');
+        expect(await within(encryption).findByRole('alert')).toHaveTextContent('Encryption Status: Data unavailable');
+        expect(encryption).not.toHaveTextContent('0');
+        expect(await within(await card('antivirus')).findByRole('link', { name: 'Protected 6 (75%)' })).toBeInTheDocument();
+        expect(await within(await card('firewall')).findByRole('link', { name: 'On 4 (50%)' })).toBeInTheDocument();
+        expect(screen.queryByTestId('security-dashboard-load-error')).toBeNull();
+
+        down = null;
+        fetchWithAuth.mockClear();
+        const retry = within(encryption).getByRole('button', { name: 'Retry' });
+        retry.focus();
+        fireEvent.click(retry);
+        expect(await within(encryption).findByText('31')).toBeInTheDocument();
+        expect(fetchWithAuth.mock.calls.map(([url]) => url)).toEqual([COUNTS_URL]);
+        // The button is gone with the failure, and the keyboard stays in the card.
+        expect(encryption).toContainElement(document.activeElement as HTMLElement);
+      });
+
+      it('the two cards that share one both say so, and one Retry brings both back', async () => {
+        down = 'antivirusStatus';
+        render(<SecurityDashboard />);
+        const [antivirus, firewall, encryption] = [await card('antivirus'), await card('firewall'), await card('encryption')];
+        for (const el of [antivirus, firewall]) {
+          expect(await within(el).findByRole('alert')).toHaveTextContent('Data unavailable');
+          expect(el).not.toHaveTextContent('0');
+        }
+        expect(await within(encryption).findByText('31')).toBeInTheDocument();
+        down = null;
+        fetchWithAuth.mockClear();
+        fireEvent.click(within(firewall).getByRole('button', { name: 'Retry' }));
+        expect(await within(firewall).findByRole('link', { name: 'On 4 (50%)' })).toBeInTheDocument();
+        expect(within(antivirus).getByRole('link', { name: 'Protected 6 (75%)' })).toBeInTheDocument();
+        expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+      });
+
+      it('on a refresh keeps the numbers and says that they are older', async () => {
+        render(<SecurityDashboard />);
+        const firewall = await card('firewall');
+        await within(firewall).findByRole('link', { name: 'On 4 (50%)' });
+        down = 'firewallEnabled';
+        fireEvent.click(screen.getByRole('button', { name: /^Refresh$/ }));
+        expect(await within(firewall).findByRole('alert')).toHaveTextContent('may be out of date');
+        expect(within(firewall).getByRole('link', { name: 'On 4 (50%)' })).toBeInTheDocument();
+        expect(within(await card('encryption')).queryByRole('alert')).toBeNull();
+      });
+
+      it('offers no Retry for a refusal', async () => {
+        const route = fetchWithAuth.getMockImplementation()!;
+        fetchWithAuth.mockImplementation((url: string, init?: unknown) => (url === COUNTS_URL ? Promise.resolve({ ok: false, status: 403, statusText: 'Forbidden' } as Response) : route(url, init)));
+        render(<SecurityDashboard />);
+        for (const id of ['antivirus', 'firewall', 'encryption']) {
+          const el = await card(id);
+          expect(await within(el).findByText('Data unavailable')).toBeInTheDocument();
+          expect(within(el).queryByRole('button')).toBeNull();
+        }
+      });
+    });
+
+    it('Recommendations: "View details" opens the open ones, which the card counts', async () => {
+      await open();
+      const link = within(await card('recommendations')).getByRole('link', { name: 'View details' });
+      const [path, hash] = link.getAttribute('href')!.split('#');
+      expect(path).toBe('/security/recommendations');
+      // As the page reads its address, and what it then asks the server for.
+      const { filter } = parseListHash(hash!, RECOMMENDATIONS_LINK);
+      expect(recommendationFilterSupports(((key: string) => key) as never)(filter!)).toEqual({ ok: true });
+      expect(recommendationParams(filter).toString()).toBe('status=open');
+    });
+  });
+
   it('shows no encryption numbers, and no zero, when their read fails', async () => {
     routeSecurity(overviewPayload, threatsPayload);
     const route = fetchWithAuth.getMockImplementation()!;
-    fetchWithAuth.mockImplementation((url: string) => (url === '/devices/query/counts' ? Promise.reject(new Error('down')) : route(url)));
+    fetchWithAuth.mockImplementation((url: string, init?: unknown) => (url === '/devices/query/counts' ? Promise.reject(new Error('down')) : route(url, init)));
     render(<SecurityDashboard />);
     const card = await screen.findByTestId('security-overview-encryption-card');
     expect(await within(card).findByText('Data unavailable')).toBeInTheDocument();
@@ -257,7 +477,7 @@ describe('SecurityDashboard', () => {
     expect(await within(card).findByText('31')).toBeInTheDocument();
     expect(within(card).queryByRole('alert')).toBeNull();
     const route = fetchWithAuth.getMockImplementation()!;
-    fetchWithAuth.mockImplementation((url: string) => (url === '/devices/query/counts' ? Promise.reject(new Error('down')) : route(url)));
+    fetchWithAuth.mockImplementation((url: string, init?: unknown) => (url === '/devices/query/counts' ? Promise.reject(new Error('down')) : route(url, init)));
     fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
     expect(await within(card).findByRole('alert')).toHaveTextContent('may be out of date');
     expect(within(card).getByText('31')).toBeInTheDocument();
@@ -314,7 +534,7 @@ describe('SecurityDashboard', () => {
     expect(urls).toContain('/vulnerabilities/stats');
   });
 
-  it('refetches the overview, the vulnerability summary, the admin summary and the encryption counts when the selected org changes (#9642)', async () => {
+  it('refetches the overview, the vulnerability summary, the admin summary and the device counts when the selected org changes (#9642)', async () => {
     routeSecurity(overviewPayload, threatsPayload);
     act(() => useOrgStore.setState({ currentOrgId: 'org-a' }));
     render(<SecurityDashboard />);
@@ -324,11 +544,11 @@ describe('SecurityDashboard', () => {
     act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
 
     await vi.waitFor(() =>
-      expect(fetchWithAuth.mock.calls.length).toBe(before + 4)
+      expect(fetchWithAuth.mock.calls.length).toBe(before + 5)
     );
   });
 
-  it('never fabricates a High risk 0/100 screen when both loads fail', async () => {
+  it('never fabricates an At risk 0/100 screen when both loads fail', async () => {
     routeSecurity(new Error('network'), new Error('network'));
     render(<SecurityDashboard />);
 
@@ -340,7 +560,7 @@ describe('SecurityDashboard', () => {
 
     expect(screen.getByText('—')).toBeInTheDocument();
     expect(screen.getAllByText('Data unavailable').length).toBeGreaterThan(0);
-    expect(screen.queryByText('High risk')).toBeNull();
+    expect(screen.queryByText('At risk')).toBeNull();
     expect(screen.queryByText('0')).toBeNull();
   });
 
@@ -357,7 +577,7 @@ describe('SecurityDashboard', () => {
     // Overview data still renders...
     expect(screen.getByText('62')).toBeInTheDocument();
     // ...but the vulnerabilities card reports unavailable instead of zeros.
-    expect(screen.getByText('Data unavailable')).toBeInTheDocument();
+    expect(within(screen.getByTestId('security-overview-vulnerabilities-card')).getByText('Data unavailable')).toBeInTheDocument();
     expect(screen.queryByText('0 open items')).toBeNull();
   });
 
@@ -372,7 +592,7 @@ describe('SecurityDashboard', () => {
       'href',
       '/devices'
     );
-    expect(screen.queryByText('High risk')).toBeNull();
+    expect(screen.queryByText('At risk')).toBeNull();
     expect(screen.queryByText('Security Score')).toBeNull();
   });
 
@@ -450,7 +670,7 @@ describe('SecurityDashboard', () => {
       const el = await card();
       expect(el).toHaveTextContent('14 devices flagged');
       expect(el).not.toHaveTextContent('43 devices');
-      expect(within(el).getByRole('link', { name: '+11 more' })).toHaveAttribute('href', '/security/admin-audit');
+      expect(within(el).getByRole('link', { name: '+11 more' })).toHaveAttribute('href', '/security/admin-audit#accounts=any_issue');
     });
 
     it('uses the singular for one device', async () => {
@@ -463,7 +683,8 @@ describe('SecurityDashboard', () => {
       const el = await card();
       expect(el).toHaveTextContent('At least 10 devices flagged');
       expect(el).toHaveTextContent('It is not known how many devices have reported their admin accounts.');
-      expect(within(el).queryByRole('link', { name: '+7 more' })).toBeNull();
+      expect(el).not.toHaveTextContent('+7 more');
+      expect(within(el).getByRole('link', { name: 'View all flagged devices' })).toHaveAttribute('href', '/security/admin-audit#accounts=any_issue');
     });
 
     it('all clear only when devices have reported', async () => {
@@ -516,20 +737,20 @@ describe('SecurityDashboard', () => {
       expect(within(el).queryByTestId('security-overview-admin-loading')).toBeNull();
     });
 
-    it('says that it loads, not "not known", when the admin answer of another organization comes first', async () => {
+    it('does not say "not known" while the next organization loads and its admin answer comes first', async () => {
       act(() => useOrgStore.setState({ currentOrgId: 'org-a' }));
       routeAdmin([], { totalDevices: 43, devicesWithIssues: 0, notReported: 0 }, { defaultAccounts: 0, weakAccounts: 0 });
-      const el = await card();
+      await card();
       const route = fetchWithAuth.getMockImplementation()!;
       let settle!: () => void;
       fetchWithAuth.mockImplementation((url: string) =>
         url === '/security/dashboard' ? new Promise((resolve) => { settle = () => resolve(route(url)); }) : route(url));
       act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-      expect(el).not.toHaveTextContent('It is not known');
-      expect(within(el).getByTestId('security-overview-admin-loading')).toBeInTheDocument();
+      expect(screen.queryByText(/It is not known/)).toBeNull();
+      expect(screen.queryByText('No weak admin accounts detected.')).toBeNull();
       settle();
-      await waitFor(() => expect(el).toHaveTextContent('No weak admin accounts detected.'));
+      expect(await screen.findByText('No weak admin accounts detected.')).toBeInTheDocument();
     });
 
     it('a tenant with no devices reads "no devices", not "it is not known"', async () => {
@@ -561,32 +782,63 @@ describe('SecurityDashboard', () => {
     });
   });
 
+  describe('nothing of the former organization stays after a switch', () => {
+    const former = () => {
+      expect(screen.queryByText('82')).toBeNull();
+      expect(screen.queryByText('2,345')).toBeNull();
+      expect(document.body).not.toHaveTextContent('Non-compliant');
+      expect(screen.queryByText(/^Updated/)).toBeNull();
+    };
+    const shown = async () => {
+      act(() => useOrgStore.setState({ currentOrgId: 'org-a' }));
+      routeSecurity({ ...overviewPayload, securityScore: 82 }, { ...threatsPayload, openBySeverity: { critical: 2345, high: 0, medium: 0, low: 0 } });
+      render(<SecurityDashboard />);
+      expect(await screen.findByText('82')).toBeInTheDocument();
+      expect(screen.getByText('2,345')).toBeInTheDocument();
+      expect(document.body).toHaveTextContent('Non-compliant');
+      expect(screen.getByText(/^Updated/)).toBeInTheDocument();
+    };
+    afterEach(() => act(() => useOrgStore.setState({ currentOrgId: null })));
+
+    it('while the next one is being read', async () => {
+      await shown();
+      fetchWithAuth.mockImplementation(() => new Promise(() => {}));
+      act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
+      former();
+    });
+
+    it('and when the next one cannot be read', async () => {
+      await shown();
+      routeSecurity(new Error('network'), new Error('network'));
+      act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
+      await screen.findByTestId('security-dashboard-load-error');
+      former();
+    });
+  });
+
   it('shows the share of compliant devices among the measured ones, and names the devices that sent nothing', async () => {
     routeSecurity(overviewPayload, threatsPayload);
     render(<SecurityDashboard />);
     expect(await screen.findByTestId('security-overview-password-percent')).toHaveTextContent('53%');
     expect(screen.getByTestId('security-overview-password-measured')).toHaveTextContent('18 of 34 measured devices');
-    expect(screen.getByTestId('security-overview-password-not-reported')).toHaveTextContent('12 devices sent no data');
-    expect(screen.getByTestId('security-overview-password-unknown')).toHaveTextContent('2 devices with an unreadable password policy');
     const card = screen.getByTestId('security-overview-password-card');
     expect(card).not.toHaveTextContent(/average score|out of 100/i);
-    expect(within(card).getByRole('link')).toHaveAttribute('href', '/security/password-policy');
+    expect(within(card).getByRole('link', { name: 'View details' })).toHaveAttribute('href', '/security/password-policy');
   });
 
-  it('shows 0% when every measured device fails, and no line for devices that do not exist', async () => {
+  it('shows 0% when every measured device fails, and no row for devices that do not exist', async () => {
     routeSecurity({ ...overviewPayload, passwordPolicy: { total: 1, compliant: 0, nonCompliant: 1, unknown: 0, notReported: 0, compliancePercent: 0 } }, threatsPayload);
     render(<SecurityDashboard />);
     expect(await screen.findByTestId('security-overview-password-percent')).toHaveTextContent('0%');
     expect(screen.getByTestId('security-overview-password-measured')).toHaveTextContent('0 of 1 measured device');
-    expect(screen.queryByTestId('security-overview-password-not-reported')).toBeNull();
-    expect(screen.queryByTestId('security-overview-password-unknown')).toBeNull();
+    expect(within(screen.getByTestId('security-overview-password-card')).getAllByRole('link').map((link) => link.textContent)).toEqual(['Compliant 0', 'Non-compliant 1', 'View details']);
   });
 
   it('says that no device sent password data, without a percentage', async () => {
     routeSecurity({ ...overviewPayload, passwordPolicy: { total: 3, compliant: 0, nonCompliant: 0, unknown: 0, notReported: 3, compliancePercent: null } }, threatsPayload);
     render(<SecurityDashboard />);
     expect(await screen.findByTestId('security-overview-password-not-measured')).toHaveTextContent('No device has sent password policy data yet.');
-    expect(screen.getByTestId('security-overview-password-not-reported')).toHaveTextContent('3 devices sent no data');
+    expect(within(screen.getByTestId('security-overview-password-card')).getAllByRole('link').map((link) => link.textContent)).toEqual(['Not reported 3', 'View details']);
     expect(screen.getByTestId('security-overview-password-card')).not.toHaveTextContent('%');
   });
 
@@ -721,4 +973,12 @@ describe('SecurityDashboard', () => {
       expect(screen.queryByTestId('security-dashboard-denied')).toBeNull();
     });
   });
+});
+
+it('the trend is as wide as the sheet while the browser prints', async () => {
+  routeSecurity({ ...overviewPayload, trend: [{ timestamp: '2026-12-01', score: 70 }, { timestamp: '2026-12-02', score: 72 }] }, threatsPayload);
+  render(<SecurityDashboard />);
+  expect((await screen.findByTestId('chart-box')).dataset.width).toBe('100%');
+  fireEvent(window, new Event('beforeprint'));
+  expect(screen.getByTestId('chart-box').dataset.width).toBe('620');
 });

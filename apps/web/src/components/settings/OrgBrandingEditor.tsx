@@ -15,6 +15,7 @@ import { ErrorState } from '../shared/states/ErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
 import InheritedField from '../shared/InheritedField';
 import { useReportDirty } from './useReportDirty';
+import PermissionFieldset from './PermissionFieldset';
 
 // Everything on this tab lives in portal_branding and is saved through
 // PATCH /orgs/organizations/:id/portal-settings (orgPortalSettings.ts): customCss
@@ -41,6 +42,8 @@ type OrgBrandingEditorProps = {
    *  page could not finish the save, so no success is reported. */
   onSave?: () => boolean | void | Promise<boolean | void>;
   locked?: string[];
+  /** False for a person who may only look: the fields are locked, Retry is not. */
+  allowed?: boolean;
   /** When set, Save is refused with this message before anything is written
    *  (an archived org). */
   saveBlockedMessage?: string;
@@ -55,7 +58,7 @@ const DEFAULT_SECONDARY_COLOR = '#14b8a6';
 
 const CUSTOM_CSS_PLACEHOLDER = '/* Add custom portal styling here */\n.portal-header {\n  letter-spacing: 0.04em;\n}';
 
-export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoUrl, onDirty, onSaving, onSave, locked, saveBlockedMessage }: OrgBrandingEditorProps) {
+export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoUrl, onDirty, onSaving, onSave, locked, saveBlockedMessage, allowed = true }: OrgBrandingEditorProps) {
   const { t } = useTranslation('settings');
   const isLocked = (field: string) => locked?.includes(`branding.${field}`) ?? false;
   const [customCss, setCustomCss] = useState('');
@@ -87,6 +90,7 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
   // orgId (isolated tests) there is nothing to load.
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>(orgId ? 'loading' : 'ready');
   const loadSeq = useRef(0);
+  const logoInput = useRef<HTMLInputElement>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const trimmedPrimaryColor = primaryColor.trim();
   const primaryColorInvalid = trimmedPrimaryColor !== '' && !PORTAL_PRIMARY_COLOR_PATTERN.test(trimmedPrimaryColor);
@@ -212,9 +216,12 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
   const handleLogoRemove = () => {
     setLogoEdit('');
     setLogoName('');
+    // The button that was pressed goes away with the logo.
+    logoInput.current?.focus();
   };
 
   const handleSave = async () => {
+    if (savingCustomCss || !hasChanges) return;
     setStatusMessage(null);
 
     if (saveBlockedMessage) {
@@ -296,6 +303,7 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
 
   return (
     <StateRegion key="region" label={t('orgBrandingEditor.title')}>
+    <PermissionFieldset allowed={allowed} className="space-y-6">
     <section className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -308,8 +316,9 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
           type="button"
           data-testid="branding-save"
           onClick={() => void handleSave()}
-          disabled={savingCustomCss || !hasChanges}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+          // `disabled` would drop the focus while it saves and once nothing is left to save.
+          aria-disabled={savingCustomCss || !hasChanges || undefined}
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           <Save className="h-4 w-4" />
           {t('orgBrandingEditor.save')}
@@ -348,8 +357,8 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
                   )}
                 </div>
                 <div className="space-y-1">
-                  <p className="text-sm font-medium">{t('orgBrandingEditor.logo.uploadNew')}</p>
-                  <p className="text-xs text-muted-foreground">
+                  <p id="org-branding-logo-upload-title" className="text-sm font-medium">{t('orgBrandingEditor.logo.uploadNew')}</p>
+                  <p id="org-branding-logo-upload-help" className="text-xs text-muted-foreground">
                     {t('partnerBranding.imageHelp')}
                   </p>
                   {lowRes ? (
@@ -358,9 +367,9 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
                     </p>
                   ) : null}
                   {logoName ? (
-                    <p className="text-xs text-muted-foreground">{t('orgBrandingEditor.logo.selected', { name: logoName })}</p>
+                    <p id="org-branding-logo-upload-name" className="text-xs text-muted-foreground">{t('orgBrandingEditor.logo.selected', { name: logoName })}</p>
                   ) : null}
-                  <p className="text-xs text-muted-foreground">
+                  <p id="org-branding-logo-upload-source" className="text-xs text-muted-foreground">
                     {t(/* i18n-dynamic */ logoInheritanceKey, { source: t('orgBrandingEditor.logo.inheritedSource') })}
                   </p>
                 </div>
@@ -375,8 +384,16 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
                       {t('orgBrandingEditor.logo.remove')}
                     </button>
                   ) : null}
-                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium transition hover:bg-muted">
-                    <input type="file" accept={LOGO_ACCEPT} className="hidden" onChange={handleLogoChange} />
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium transition hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
+                    <input
+                      ref={logoInput}
+                      type="file"
+                      accept={LOGO_ACCEPT}
+                      className="sr-only"
+                      aria-describedby={`org-branding-logo-upload-title org-branding-logo-upload-help${logoName ? ' org-branding-logo-upload-name' : ''} org-branding-logo-upload-source`}
+                      data-testid="branding-logo-upload"
+                      onChange={handleLogoChange}
+                    />
                     {t('common:actions.upload')}
                   </label>
                 </div>
@@ -390,7 +407,7 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
             </div>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-4">
             {/* #9962 (settings rules 3 + 4): the ORG level of the one document
                 accent chain (resolveDocumentBrand) — it overrides the partner's
                 Branding colour on this org's quotes and invoices, and while
@@ -507,6 +524,7 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
         </div>
       </div>
     </section>
+    </PermissionFieldset>
     </StateRegion>
   );
 }

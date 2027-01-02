@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AI_AGENT_KINDS, SUPPORTED_AGENT_MODES, type AiAgentDto } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
@@ -28,6 +28,7 @@ import PurposeStep from './steps/PurposeStep';
 import WhatItDoesStep from './steps/WhatItDoesStep';
 import SafetyStep from './steps/SafetyStep';
 import ReviewStep from './steps/ReviewStep';
+import { useMayChange } from '../PermissionFieldset';
 
 export interface AgentCreateFlowProps {
   /** Every agent visible to this session — same prop `AiAgentForm.tsx` takes,
@@ -52,6 +53,11 @@ const RESEARCH_STEP_KEYS = ['purpose', 'review'] as const satisfies readonly Ste
  *  no row that could ever link back to itself. */
 type EditSection = 'purpose' | 'does' | 'safety';
 
+/** The field that a refused "Next" goes to. The owner carries no mark of its own. */
+const MARKED = '[aria-invalid="true"]';
+/** With every kind taken, another owner is what can help, where one can be chosen. */
+const OWNER = 'input[name="ai-agent-owner"]:checked';
+
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
 /**
@@ -71,6 +77,7 @@ export default function AgentCreateFlow({
   onCreated,
 }: AgentCreateFlowProps) {
   const { t } = useTranslation('settings');
+  const mayCreateForAll = useMayChange('ai_agents', 'write', { partnerWide: true });
   const orgScope = useOrgScope();
 
   const [draft, setDraft] = useState<Draft>(() => {
@@ -82,10 +89,11 @@ export default function AgentCreateFlow({
     const orgKind = firstFreeKind(agents, 'organization', orgScope.orgId) ?? AI_AGENT_KINDS[0];
     const partnerWideInstead =
       showOwnerScope
+      && mayCreateForAll
       && defaultOwnerScope === 'organization'
       && !partnerBaselineKinds.has(orgKind)
       && freeKinds(agents, 'partner', orgScope.orgId).length > 0;
-    const ownerScope: OwnerScope = partnerWideInstead ? 'partner' : defaultOwnerScope;
+    const ownerScope: OwnerScope = partnerWideInstead ? 'partner' : mayCreateForAll ? defaultOwnerScope : 'organization';
     return draftFrom(null, {
       ownerScope,
       kind: firstFreeKind(agents, ownerScope, orgScope.orgId) ?? AI_AGENT_KINDS[0],
@@ -105,15 +113,35 @@ export default function AgentCreateFlow({
   // reachable from the stepper (an "Edit" link from Review sends them back;
   // returning should not cost three Next clicks — #5048 QA).
   const [maxStepReached, setMaxStepReached] = useState(0);
-  const [issues, setIssues] = useState<string[]>([]);
+  // `attempt` draws the list anew, so that the same problem is read out again.
+  const [problems, setProblems] = useState<{ list: string[]; fromServer: boolean; attempt: number }>({ list: [], fromServer: false, attempt: 0 });
+  const setIssues = useCallback((list: string[], fromServer = false) => {
+    setProblems((last) => ({ list, fromServer, attempt: last.attempt + 1 }));
+  }, []);
+  const issuesId = useId();
+  // Where the focus goes once the step is drawn. A new object each time: the
+  // same problem twice brings the person back to the field twice.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const fieldsRef = useRef<HTMLDivElement>(null);
+  const [focusOn, setFocusOn] = useState<{ place: 'opened' | 'heading' | 'problem'; field?: string }>({ place: 'opened' });
+  useEffect(() => {
+    // The flow takes the place of the list, and of the button that opened it.
+    if (focusOn.place === 'opened' && document.activeElement && document.activeElement !== document.body) return;
+    const field = focusOn.field ? fieldsRef.current?.querySelector<HTMLElement>(focusOn.field) : null;
+    (field ?? headingRef.current)?.focus();
+  }, [focusOn]);
   const [forceNameError, setForceNameError] = useState(false);
+  const [severitiesMissing, setSeveritiesMissing] = useState(false);
   const [actAck, setActAck] = useState(false);
+  const [ackRefused, setAckRefused] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // Create has no existing agent, so entering act is simply "mode is act" —
   // there is no prior mode to compare against (mirrors AiAgentForm's
   // `initialMode` always being 'off' on create).
   const enteringActMode = draft.mode === 'act' && draft.kind !== 'research';
+  // A new agent that acts alone is made only after the acknowledgement.
+  const ackMissing = enteringActMode && !actAck;
   const actKeysWillBeOmitted =
     draft.ownerScope !== 'organization' && draft.mode !== 'act' && draft.supervisedActionKeys.length > 0;
   const actSupported = SUPPORTED_AGENT_MODES.includes('act');
@@ -122,6 +150,15 @@ export default function AgentCreateFlow({
   // there is nothing a further step could do but submit a duplicate that
   // the server would 409 on `agent_kind_exists` anyway.
   const kindsExhausted = freeKinds(agents, draft.ownerScope, orgScope.orgId).length === 0;
+
+  // Once one of these is put right, its line goes: it would say what is no longer true.
+  useEffect(() => {
+    if (!ackMissing) setAckRefused(false);
+    const settled = [ackMissing ? '' : t('aiAgentsPage.issues.actAck'), kindsExhausted ? '' : t('aiAgentsPage.issues.allKindsTaken')];
+    setProblems((last) => (last.fromServer || !last.list.some((issue) => settled.includes(issue))
+      ? last
+      : { ...last, list: last.list.filter((issue) => !settled.includes(issue)) }));
+  }, [ackMissing, kindsExhausted, t]);
 
   const ownerOrgId = draft.ownerScope === 'organization' ? orgScope.orgId : null;
   const { catalog: fetchedCatalog, ceiling, ceilingResolved, ceilingFailed, ceilingState, loading: catalogLoading } = useAgentToolCatalog({
@@ -142,15 +179,22 @@ export default function AgentCreateFlow({
   /** The gate for LEAVING step `index` forward — the same checks whether the
    *  operator clicks Next or jumps ahead from the stepper. */
   const validateStep = (index: number): string[] => {
-    const problems: string[] = [];
+    // Nothing else is worth asking for: with every kind taken there is no agent to create.
+    if (index === 0 && kindsExhausted) return [t('aiAgentsPage.issues.allKindsTaken')];
+    const found: string[] = [];
+    if (index === 0 && ackMissing) {
+      found.push(t('aiAgentsPage.issues.actAck'));
+      setAckRefused(true);
+    }
     if (index === 0 && !draft.name.trim()) {
-      problems.push(t('aiAgentsPage.issues.name'));
+      found.push(t('aiAgentsPage.issues.name'));
       setForceNameError(true);
     }
     if (stepKeys[index] === 'does' && ALERT_SEVERITY_KINDS.has(draft.kind) && draft.severities.length === 0) {
-      problems.push(t('aiAgentsPage.issues.severities'));
+      found.push(t('aiAgentsPage.issues.severities'));
+      setSeveritiesMissing(true);
     }
-    return problems;
+    return found;
   };
 
   const goToStep = (target: number) => {
@@ -162,10 +206,13 @@ export default function AgentCreateFlow({
       // becomes the current one, so the issue always names a control that is
       // on screen.
       for (let index = step; index < clamped; index += 1) {
-        const problems = validateStep(index);
-        if (problems.length > 0) {
-          setIssues(problems);
+        const found = validateStep(index);
+        if (found.length > 0) {
+          setIssues(found);
           setStep(index);
+          // Of several, the one that stands first on the page.
+          const field = index === 0 && kindsExhausted ? (mayCreateForAll ? OWNER : undefined) : MARKED;
+          setFocusOn({ place: 'problem', field });
           return;
         }
       }
@@ -175,6 +222,7 @@ export default function AgentCreateFlow({
     // showing — that is how a server 422 from Create stays visible on the
     // step the operator is sent back to fix it on.
     setStep(clamped);
+    setFocusOn({ place: 'heading' });
     setMaxStepReached((reached) => Math.max(reached, clamped));
   };
 
@@ -182,22 +230,14 @@ export default function AgentCreateFlow({
   const goNext = () => goToStep(step + 1);
   const goToSection = (section: EditSection) => goToStep(stepKeys.indexOf(section));
 
-  // Mirrors AiAgentForm.tsx's Save disable condition: an act-mode transition
-  // needs the acknowledgement before the operator can move past this step —
-  // there is nothing else here for "Next" to gate on for act mode, since a
-  // create draft is always "entering" act the first time it's selected.
-  const nextDisabled = step === 0 && ((enteringActMode && !actAck) || kindsExhausted);
-  // The same gate applies to a forward jump from the stepper.
-  const reachableStep = nextDisabled ? step : maxStepReached;
-
   const create = useCallback(async () => {
-    if (saving) return;
-    const problems: string[] = [];
+    if (saving || kindsExhausted) return;
+    const found: string[] = [];
     if (draft.ownerScope === 'organization' && !orgScope.orgId) {
-      problems.push(t('aiAgentsPage.issues.org'));
+      found.push(t('aiAgentsPage.issues.org'));
     }
-    if (problems.length > 0) {
-      setIssues(problems);
+    if (found.length > 0) {
+      setIssues(found);
       return;
     }
     setIssues([]);
@@ -229,14 +269,27 @@ export default function AgentCreateFlow({
       // whichever step the operator lands on, so an Edit link back to
       // Safety keeps the reason in view.
       const fieldIssues = agentSaveIssuesFromError(err, t, { recipientsSelected: draft.roleIds.length > 0, toolAllowlistCount });
-      if (fieldIssues) setIssues(fieldIssues);
+      if (fieldIssues) setIssues(fieldIssues, true);
     } finally {
       setSaving(false);
     }
     if (created) onCreated(created);
-  }, [draft, orgScope.orgId, saving, onCreated, t, catalog, ceilingState, ceiling]);
+  }, [draft, orgScope.orgId, saving, kindsExhausted, onCreated, setIssues, t, catalog, ceilingState, ceiling]);
 
   const orgName = draft.ownerScope === 'organization' ? (orgScope.org?.name ?? null) : null;
+
+  const issueList = problems.list.length > 0 && (
+    <ul
+      key={problems.attempt}
+      id={issuesId}
+      className="list-disc space-y-1 rounded-md border border-destructive/40 bg-destructive/10 px-6 py-2 text-sm text-destructive"
+      data-testid="ai-agent-issues"
+    >
+      {problems.list.map((issue) => (
+        <li key={issue}>{issue}</li>
+      ))}
+    </ul>
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="agent-create-flow">
@@ -267,23 +320,23 @@ export default function AgentCreateFlow({
           steps={stepKeys.map((key) => ({ label: stepLabel(key), description: stepDescription(key) }))}
           currentStep={step}
           onStepClick={goToStep}
-          reachableStep={reachableStep}
+          reachableStep={maxStepReached}
           orientation="vertical"
           ariaLabel={t('aiAgentsPage.flow.stepperAriaLabel')}
         />
 
         <div className="min-w-0 space-y-3">
-          {issues.length > 0 && (
-            <ul
-              className="list-disc space-y-1 rounded-md border border-destructive/40 bg-destructive/10 px-6 py-2 text-sm text-destructive"
-              data-testid="ai-agent-issues"
-            >
-              {issues.map((issue) => (
-                <li key={issue}>{issue}</li>
-              ))}
-            </ul>
-          )}
+          <h3 ref={headingRef} tabIndex={-1} className="text-base font-semibold focus:outline-hidden">
+            {stepLabel(stepKey)}
+          </h3>
+          {/* In the page before there is a problem, so that the problem is read out.
+              A refusal of the server is read out by its toast already. */}
+          <div role="alert" className="empty:!mt-0" data-testid="agent-create-flow-problems">
+            {!problems.fromServer && issueList}
+          </div>
+          {problems.fromServer && issueList}
 
+          <div ref={fieldsRef}>
           {stepKey === 'purpose' && (
             <PurposeStep
               draft={draft}
@@ -291,10 +344,12 @@ export default function AgentCreateFlow({
               agents={agents}
               orgId={orgScope.orgId}
               showOwnerScope={showOwnerScope}
+              mayCreateForAll={mayCreateForAll}
               partnerBaselineKinds={partnerBaselineKinds}
               actSupported={actSupported}
               actAck={actAck}
               onActAckChange={setActAck}
+              ackMissing={ackRefused}
               actKeysWillBeOmitted={actKeysWillBeOmitted}
               forceNameError={forceNameError}
             />
@@ -307,6 +362,7 @@ export default function AgentCreateFlow({
               ceiling={ceiling}
               ceilingState={ceilingState}
               catalogLoading={catalogLoading}
+              severitiesMissing={severitiesMissing}
               // #5065: scripts ticked on the Safety step drive run_script's
               // outcome here (partner ∩ org, like effectivePolicy.ts). Nothing
               // counts until an org draft's ceiling is actually KNOWN — an
@@ -332,6 +388,7 @@ export default function AgentCreateFlow({
           {stepKey === 'review' && (
             <ReviewStep draft={draft} patch={patch} orgId={orgScope.orgId} orgName={orgName} roles={roles} onEdit={goToSection} />
           )}
+          </div>
         </div>
       </div>
 
@@ -350,20 +407,23 @@ export default function AgentCreateFlow({
         </div>
         {step < stepKeys.length - 1 ? (
           <button
+            key="next"
             type="button"
             onClick={goNext}
-            disabled={nextDisabled}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-60"
+            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
             data-testid="agent-create-flow-next"
           >
             {t('aiAgentsPage.flow.next', { step: stepLabel(stepKeys[step + 1]!) })}
           </button>
         ) : (
           <button
+            key="create"
             type="button"
-            onClick={() => void create()}
-            disabled={saving || kindsExhausted}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-60"
+            // It stands where Next was: the second half of a double click there creates nothing.
+            onClick={(event) => { if (event.detail <= 1) void create(); }}
+            aria-disabled={saving || kindsExhausted || undefined}
+            aria-describedby={problems.list.length > 0 ? issuesId : undefined}
+            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             data-testid="agent-create-flow-create"
           >
             {t('aiAgentsPage.flow.createAgent')}

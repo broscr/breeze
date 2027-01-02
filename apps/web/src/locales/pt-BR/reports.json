@@ -144,7 +144,7 @@
         "cpuUtilization": "Utilização de CPU",
         "diskUsage": "Uso de disco",
         "memoryUtilization": "Utilização de memória",
-        "networkThroughput": "Throughput de rede, somente entrada"
+        "networkThroughput": "Throughput de rede, somente entrada (bytes/s)"
       },
       "metricTypes": {
         "performance": "Desempenho"
@@ -254,30 +254,6 @@
     }
   },
   "reports": {
-    "dashboardWidgets": {
-      "accessDenied": "Você não tem permissão para ver estes dados do painel.",
-      "activeAlerts": "Alertas Ativos",
-      "averages": "Medias",
-      "complianceScore": "Pontuacao de Conformidade",
-      "cpu": "CPU",
-      "criticalCount": "{{count}} critico",
-      "disk": "Disco",
-      "errors": {
-        "loadDashboardData": "Falha ao carregar dados do painel"
-      },
-      "issueCount": "{{count}} problema",
-      "issueCount_one": "{{count}} problema",
-      "issueCount_other": "{{count}} problemas",
-      "lastUpdated": "Ultima atualizacao: {{time}}",
-      "memory": "Memoria",
-      "onlinePercent": "{{percent}} online",
-      "refresh": "Atualizar",
-      "retry": "Tentar novamente",
-      "topCpuUsage": "Maior Uso de CPU",
-      "topDiskUsage": "Maior Uso de Disco",
-      "topMemoryUsage": "Maior Uso de Memoria",
-      "totalDevices": "Total de Dispositivos"
-    },
     "postureOptions": {
       "requireBackupCoverage": "Exigir cobertura de backup",
       "requireBackupCoverageHelp": "Quando opcional, o backup permanece visível como evidência neutra e não gera uma recomendação.",
@@ -816,6 +792,7 @@
         "businessEmailOnly": "Relatórios de negócios são enviados somente para os endereços de e-mail abaixo. Não é possível adicionar contatos da organização.",
         "partnerOwnedEmailOnly": "Este relatório abrange todas as organizações, por isso é enviado somente para os endereços de e-mail abaixo. Não é possível adicionar contatos da organização.",
         "oneTimeNotEmailed": "Relatórios únicos não são enviados por e-mail. Escolha um agendamento recorrente para enviar este relatório aos contatos.",
+        "emailAddress": "Endereço de e-mail",
         "emailAddresses": "Endereços de e-mail"
       },
       "reportTypes": {
@@ -1529,7 +1506,9 @@
       "otherOrgs": "outras organizações"
     },
     "reportExport": {
-      "deviceGroups": "Grupos de dispositivos: {{names}}"
+      "deviceGroups": "Grupos de dispositivos: {{names}}",
+      "noData": "Não há dados para exportar",
+      "slaSummaryUnreadable": "Esta execução do relatório de SLA não tem um resumo legível, portanto suas violações não podem ser exportadas."
     }
   }
 }

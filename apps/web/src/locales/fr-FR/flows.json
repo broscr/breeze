@@ -78,6 +78,12 @@
     "back": "Retour aux flux",
     "trigger": "Déclencheur",
     "inputs": "Entrées",
+    "inputType": {
+      "string": "Texte",
+      "number": "Nombre",
+      "boolean": "Oui ou non",
+      "uuid": "Identifiant"
+    },
     "steps": "Étapes",
     "version": "Révision {{version}}",
     "quietPeriod": "Période de silence : {{duration}}",
@@ -316,7 +322,7 @@
     "title": "Exécution du flux",
     "object": "exécution du flux",
     "awaitingApproval": "Cette exécution est suspendue jusqu'à ce que quelqu'un approuve une étape.",
-    "openApprovals": "Ouvrir les approbations",
+    "openApprovals": "Ouvrir Approbations d'actions",
     "openRequest": "Ouvrir la demande",
     "openRequestOfItem": "Ouvrir la demande de {{step}}, élément {{index}}",
     "cancel": {
@@ -390,6 +396,11 @@
       "output": "Sortie",
       "records": {
         "script": "Script exécuté :",
+        "result": {
+          "label": "Résultat :",
+          "withScript": "Cette étape indique seulement que le script a été envoyé. Son résultat se trouve avec le script.",
+          "open": "Voir toutes les exécutions de ce script"
+        },
         "devices": {
           "all": "Appareils :",
           "sent": "Envoyé à :",
@@ -927,6 +938,7 @@
     "notFormShaped": "Le formulaire ne peut pas afficher tout le contenu de ce document ; il est donc en lecture seule ici. Modifiez plutôt le document.",
     "openDocument": "Ouvrir le document",
     "validateFailed": "Impossible de vérifier le document : {{message}}",
+    "validateNoReason": "le serveur n’a pas donné de raison",
     "conflict": "Quelqu'un d'autre a enregistré ce flux pendant que vous le modifiiez. Vos modifications sont toujours là. Rechargez pour obtenir la dernière version ; le rechargement supprime vos modifications.",
     "reload": "Recharger",
     "saveInvalid": "Le flux n'a pas été enregistré, car le document contient des erreurs. Corrigez les problèmes indiqués et enregistrez à nouveau.",

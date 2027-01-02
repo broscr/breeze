@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useRef, useState } from 'react';
 
 /**
  * Task 13 (#5051 review) — field helpers for the agent forms. Since #5063
@@ -32,6 +32,51 @@ export function listField(
         rows={rows}
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        data-testid={testId}
+      />
+    </label>
+  );
+}
+
+const toDollars = (cents: number) => (cents / 100).toFixed(2);
+
+/**
+ * A budget that is stored in cents, typed and shown in dollars. It reports
+ * cents between `min` and `max` and only for an edit, so a value nobody
+ * touched stays as it is stored. An emptied field gives the former value back.
+ */
+export function DollarField({ testId, label, cents, min, max, onChange }: {
+  testId: string;
+  label: string;
+  cents: number;
+  min: number;
+  max: number;
+  onChange: (cents: number) => void;
+}) {
+  // What is typed stays on screen as typed ("0.", "0.3"), until it is too much or the value changes elsewhere.
+  const [typed, setTyped] = useState<{ text: string; cents: number } | null>(null);
+  const before = useRef(cents);
+  return (
+    <label className="space-y-1 text-sm">
+      <span className="font-medium">{label}</span>
+      <input
+        type="number"
+        step="0.01"
+        className={inputCls}
+        min={min / 100}
+        max={max / 100}
+        value={typed && typed.cents === cents ? typed.text : toDollars(cents)}
+        onFocus={() => { before.current = cents; }}
+        onChange={(e) => {
+          const text = e.target.value;
+          const asked = Math.round(Number(text) * 100);
+          const next = text.trim() === '' || !Number.isFinite(asked)
+            ? before.current
+            : Math.min(max, Math.max(min, asked));
+          setTyped(asked > max ? null : { text, cents: next });
+          onChange(next);
+        }}
+        onBlur={() => setTyped(null)}
         data-testid={testId}
       />
     </label>
@@ -166,14 +211,14 @@ export function RecipientRolesFieldset({
                 </p>
                 <div className="mt-1 flex flex-wrap gap-3" data-testid={`ai-agent-roles-${scope}`}>
                   {group.map((role) => (
-                    <label key={role.id} className="flex items-center gap-1 text-sm">
+                    <label key={role.id} className="flex min-w-0 items-center gap-1 text-sm">
                       <input
                         type="checkbox"
                         checked={roleIds.includes(role.id)}
                         onChange={() => onToggleRole(role.id)}
                         data-testid={`ai-agent-role-${role.id}`}
                       />
-                      {role.name}
+                      <span className="min-w-0 break-words">{role.name}</span>
                       {role.activeUserCount === 0 && (
                         <span className="text-xs text-muted-foreground" data-testid={`ai-agent-role-${role.id}-no-members`}>
                           ({t('settings:aiAgentsPage.fields.recipientRoleNoMembers')})

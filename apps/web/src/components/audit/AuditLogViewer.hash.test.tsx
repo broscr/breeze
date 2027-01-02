@@ -3,9 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import AuditLogViewer from './AuditLogViewer';
 import { fetchWithAuth } from '../../stores/auth';
-import { tableScreen } from '../history/tableScreen.testUtils';
+import { tableScreen } from '../shared/history/tableScreen.testUtils';
+import { expectReadable, PANE_BASES } from '../../testUtils/themeContrast';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: null }) }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -63,9 +64,9 @@ describe('the audit trail keeps its filters and length in the hash', () => {
     fireEvent.click(screen.getByTestId('audit-date-preset-7d'));
     fireEvent.click(within(screen.getByTestId('audit-action-option-script')).getByRole('checkbox'));
     fireEvent.change(screen.getByTestId('audit-details-search'), { target: { value: 'disk & fan' } });
+    fireEvent.click(screen.getByTestId('audit-user-filter-trigger'));
+    await screen.findByRole('option', { name: `${DANA.name} ${DANA.email}` });
     fireEvent.change(screen.getByPlaceholderText('Search users'), { target: { value: DANA.email } });
-    fireEvent.focus(screen.getByPlaceholderText('Search users'));
-    await screen.findByText(DANA.name);
     apply();
     await tableScreen.findByText('Person p1');
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
@@ -90,7 +91,7 @@ describe('the audit trail keeps its filters and length in the hash', () => {
     expect(screen.getByTestId('audit-filter-count')).toHaveTextContent('4');
 
     await openPanel();
-    expect(await screen.findByText(DANA.name)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('audit-user-filter-trigger')).toHaveTextContent(DANA.name));
     expect(screen.getByTestId('audit-date-preset-7d')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('audit-details-search')).toHaveValue('disk & fan');
   });
@@ -108,6 +109,14 @@ describe('the audit trail keeps its filters and length in the hash', () => {
     await goBack('#action=script&page=2');
     expect(await tableScreen.findByText('Person p2')).toBeInTheDocument();
     expect(lastQuery().get('action')).toBe('script');
+  });
+
+  it('draws Clear from the colours of the theme, readable in light and dark', async () => {
+    window.history.replaceState(null, '', '/audit#action=script');
+    render(<AuditLogViewer />);
+    const { className } = await screen.findByTestId('audit-clear-filters');
+    expect(className).not.toMatch(/-rose-\d/);
+    expectReadable('Clear', className, [], PANE_BASES);
   });
 
   it('Clear leaves no filter in the hash', async () => {

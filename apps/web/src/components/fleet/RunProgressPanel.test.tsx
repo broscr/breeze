@@ -63,6 +63,13 @@ beforeEach(() => {
 });
 
 describe('RunProgressPanel content', () => {
+  it('says in words that a device was not online', async () => {
+    getRunMock.mockResolvedValue(run('partial', { targets: [target({ status: 'skipped', skipReason: 'unreachable' })] }));
+    render(<RunProgressPanel runId={RUN_ID} onClose={vi.fn()} />);
+    expect(await screen.findByText(/Device was not online/)).toBeInTheDocument();
+    expect(screen.queryByText(/unreachable/)).toBeNull();
+  });
+
   it('renders a script run whose parameters are withheld from this user', async () => {
     getRunMock.mockResolvedValue(run('running', { actionKind: 'script', commandType: null, parameterSnapshot: null }));
 
@@ -292,5 +299,18 @@ describe('RunProgressPanel rendering', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('the fix of the run', () => {
+  it.each([
+    ['command', 'restart_service', 'Restart a service'],
+    ['command', 'reboot', 'Reboot devices'],
+    ['script', null, 'Run a script'],
+    ['command', 'made_up_later', 'made_up_later'],
+  ] as const)('%s %s reads "%s"', async (actionKind, commandType, words) => {
+    getRunMock.mockResolvedValue(run('succeeded' as FleetRunStatus, { actionKind, commandType } as never));
+    render(<RunProgressPanel runId={RUN_ID} onClose={vi.fn()} />);
+    expect((await screen.findByTestId('run-progress-status')).parentElement).toHaveTextContent(words);
   });
 });

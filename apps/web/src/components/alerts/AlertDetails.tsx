@@ -28,6 +28,7 @@ import AlertSuppressedUntil from './AlertSuppressedUntil';
 import AlertStaleNote from './AlertStaleNote';
 import ResolveButton from './ResolveButton';
 import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
+import { offersPsaTicket, usePsaTicket } from './usePsaTicket';
 import { anomalyDeepLinkHash, formatAnomalyConfidence, formatAnomalyType, formatAnomalyValue } from './alertMlContext';
 
 /** A ticket linked to the alert (GET /alerts/:id/tickets). */
@@ -46,7 +47,7 @@ type AlertDetailsProps = {
   onRetryNotificationHistory?: () => void;
   /** With all organizations selected the drawer names the organization beside the site. */
   showOrg?: boolean;
-  /** Org Service Management mode; the ticket action is offered only in 'native'. */
+  /** Org Service Management mode; 'native' offers a ticket in Breeze, 'external' one in the PSA. */
   serviceManagementMode?: string | null;
   linkedTickets?: LinkedAlertTicket[];
   /** True when the linked-tickets lookup failed — the duplicate check is unknown. */
@@ -86,10 +87,13 @@ export default function AlertDetails({
   // UX gate only — mirrors requirePermission on the /alerts/:id/* routes.
   const canAck = can('alerts', 'acknowledge');
   const canWrite = can('alerts', 'write');
+  // What POST /ai/agents/verdicts/:id/feedback asks for.
+  const canVote = can('ai_agents', 'read');
   // Same gate as the full alert page (#5075 W04): 'off' is refused by the API
   // (409) and 'external' must not strand a Breeze-side ticket outside the
   // partner's system of record.
   const canCreateTicket = serviceManagementMode === 'native' && can('tickets', 'write');
+  const psaTicket = usePsaTicket(serviceManagementMode);
   const openLinkedTicket = linkedTickets.find((tk) => isOpenTicketStatus(tk.status));
   const [ticketDialogOpen, setTicketDialogOpen] = useState(false);
   const linkable = useLinkableUsers(isOpen ? [alert.acknowledgedBy, alert.resolvedBy] : []);
@@ -145,7 +149,7 @@ export default function AlertDetails({
               {alert.aiVerdict && (
                 <AlertVerdictBadge
                   verdict={alert.aiVerdict}
-                  onFeedback={value => submitVerdictFeedback(alert.aiVerdict!.id, value)}
+                  onFeedback={canVote ? value => submitVerdictFeedback(alert.aiVerdict!.id, value) : undefined}
                 />
               )}
             </div>
@@ -177,7 +181,13 @@ export default function AlertDetails({
             <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm">{alert.message}</p>
           </div>
 
-          <RemediationSuggestionsPanel sourceType="alert" sourceId={alert.id} orgId={alert.orgId ?? undefined} />
+          <RemediationSuggestionsPanel
+        sourceType="alert"
+        sourceId={alert.id}
+        orgId={alert.orgId ?? undefined}
+        device={isDeviceAlert(alert) && alert.deviceId ? { id: alert.deviceId, name: alert.deviceName } : null}
+        sourceTitle={alert.title}
+      />
 
           {isDeviceAlert(alert) && alert.anomalyContext && (
             <div className="rounded-md border border-sky-500/30 bg-sky-500/10 p-4">
@@ -193,11 +203,11 @@ export default function AlertDetails({
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">{t('alertDetails.observed')}</p>
-                  <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.observedValue)}</p>
+                  <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.observedValue, alert.anomalyContext.metricName)}</p>
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">{t('alertDetails.baseline')}</p>
-                  <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.baselineValue)}</p>
+                  <p className="text-sm font-medium tabular-nums">{formatAnomalyValue(alert.anomalyContext.baselineValue, alert.anomalyContext.metricName)}</p>
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">{t('alertDetails.confidence')}</p>
@@ -327,6 +337,18 @@ export default function AlertDetails({
             <Ticket className="mr-1.5 inline-block h-4 w-4" />
             {t('alertDetails.createTicket')}
           </button>
+          )}
+          {psaTicket.mayCreate && offersPsaTicket(serviceManagementMode, alert.status) && (
+            <button
+              type="button"
+              onClick={() => void psaTicket.create(alert.id)}
+              disabled={psaTicket.pendingIds.has(alert.id)}
+              className="h-9 whitespace-nowrap rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50"
+              data-testid="alert-create-psa-ticket-button"
+            >
+              <Ticket className="mr-1.5 inline-block h-4 w-4" />
+              {t('alertDetailPage.createPsaTicket')}
+            </button>
           )}
           {canWrite && alert.status !== 'resolved' && alert.status !== 'dismissed' && (
             <button

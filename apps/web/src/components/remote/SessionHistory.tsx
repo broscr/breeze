@@ -13,6 +13,7 @@ import { FilterSelect } from '../shared/FilterSelect';
 import { SortableTh } from '../shared/SortableTh';
 import { DeviceCell, ListPager } from '../shared/list';
 import { RowActions } from '../shared/list/RowActions';
+import { opensPage } from '../shared/list/opensPage';
 import {
   ErrorState,
   LoadingState,
@@ -36,7 +37,6 @@ import { replaceUrl } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
 import { parseListHash, writeListHash } from '../shared/list/useListHashState';
 import { hasPermission, usePermissions } from '@/lib/permissions';
-import { navigateTo } from '@/lib/navigation';
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
 import { ConnectAgainDialog, connectAgainPermission } from './ConnectAgainDialog';
 import { endReasonLabelKey } from './sessionEndReason';
@@ -613,7 +613,8 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
                   <tr
                     key={session.id}
                     className="transition hover:bg-muted/40 cursor-pointer"
-                    onClick={() => onViewDetails?.(session)}
+                    // The menu's own clicks are not the row's. They go on to the document, where the page's router takes a link.
+                    onClick={(e) => { if (!(e.target as Element).closest('[data-row-menu], [role="menu"]')) onViewDetails?.(session); }}
                   >
                     <td className="px-4 py-3">
                       <div className={cn(
@@ -676,7 +677,7 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
                         >
                           <Eye className="h-4 w-4" />
                         </button>
-                        <span role="presentation" onClick={(e) => e.stopPropagation()}>
+                        <span data-row-menu="">
                           <RowActions
                             row={session}
                             rowId={session.id}
@@ -698,7 +699,7 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
                                 permission: 'devices:read',
                                 appliesTo: () => true,
                                 surfaces: ['row'],
-                                run: async () => void navigateTo(`/devices/${encodeURIComponent(session.deviceId)}`),
+                                ...opensPage(() => `/devices/${encodeURIComponent(session.deviceId)}`),
                               },
                             ]}
                           />

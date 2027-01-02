@@ -33,9 +33,8 @@ vi.mock('../../services/recoveryAuthorizationSubject', () => ({
   authorizeQueuedRecoveryWork: (...args: unknown[]) => authorizeQueuedRecoveryWorkMock(...args),
 }));
 
-import { recomputeRecoveryReadinessForDevice, runBackupVerification, runScheduledBackupVerification, processBackupVerificationResult, timeoutStaleVerifications, listBackupVerifications, listRecoveryReadiness, getBackupHealthSummary, toVerificationListItem } from './verificationService';
+import { recomputeRecoveryReadinessForDevice, runBackupVerification, runScheduledBackupVerification, processBackupVerificationResult, listBackupVerifications, listRecoveryReadiness, getBackupHealthSummary, toVerificationListItem } from './verificationService';
 import { backupJobs, backupSnapshots, backupVerifications, jobOrgById, snapshotOrgById, verificationOrgById } from './store';
-import { VERIFICATION_TIMEOUT_REASON_CODE, shortestVerificationTimeoutMs, verificationTimeoutReason } from './verificationTimeout';
 import { queueCommandForExecution } from '../../services/commandQueue';
 import { createAuditLogAsync } from '../../services/auditService';
 import { recordBackupDispatchFailure } from '../../services/backupMetrics';
@@ -886,72 +885,6 @@ describe('processBackupVerificationResult', () => {
     await expect(
       processBackupVerificationResult('cmd-no-match-xyz', { status: 'completed', stdout: '{}' })
     ).resolves.toBeUndefined();
-  });
-});
-
-describe('timeoutStaleVerifications', () => {
-  const TEST_ORG_ID = 'org-123';
-
-  beforeEach(() => {
-    publishEventMock.mockClear();
-  });
-
-  it('times out a verification that has been pending past its command budget (#11813)', async () => {
-    const verificationId = `verify-timeout-stale-${Date.now()}`;
-    // No command row (not a UUID): settles on the 2h undelivered clock from started_at.
-    const staleStartedAt = new Date(Date.now() - shortestVerificationTimeoutMs() - 60 * 1000).toISOString();
-
-    backupVerifications.push({
-      id: verificationId,
-      orgId: TEST_ORG_ID,
-      deviceId: 'dev-001',
-      backupJobId: 'job-001',
-      snapshotId: null,
-      verificationType: 'integrity',
-      status: 'pending',
-      startedAt: staleStartedAt,
-      completedAt: null,
-      filesVerified: 0,
-      filesFailed: 0,
-      details: { source: 'test', commandId: `cmd-stale-${Date.now()}` },
-      createdAt: staleStartedAt,
-    });
-    verificationOrgById.set(verificationId, TEST_ORG_ID);
-
-    const count = await timeoutStaleVerifications();
-    expect(count).toBeGreaterThanOrEqual(1);
-
-    const updated = backupVerifications.find((v) => v.id === verificationId);
-    expect(updated?.status).toBe('failed');
-    expect((updated?.details as Record<string, unknown>)?.reason).toBe(verificationTimeoutReason(2 * 60 * 60 * 1000));
-    expect((updated?.details as Record<string, unknown>)?.reasonCode).toBe(VERIFICATION_TIMEOUT_REASON_CODE);
-  });
-
-  it('does not time out a verification that started only 5 minutes ago', async () => {
-    const verificationId = `verify-timeout-recent-${Date.now()}`;
-    const recentStartedAt = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-
-    backupVerifications.push({
-      id: verificationId,
-      orgId: TEST_ORG_ID,
-      deviceId: 'dev-001',
-      backupJobId: 'job-001',
-      snapshotId: null,
-      verificationType: 'integrity',
-      status: 'pending',
-      startedAt: recentStartedAt,
-      completedAt: null,
-      filesVerified: 0,
-      filesFailed: 0,
-      details: { source: 'test', commandId: `cmd-recent-${Date.now()}` },
-      createdAt: recentStartedAt,
-    });
-    verificationOrgById.set(verificationId, TEST_ORG_ID);
-
-    await timeoutStaleVerifications();
-
-    const updated = backupVerifications.find((v) => v.id === verificationId);
-    expect(updated?.status).toBe('pending');
   });
 });
 

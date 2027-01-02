@@ -11,7 +11,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import BackupHealthOverview from './BackupHealthOverview';
 import BackupOverviewContent from './BackupOverviewContent';
 import { useStableT } from '@/lib/i18n/useStableT';
-import { JOB_LIST_KEYS, jobListAcrossOrgSwitch } from './backupJobFilter';
+import { JOB_LIST_KEYS } from './backupJobFilter';
 import { type BackupRunOutcome, parseRunAllOutcome, type RunAllPreview } from './BackupRunResult';
 import { handleActionError, runAction } from '../../lib/runAction';
 import { ALL_TABS, BackupTabPanel, BackupTabStrip, ENCRYPTION_TAB, tabLabel, useBackupTab, type BackupTab } from './BackupTabStrip';
@@ -34,6 +34,7 @@ import { parseRestoreHash, type RestoreHashParams } from './restoreHash';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
 import { mayReadTab } from './backupTabAccess';
+import { useJwtClaims } from '@/lib/authScope';
 import AccessDenied from '../shared/AccessDenied';
 import { OrgRequiredGate } from '../shared/OrgRequiredGate';
 import { PageHeader } from '../shared/PageHeader';
@@ -110,10 +111,12 @@ function jobListOfHash(hash: string): string | undefined {
   return kept.length > 0 ? kept.join('&') : undefined;
 }
 
-/** Unknown permissions (still loading) refuse nothing: the server's answer decides. */
+/** Unknown permissions and an unknown scope (still loading) refuse nothing: the server's answer decides. */
 function useMayReadTab(): (tab: BackupTab) => boolean {
   const { permissions, can } = usePermissions();
-  return (tab) => !permissions || mayReadTab(tab, can);
+  const jwt = useJwtClaims();
+  const ownOrganization = jwt.status !== 'resolved' || jwt.claims.scope === 'organization';
+  return (tab) => !permissions || mayReadTab(tab, can, ownOrganization);
 }
 
 /** The tab that a hash opens; the same reading as the tab strip's. */
@@ -144,6 +147,20 @@ function useFormsOfTabs(activeTab: BackupTab, selectTab: (tab: BackupTab) => voi
   return { register, guardedSelect, leaveViewDialog };
 }
 
+/** The usage of 14 days for the chart; null when it could not be read. */
+async function readUsageHistory(): Promise<UsageHistoryPoint[] | null> {
+  try {
+    const response = await fetchWithAuth('/backup/usage-history?days=14');
+    if (!response.ok) throw new Error(`Backup usage history: ${response.status}`);
+    return parseUsageHistory(await response.json());
+  } catch (err) {
+    console.error('[BackupDashboard] usage history:', err);
+    return null;
+  }
+}
+/** A day without a provider: the chart says that there is no timeline yet, not that nothing was ever backed up. */
+const USAGE_NOT_READ: UsageHistoryPoint[] = [{ timestamp: '', totalBytes: 0, providers: [] }];
+
 function BackupDashboardInner() {
   const { t } = useTranslation('backup');
   const stableT = useStableT(t);
@@ -162,6 +179,8 @@ function BackupDashboardInner() {
   const [storageProviders, setStorageProviders] = useState<StorageProvider[]>([]);
   const [usageHistory, setUsageHistory] = useState<UsageHistoryPoint[]>([]);
   const [usageHistoryError, setUsageHistoryError] = useState<string>();
+  // False until the usage was read: an empty history then says nothing.
+  const [usageKnown, setUsageKnown] = useState(false);
   const [attentionItems, setAttentionItems] = useState<AttentionItem[]>([]);
   // A list that could not be worked out is unknown, never "all is well".
   const [overdueUnknown, setOverdueUnknown] = useState(false);
@@ -185,11 +204,10 @@ function BackupDashboardInner() {
     scrollWithinNearest(card, { block: 'start' });
   };
   const mayRead = useMayReadTab();
-  const { permissions, can } = usePermissions();
-  const mayReadOrg = !permissions || can('organizations', 'read');
+  const { can } = usePermissions();
   // The overview was refused: reading it again would be refused again.
   const [denied, setDenied] = useState(false);
-  const [nothingBackedUp, setNothingBackedUp] = useState(false);
+  const [nothingBackedUp, setNothingBackedUp] = useState<'nothing' | 'firstUnfinished' | null>(null);
   const changeShowAllJobs = (show: boolean) => {
     setShowAllJobs(show);
     openedByButton.current = show;
@@ -213,11 +231,13 @@ function BackupDashboardInner() {
   const latest = useRef(0);
   const fetchOverview = useCallback(async () => {
     const mine = ++latest.current;
+    // Both are asked for at once, and the overview does not wait for the chart in it.
+    const overviewRead = fetchWithAuth('/backup/dashboard');
+    const usageRead = readUsageHistory();
     try {
       if (!shown.current) setLoading(true);
       setError(undefined);
-      setUsageHistoryError(undefined);
-      const response = await fetchWithAuth('/backup/dashboard');
+      const response = await overviewRead;
       if (mine === latest.current) setDenied(response.status === 403);
       if (!response.ok) {
         throw new Error(`Backup overview: ${response.status}`);
@@ -229,9 +249,11 @@ function BackupDashboardInner() {
       const attentionFailed = overview.attentionError === true;
       // An API without `overdueError` reports both lists under one flag.
       const overdueFailed = typeof overview.overdueError === 'boolean' ? overview.overdueError : attentionFailed;
-      setAttentionUnknown(attentionFailed);
+      // A read that stopped before it found anything does not say that all is well either.
+      setAttentionUnknown(attentionFailed || (overview.attentionTotalIsMinimum === true && overview.attentionTotal === 0));
       setOverdueUnknown(overdueFailed);
-      setNothingBackedUp(overview.coverage?.nothingBackedUp === true && !overdueFailed);
+      const nothing = overview.coverage?.nothingBackedUp === true && !overdueFailed;
+      setNothingBackedUp(!nothing ? null : overview.coverage.firstBackupUnfinished === true ? 'firstUnfinished' : 'nothing');
 
       // Build stats from structured API response or accept pre-built stats array
       if (Array.isArray(overview.stats)) {
@@ -301,21 +323,6 @@ function BackupDashboardInner() {
         atLeast: overview.attentionTotalIsMinimum === true,
       });
 
-      try {
-        const usageResponse = await fetchWithAuth('/backup/usage-history?days=14');
-        if (!usageResponse.ok) {
-          throw new Error(`Backup usage history: ${usageResponse.status}`);
-        }
-
-        const usagePayload = await usageResponse.json();
-        if (mine !== latest.current) return;
-        setUsageHistory(parseUsageHistory(usagePayload));
-      } catch (usageErr) {
-        if (mine !== latest.current) return;
-        setUsageHistory([]);
-        console.error('[BackupDashboard] usage history:', usageErr);
-        setUsageHistoryError(stableT('backupDashboard.usageFailed'));
-      }
       shown.current = true;
     } catch (err) {
       console.error('[BackupDashboard] fetchOverview:', err);
@@ -330,6 +337,12 @@ function BackupDashboardInner() {
         setReads((n) => n + 1);
       }
     }
+    const usage = await usageRead;
+    // Without an overview there is no chart: the page shows that failure alone.
+    if (mine !== latest.current || !shown.current) return;
+    setUsageHistory(usage ?? []);
+    setUsageKnown(usage !== null);
+    setUsageHistoryError(usage ? undefined : stableT('backupDashboard.usageFailed'));
   }, [stableT]);
 
   useEffect(() => {
@@ -462,7 +475,7 @@ function BackupDashboardInner() {
     return (
       <div className="space-y-6">
         <BackupTabStrip activeTab={activeTab} {...tabs} />
-        <BackupTabPanel activeTab={activeTab}><AccessDenied testId="backup-access-denied" /></BackupTabPanel>
+        <BackupTabPanel activeTab={activeTab} visibleTabs={visibleTabs}><AccessDenied testId="backup-access-denied" /></BackupTabPanel>
       </div>
     );
   }
@@ -472,7 +485,7 @@ function BackupDashboardInner() {
     <div className="space-y-6">
       <BackupTabStrip activeTab={activeTab} {...tabs} />
 
-      <BackupTabPanel activeTab={activeTab}>
+      <BackupTabPanel activeTab={activeTab} visibleTabs={visibleTabs}>
       {activeTab === 'overview' && loading && (
         <div className="flex items-center justify-center py-16">
           <div className="text-center">
@@ -500,7 +513,7 @@ function BackupDashboardInner() {
           recentJobs={recentJobs}
           overdueDevices={overdueDevices}
           storageProviders={storageProviders}
-          usageHistory={usageHistory}
+          usageHistory={usageKnown ? usageHistory : USAGE_NOT_READ}
           usageHistoryError={usageHistoryError}
           attentionItems={attentionItems}
           overdueUnknown={overdueUnknown}
@@ -563,10 +576,11 @@ function BackupDashboardInner() {
       {activeTab === 'hyperv' && orgId && (
         <Suspense fallback={<TabFallback />}>
           <div key={orgId} className="space-y-6">
-            {/* The machines ask for organizations:read, the restore below for backup:read. */}
-            {mayReadOrg ? <HypervDashboard orgId={orgId} /> : <AccessDenied testId="backup-hyperv-access-denied" />}
-
-            <HypervRestorePanel orgId={orgId} />
+            {/* The machines ask for organizations:read, the restore below for backup:read.
+                Each is there for those who have its permission; with neither there is no tab.
+                Until the permissions are known, the place of the tabs says so. */}
+            {can('organizations', 'read') && <HypervDashboard orgId={orgId} />}
+            {can('backup', 'read') && <HypervRestorePanel orgId={orgId} />}
           </div>
         </Suspense>
       )}
@@ -603,16 +617,17 @@ function BackupAllOrganizations() {
   const { activeTab, selectTab, visibleTabs } = useBackupTab();
   const { register, guardedSelect, leaveViewDialog } = useFormsOfTabs(activeTab, selectTab);
   const mayRead = useMayReadTab();
+  const { can } = usePermissions();
   return (
     <UnsavedFormsContext.Provider value={register}>
     <div className="space-y-6">
       <BackupTabStrip activeTab={activeTab} visibleTabs={visibleTabs} selectTab={guardedSelect} />
-      <BackupTabPanel activeTab={activeTab}>
+      <BackupTabPanel activeTab={activeTab} visibleTabs={visibleTabs}>
       {!mayRead(activeTab) ? (
         <AccessDenied testId="backup-access-denied" />
       ) : activeTab === 'overview' ? (
         <>
-          <BackupHealthOverview orgId={null} />
+          {can('backup', 'read') && <BackupHealthOverview orgId={null} />}
           <OrgRequiredState description={t('backupDashboard.tabsNeedOrganization')} />
         </>
       ) : activeTab === 'profiles' ? (
@@ -638,14 +653,14 @@ export default function BackupDashboard() {
   const scope = useOrgScope();
   // A link to a tab still means that tab once an organization is chosen from the
   // view of all. Registered here, because the choice changes the view before the
-  // switch asks what to keep. Between two organizations only a filter of the job
-  // list that means the same in both is: the rest of the hash can name a snapshot,
-  // a job or a configuration of the first.
+  // switch asks what to keep. Between two organizations only the tab is kept: the
+  // rest of the hash can name a snapshot, a job or a configuration of the first.
   const cameFromAll = useRef(false);
   if (scope.status === 'resolved' && scope.scope === 'all') cameFromAll.current = true;
   useEffect(() => keepHashAcrossOrgSwitch(() => {
     if (cameFromAll.current) return window.location.hash;
-    return jobListOfHash(window.location.hash) === undefined ? null : jobListAcrossOrgSwitch(window.location.hash);
+    const tab = tabOfHash(window.location.hash.replace(/^#/, ''));
+    return tab === 'overview' ? null : tab;
   }), []);
   // The org gate renders OrgRequiredState for scope 'all' (OrgRequiredGate.tsx:40),
   // which would hide the very view all-organizations mode exists to show. The

@@ -18,10 +18,11 @@ vi.mock('../../stores/ticketSessionStore', async () => {
   const { create } = await import('zustand');
   return { useTicketSessionStore: create(() => ({ repliesRead: null, carried: null, pageTicketId: null })) };
 });
-const auth = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; action: string }> | undefined, scope: 'partner' }));
+const auth = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; action: string }> | undefined, scope: 'partner', canManagePartnerWide: true }));
 vi.mock('../../stores/auth', () => {
-  const state = () => ({ user: { id: 'user-1', permissions: auth.permissions } });
+  const state = () => ({ user: { id: 'user-1', permissions: auth.permissions, canManagePartnerWide: auth.canManagePartnerWide } });
   return {
+    fetchAndApplyPreferences: vi.fn(async () => {}),
     fetchWithAuth: vi.fn(),
     registerOrgIdProvider: vi.fn(),
     useAuthStore: Object.assign((sel?: (s: unknown) => unknown) => (sel ? sel(state()) : state()), { getState: state }),
@@ -77,8 +78,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
   history.pushState(null, '', '/tickets');
-  auth.permissions = [{ resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }];
+  auth.permissions = [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }];
   auth.scope = 'partner';
+  auth.canManagePartnerWide = true;
   list = () => json({ data: [ticket(1), ticket(2)], pagination: { total: 2 } });
   probe = () => json({ pagination: { total: 0 } });
   fetchMock.mockImplementation(async (input) => {
@@ -90,6 +92,34 @@ beforeEach(() => {
     if (url === '/ticket-categories') return json({ data: [{ id: HARDWARE, name: 'Hardware' }, { id: OLD_CATEGORY, name: 'Fax', isActive: false }] });
     if (url === '/users') return json({ data: [{ id: SAM, name: 'Sam', email: 'sam@example.com' }] });
     return json({ error: 'x' }, 404);
+  });
+});
+
+describe('on a phone', () => {
+  it('the order and Show merged are behind the Filters button, and the list keeps room for more than two tickets', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('max-width'), addEventListener: () => {}, removeEventListener: () => {} }));
+    try {
+      open('/tickets');
+      await board();
+      expect(screen.queryByTestId('ticket-sort')).toBeNull();
+      expect(screen.queryByTestId('ticket-list-show-merged')).toBeNull();
+      expect(screen.getByTestId('tickets-queue-scroll').closest('.rounded-lg')).toHaveClass('max-sm:min-h-[80dvh]');
+
+      fireEvent.click(screen.getByTestId('tickets-filter-bar-filters'));
+      fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'due' } });
+      await waitFor(() => expect(lastQuery()).toContain('sort=due'));
+      fireEvent.click(screen.getByTestId('ticket-list-show-merged'));
+      await waitFor(() => expect(lastQuery()).toContain('Merged=true'));
+      // Still open after the answers, with what was chosen.
+      expect(screen.getByTestId('ticket-sort')).toHaveValue('due');
+      expect(screen.getByTestId('ticket-list-show-merged')).toBeChecked();
+      expect(screen.getByTestId('tickets-filter-bar-filters')).toHaveTextContent('Filters (1 active)');
+      // The list ends below the window: the bar for the selection does not.
+      fireEvent.click(screen.getByTestId('tickets-select-all-header'));
+      expect(screen.getByTestId('tickets-bulk-bar')).toHaveClass('max-sm:fixed');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -796,7 +826,7 @@ describe('what could not be read', () => {
     const { rerender } = open('/tickets#queue=archived');
     const box = screen.getByTestId('tickets-search-input');
     fireEvent.change(box, { target: { value: 'vpn' } });
-    auth.permissions = [{ resource: 'tickets', action: 'manage' }];
+    auth.permissions = [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'manage' }];
     rerender(<TicketsPage />);
     expect(screen.getByTestId('tickets-search-input')).toBe(box);
     expect(box).toHaveValue('vpn');
@@ -910,6 +940,22 @@ describe('what an empty or failed queue says (F16, F17)', () => {
     expect(hash()).toContain('queue=closed');
   });
 
+  it.each([
+    ['partner', true, true],
+    ['partner', false, false],
+    ['organization', true, false],
+  ])('an empty queue names email as a way in; %s scope, all organizations %s: link to its settings %s', async (scope, allOrganizations, offered) => {
+    auth.scope = scope;
+    auth.canManagePartnerWide = allOrganizations;
+    list = () => json({ data: [] });
+    open('/tickets');
+    const empty = await screen.findByTestId('tickets-empty');
+    expect(empty).toHaveTextContent('New ones arrive by email, from the customer portal');
+    const link = screen.queryByRole('link', { name: 'Set up email-to-ticket' });
+    expect(link?.getAttribute('href') ?? null).toBe(offered ? '/settings/ticketing#email' : null);
+    expect(screen.getByTestId('tickets-empty-settings')).toHaveAttribute('href', '/settings/ticketing');
+  });
+
   it('a filter over the archive without a match is not an empty archive, and Clear shows the rows', async () => {
     list = (url) => json({ data: url.includes('search=vpn') ? [] : [ticket(1)] });
     open('/tickets#queue=archived&q=vpn');
@@ -969,7 +1015,7 @@ describe('what the queue offers', () => {
   });
 
   it.each([
-    ['tickets:write', [{ resource: 'tickets', action: 'write' }], true],
+    ['tickets:write', [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }], true],
     ['the read permission alone', [{ resource: 'tickets', action: 'read' }], false],
   ])('%s: New ticket in an empty queue', async (_name, permissions, offered) => {
     auth.permissions = permissions;
@@ -1067,7 +1113,7 @@ describe('status and device', () => {
   });
 
   it('does not offer the device to a person who may not read devices', async () => {
-    auth.permissions = [{ resource: 'tickets', action: 'write' }];
+    auth.permissions = [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }];
     open('/tickets');
     await board();
     expect(() => addFilter('device')).toThrow();
