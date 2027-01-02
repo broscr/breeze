@@ -5,9 +5,9 @@ import AuditLogViewer from './AuditLogViewer';
 import { fireEvent } from '@testing-library/react';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
-import { tableScreen } from '../history/tableScreen.testUtils';
+import { tableScreen } from '../shared/history/tableScreen.testUtils';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: null }) }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -100,6 +100,7 @@ describe('AuditLogViewer', () => {
 
     expect(await tableScreen.findByText('WS-FRONTDESK-01')).toBeTruthy();
     expect(tableScreen.getByText('Dana Admin')).toBeTruthy();
+    expect(tableScreen.getAllByRole('columnheader').map((th) => th.getAttribute('aria-sort')).filter(Boolean)).toEqual(['descending']);
   });
   it('toasts the API error text when the export fails instead of failing silently', async () => {
     render(<AuditLogViewer />);

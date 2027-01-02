@@ -1,10 +1,11 @@
 const setPageContext = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext }) }));
-import { configure, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, configure, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TicketWorkbench from './TicketWorkbench';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore, type Organization } from '../../stores/orgStore';
 import { fetchTicketConfig, type TicketConfig } from '../../lib/ticketConfigApi';
 import type { TicketDetail } from './ticketConfig';
 import { clearTicketComposerDrafts } from '../../lib/ticketComposerDrafts';
@@ -13,7 +14,7 @@ import { clearTicketComposerDrafts } from '../../lib/ticketComposerDrafts';
 // tickets:manage-gated; most tests run without it, delete tests opt in.
 type Perm = { resource: string; action: string };
 /** What a technician may do; a case with fewer or more sets its own. */
-const TECHNICIAN: Perm[] = [{ resource: 'tickets', action: 'write' }, { resource: 'organizations', action: 'write' }, { resource: 'time_entries', action: 'write' }];
+const TECHNICIAN: Perm[] = [{ resource: 'tickets', action: 'write' }, { resource: 'organizations', action: 'read' }, { resource: 'organizations', action: 'write' }, { resource: 'time_entries', action: 'write' }];
 const authState = vi.hoisted(() => ({ permissions: [] as Perm[], accessToken: null as string | null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -222,6 +223,7 @@ describe('TicketWorkbench — organization record link', () => {
   // The device moved from the header meta line to the situation column's
   // endpoint panel (focus layout); the hostname still links to the device.
   it('links the endpoint panel hostname to /devices/:id (ui-flow W03)', async () => {
+    authState.permissions = [...TECHNICIAN, { resource: 'devices', action: 'read' }];
     mockTicketApi({ 'tk-1': makeTicket({ deviceId: 'dev-1', deviceHostname: 'DESKTOP-123' }) });
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
@@ -1397,7 +1399,7 @@ describe('TicketWorkbench AI proposal card (#4211)', () => {
     await waitFor(() => expect(postCalls).toBe(1));
     // Card survives the failure — the technician can retry.
     await waitFor(() => {
-      expect(screen.getByTestId('ai-agent-run-triage-post-note')).not.toBeDisabled();
+      expect(screen.getByTestId('ai-agent-run-triage-post-note')).toHaveAttribute('aria-disabled', 'false');
     });
     expect(screen.getByTestId('ai-agent-run-triage-summary')).toHaveTextContent('Spooler wedged.');
 
@@ -1424,7 +1426,7 @@ describe('TicketWorkbench AI proposal card (#4211)', () => {
     fireEvent.click(button);
 
     await waitFor(() => {
-      expect(screen.getByTestId('ai-agent-run-triage-post-note')).toBeDisabled();
+      expect(screen.getByTestId('ai-agent-run-triage-post-note')).toHaveAttribute('aria-disabled', 'true');
     });
 
     resolvePost(makeJsonResponse({ success: true }));
@@ -2030,6 +2032,9 @@ describe('TicketWorkbench custom-status select (config path)', () => {
     });
     expect(screen.getByRole('option', { name: 'Waiting on customer' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Done & verified' })).toBeInTheDocument();
+    // The core status behind a custom name, for the browser tests.
+    expect(screen.getByRole('option', { name: 'Waiting on customer' })).toHaveAttribute('data-core-status', 'pending');
+    expect(screen.getByRole('option', { name: 'Done & verified' })).toHaveAttribute('data-core-status', 'resolved');
 
     // Pick the built-in Closed row → posts statusId, never status.
     fireEvent.change(select, { target: { value: 'st-closed' } });
@@ -2616,7 +2621,7 @@ describe('TicketWorkbench due-date editor', () => {
     expect(screen.getByTestId('ticket-workbench-due')).toBeInTheDocument();
   });
 
-  it('PATCHes dueDate when the date input changes', async () => {
+  it('PATCHes dueDate when the date input is left', async () => {
     mockTicketApi({ 'tk-1': makeTicket({ dueDate: null }) });
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
 
@@ -2624,6 +2629,7 @@ describe('TicketWorkbench due-date editor', () => {
     fireEvent.change(screen.getByTestId('ticket-workbench-due'), {
       target: { value: '2026-07-15' },
     });
+    fireEvent.blur(screen.getByTestId('ticket-workbench-due'));
 
     await waitFor(() => {
       const patchCalls = fetchMock.mock.calls.filter(
@@ -2644,6 +2650,7 @@ describe('TicketWorkbench due-date editor', () => {
     fireEvent.change(screen.getByTestId('ticket-workbench-due'), {
       target: { value: '' },
     });
+    fireEvent.blur(screen.getByTestId('ticket-workbench-due'));
 
     await waitFor(() => {
       const patchCalls = fetchMock.mock.calls.filter(
@@ -2791,7 +2798,7 @@ describe('TicketWorkbench device link/unlink', () => {
 });
 
 describe('TicketWorkbench device link/change (#8962)', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
+  beforeEach(() => { vi.clearAllMocks(); authState.permissions = [...TECHNICIAN, { resource: 'devices', action: 'read' }]; });
 
   const DEVICES = [
     { id: 'dev-7', hostname: 'DESK-7', displayName: null, osType: 'windows', status: 'online' },
@@ -2897,6 +2904,7 @@ describe('TicketWorkbench requester editing + device link', () => {
   }
 
   it('renders the device hostname as a link to the device page', async () => {
+    authState.permissions = [...TECHNICIAN, { resource: 'devices', action: 'read' }];
     mockTicketApi({ 'tk-1': makeTicket({ deviceId: 'dev-1', deviceHostname: 'DESKTOP-123' }) });
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
 
@@ -3386,6 +3394,7 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
   // Review #1 (#3776): rate-less entries are never billed at zero; the response
   // lists them under missingRate so the tech can set a rate and try again.
   it('lists missingRate entries from a partial success with a link to set a rate', async () => {
+    authState.permissions = [{ resource: '*', action: '*' }];
     const ticket = makeTicket({ id: 'tk-1' });
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -3405,13 +3414,22 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
     await clickCreateInvoice();
     const row = await screen.findByTestId('ticket-invoice-missing-rate-te-9');
     expect(row.textContent).toContain('Unrated work');
-    expect(row.textContent).toContain('1.50');
+    expect(row).toHaveTextContent('Hours: 1.5');
     expect(navigateTo).not.toHaveBeenCalled();
-    expect(screen.getByTestId('ticket-invoice-set-rate').getAttribute('href')).toBe('/timesheet');
+    expect(screen.getByTestId('ticket-invoice-set-rate-te-9').getAttribute('href')).toBe('/timesheet');
     expect(screen.getByTestId('ticket-invoice-open-draft').getAttribute('href')).toBe('/billing/invoices/inv-1');
+    // The draft exists: creating the invoice again alone would put the same work on a second one.
+    const dialog = screen.getByTestId('ticket-invoice-blocked');
+    expect(dialog).toHaveTextContent(/delete the draft and create the invoice again, or issue the draft and create a second invoice/);
+    expect(dialog).not.toHaveTextContent(/set a rate and create the invoice again/);
+    // A press beside it keeps the list: reading it again would make a second draft.
+    fireEvent.mouseDown(screen.getByRole('dialog').parentElement!);
+    fireEvent.click(screen.getByRole('dialog').parentElement!);
+    expect(screen.getByTestId('ticket-invoice-blocked')).toBeInTheDocument();
   });
 
   it('on 409 ALL_MISSING_RATE leads from each entry to the week and technician it stands on (F4)', async () => {
+    authState.permissions = [{ resource: '*', action: '*' }];
     const ticket = makeTicket({ id: 'tk-1' });
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -3429,12 +3447,13 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
     await screen.findByTestId('ticket-workbench');
     await clickCreateInvoice();
     await screen.findByTestId('ticket-invoice-missing-rate-te-9');
-    expect(screen.getByTestId('ticket-invoice-set-rate-te-9').getAttribute('href')).toBe('/timesheet#week=2026-06-08&tech=u-4');
-    expect(screen.queryByTestId('ticket-invoice-set-rate')).toBeNull();
+    expect(screen.getByTestId('ticket-invoice-set-rate-te-9').getAttribute('href')).toBe('/timesheet#week=2026-06-08&tech=u-4&entry=te-9');
+    // Several entries need a rate, and the list stands only here.
+    expect(screen.getByTestId('ticket-invoice-set-rate-te-9')).toHaveAttribute('target', '_blank');
     expect(navigateTo).not.toHaveBeenCalled();
   });
 
-  it('on 409 ALL_MISSING_RATE lists the entries with the set-rate link and no draft link', async () => {
+  it('on 409 ALL_MISSING_RATE says who can set the rate to a person who may not, and links to no draft', async () => {
     const ticket = makeTicket({ id: 'tk-1' });
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -3452,7 +3471,10 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
     await screen.findByTestId('ticket-workbench');
     await clickCreateInvoice();
     await screen.findByTestId('ticket-invoice-missing-rate-te-9');
-    expect(screen.getByTestId('ticket-invoice-set-rate')).toBeTruthy();
+    expect(screen.queryByTestId('ticket-invoice-set-rate-te-9')).toBeNull();
+    expect(screen.getByTestId('ticket-invoice-rate-rights')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-invoice-blocked')).toHaveTextContent(/set a rate and create the invoice again/);
+    expect(screen.getByTestId('ticket-invoice-blocked')).not.toHaveTextContent(/delete the draft/);
     expect(screen.queryByTestId('ticket-invoice-open-draft')).toBeNull();
     expect(screen.queryByTestId(/^ticket-assemble-in-/)).toBeNull();
     expect(navigateTo).not.toHaveBeenCalled();
@@ -3547,23 +3569,38 @@ describe('TicketWorkbench soft-delete (tickets:manage)', () => {
 describe('TicketWorkbench → TicketPartsCard currency (#3775)', () => {
   beforeEach(() => { vi.clearAllMocks(); partsCardProps.last = null; });
 
-  it('passes the ticket org\'s currencyCode from the org list to the parts card', async () => {
+  const openTicket = async (organizations: unknown[]) => {
     const ticket = makeTicket({ id: 'tk-1', orgId: 'org-2', orgName: 'Globex Inc' });
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
-      if (url.startsWith('/orgs/organizations')) {
-        return makeJsonResponse({ data: [
-          { id: 'org-1', name: 'Acme Corp', currencyCode: 'USD' },
-          { id: 'org-2', name: 'Globex Inc', currencyCode: 'EUR' },
-        ] });
-      }
+      if (url.startsWith('/orgs/organizations')) return makeJsonResponse({ data: organizations });
       if ((!init?.method || init.method === 'GET') && url === '/tickets/tk-1') return makeJsonResponse({ data: ticket });
       return makeJsonResponse({ success: true });
     });
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
     await screen.findByTestId('ticket-parts-card-stub');
+  };
+  const askedOrgs = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/orgs/organizations')).length;
+  const USD = { id: 'org-1', name: 'Acme Corp', currencyCode: 'USD' };
+  const EUR = { id: 'org-2', name: 'Globex Inc', currencyCode: 'EUR' };
+  const before = useOrgStore.getState();
+  afterEach(() => useOrgStore.setState(before, true));
+
+  it('passes the ticket org\'s currencyCode from the list that the organization switcher has read', async () => {
+    useOrgStore.setState({ organizations: [USD, EUR] as Organization[], organizationsLoaded: true });
+    await openTicket([]);
+    expect(partsCardProps.last).toMatchObject({ currencyCode: 'EUR', ticketId: 'tk-1' });
+    expect(askedOrgs()).toBe(0);
+    // The switcher reads again: the new answer counts.
+    act(() => useOrgStore.setState({ organizations: [USD, { ...EUR, currencyCode: 'GBP' }] as Organization[] }));
+    expect(partsCardProps.last?.currencyCode).toBe('GBP');
+  });
+
+  it('reads the list itself when the one of the switcher failed', async () => {
+    useOrgStore.setState({ organizations: [], organizationsLoaded: false, organizationsFailure: 'failed' });
+    await openTicket([USD, EUR]);
     await waitFor(() => expect(partsCardProps.last?.currencyCode).toBe('EUR'));
-    expect(partsCardProps.last?.ticketId).toBe('tk-1');
+    expect(askedOrgs()).toBe(1);
   });
 });
 
@@ -3923,7 +3960,8 @@ describe('TicketWorkbench — Offboard a person launcher', () => {
     });
   }
 
-  beforeEach(async () => { await resetFeatures(); });
+  // What the route asks for; the technician of the other tests has no ai_agents:write.
+  beforeEach(async () => { authState.permissions = [...TECHNICIAN, { resource: 'ai_agents', action: 'write' }]; await resetFeatures(); });
 
   it('renders on the real workbench and opens the form with the person empty and the requester only suggested', async () => {
     mockWithOperator(makeTicket({ orgId: OP_ORG, requesterContactId: REQUESTER, submitterName: 'Pat' }), { flag: true });
@@ -4011,7 +4049,8 @@ describe('TicketWorkbench — Onboard a person launcher', () => {
     });
   }
 
-  beforeEach(async () => { await resetFeatures(); });
+  // What the route asks for; the technician of the other tests has no ai_agents:write.
+  beforeEach(async () => { authState.permissions = [...TECHNICIAN, { resource: 'ai_agents', action: 'write' }]; await resetFeatures(); });
 
   it('renders beside the offboard launcher and opens the onboarding form with the requester as manager', async () => {
     mockWithOperator(makeTicket({ orgId: OP_ORG, requesterContactId: REQUESTER, submitterName: 'Pat Requester' }), { flag: true });

@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils';
 import { getErrorMessage, getErrorTitle } from '@/lib/errorMessages';
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '@/lib/i18n/format';
+import { usePermissions } from '../../lib/permissions';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import { DashboardMetric } from './DashboardMetric';
 import { patchDevicePercent } from './PatchComplianceCard';
@@ -31,12 +32,13 @@ const GRID_BY_COUNT: Record<number, string> = {
 };
 
 /**
- * The KPI row. Device/alert tiles always render — alert tiles show "—"
- * rather than a fabricated 0 when the summary can't be loaded. Tickets and
- * patch compliance drop out when the caller lacks the permission, the
- * feature isn't enabled, or their slot hasn't loaded yet (the grid
- * re-balances); on a load *failure* they degrade to a "—" tile instead of
- * silently disappearing.
+ * The KPI row, built from what answered. With devices:read and alerts:read the
+ * device and alert tiles always render — alert tiles show "—" rather than a
+ * fabricated 0 when the summary can't be loaded. Without them the row holds the other tiles that
+ * answered: for the service desk, its tickets. Tickets and patch compliance drop
+ * out when the caller lacks the permission, the feature isn't enabled, or their
+ * slot hasn't loaded yet (the grid re-balances); on a load *failure* they
+ * degrade to a "—" tile instead of silently disappearing.
  */
 export default function KpiStrip({
   devices,
@@ -52,21 +54,22 @@ export default function KpiStrip({
   onRetry: () => void;
 }) {
   const { t } = useTranslation('common');
+  const { permissions, can } = usePermissions();
 
-  if (devices.isLoading || alerts.isLoading) {
-    return (
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-7" data-testid="dashboard-stats">
-        {[0, 1, 2, 3, 4, 5, 6].map((i) => (
-          <div key={i} className="rounded-lg border bg-card px-4 py-3">
-            <div className="skeleton mb-2 h-3 w-16 rounded" />
-            <div className="skeleton h-7 w-12 rounded" />
-          </div>
-        ))}
-      </div>
-    );
-  }
+  const loading = (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-7" data-testid="dashboard-stats">
+      {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+        <div key={i} className="rounded-lg border bg-card px-4 py-3">
+          <div className="skeleton mb-2 h-3 w-16 rounded" />
+          <div className="skeleton h-7 w-12 rounded" />
+        </div>
+      ))}
+    </div>
+  );
+  if (devices.isLoading || alerts.isLoading) return loading;
 
-  if (!devices.data && (devices.error || alerts.error)) {
+  // Failed alerts alone leave the tiles that answered.
+  if (!devices.data && (devices.error || (alerts.error && !tickets.data && !patch.data))) {
     const err = devices.error ?? alerts.error;
     return (
       <div className="rounded-lg border bg-card px-6 py-4" data-testid="dashboard-stats">
@@ -84,9 +87,9 @@ export default function KpiStrip({
     );
   }
 
-  if (!devices.data) return null;
-
-  if (devices.data.total === 0) {
+  if (devices.data?.total === 0) {
+    // The Add device dialog opens only with this permission (DevicesPage); the API enforces it.
+    const canAddDevice = can('organizations', 'write');
     return (
       <div
         className="flex items-center gap-4 rounded-lg border border-dashed border-primary/30 bg-primary/5 px-6 py-5"
@@ -96,16 +99,21 @@ export default function KpiStrip({
           <Monitor className="h-5 w-5 text-primary" />
         </div>
         <div className="flex-1">
-          <p className="text-sm font-medium text-foreground">{t('dashboard.emptyDevices.title')}</p>
-          <p className="text-xs text-muted-foreground">{t('dashboard.emptyDevices.description')}</p>
+          <p className="text-sm font-medium text-foreground">
+            {/* Until the permissions are known, neither the button nor "ask an administrator". */}
+            {permissions && !canAddDevice ? t('dashboard.emptyDevices.noneVisible') : t('dashboard.emptyDevices.title')}
+          </p>
+          {canAddDevice && <p className="text-xs text-muted-foreground">{t('dashboard.emptyDevices.description')}</p>}
         </div>
-        <a
-          href="/devices#add-device"
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-        >
-          {t('dashboard.emptyDevices.add')}
-          <ArrowRight className="h-3.5 w-3.5" />
-        </a>
+        {canAddDevice && (
+          <a
+            href="/devices#add-device"
+            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            {t('dashboard.emptyDevices.add')}
+            <ArrowRight className="h-3.5 w-3.5" />
+          </a>
+        )}
       </div>
     );
   }
@@ -134,9 +142,9 @@ export default function KpiStrip({
       linked: !alerts.unavailable,
     };
   };
-  const onlinePct = stats.total > 0 ? Math.round((stats.online / stats.total) * 100) : 0;
+  const onlinePct = stats && stats.total > 0 ? Math.round((stats.online / stats.total) * 100) : 0;
 
-  const tiles: Tile[] = [
+  const tiles: Tile[] = !stats ? [] : [
     {
       key: 'total-devices',
       metric: 'kpi.totalDevices',
@@ -159,10 +167,15 @@ export default function KpiStrip({
       icon: CheckCircle,
       iconTone: stats.online > 0 ? 'text-success' : 'text-muted-foreground',
     },
+  ];
+
+  // Alerts that were not asked for, without the right to read them, are left out. Refused all the same,
+  // they stand beside the devices as "—".
+  if (!alerts.unavailable || (stats && alerts.refusedStatus)) tiles.push(
     alertTile('critical', t('dashboard.stats.critical'), XCircle, 'text-destructive'),
     alertTile('high', t('dashboard.stats.high'), AlertCircle, 'text-destructive'),
     alertTile('medium', t('dashboard.stats.medium'), AlertTriangle, 'text-warning-strong'),
-  ];
+  );
 
   // Optional tiles: hidden while unavailable (403/404) or still loading, but
   // a load *failure* renders a degraded "—" tile — a 500 must not be
@@ -227,6 +240,8 @@ export default function KpiStrip({
       iconTone: 'text-muted-foreground',
     });
   }
+
+  if (tiles.length === 0) return tickets.isLoading || patch.isLoading ? loading : null;
 
   return (
     <div

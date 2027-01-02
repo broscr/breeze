@@ -7,13 +7,14 @@ import { cn } from '@/lib/utils';
 import { formatRelativeTime } from '@/lib/dateTimeFormat';
 import { AiInitiatorChip } from '../common/AiInitiatorChip';
 import { EntityLink } from '../shared/EntityLink';
+import { CHIP_TONE } from '../shared/chipTones';
 import { DeviceCell, type ListColumn } from '../shared/list';
-import { ScopeBadge } from '../shared/ScopeBadge';
 import { MissingValue } from '../shared/states';
 import { executionRowStatusConfig, isExecutionFinished, isPastDeadline, resolveEffectiveExecutionStatus, resolveExecutionStatusLabel } from './executionStatus';
 import {
   computeDurationSeconds, executionDeviceName, executionReason, expiryOf, formatDuration, runDateTime, shortRunTime, type ScriptExecution,
 } from './scriptRun';
+import { ScriptScope } from './ScriptScope';
 
 type T = TFunction<'scripts'>;
 
@@ -27,7 +28,7 @@ function ScriptName({ run, extra, nested }: { run: ScriptExecution; extra?: stri
       </span>
       {/* #9935 — tells a catalog script and its imported copy apart. A nested run stands under the row that already says it. */}
       {exists && !nested && (
-        <ScopeBadge
+        <ScriptScope
           testId={`script-run-source-${run.id}`}
           isSystem={run.scriptIsSystem === true}
           orgId={run.scriptOrgId ?? null}
@@ -64,7 +65,7 @@ function RunStatus({ run, timezone }: { run: ScriptExecution; timezone?: string 
         data-testid={`execution-status-${run.id}`}
         className={cn(
           'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium',
-          config?.color ?? 'border-border bg-muted text-muted-foreground',
+          config?.color ?? CHIP_TONE.neutral,
         )}
       >
         {Icon && <Icon className={cn('h-3 w-3 shrink-0', (shown === 'running' || shown === 'cancelling') && 'animate-spin')} aria-hidden="true" />}

@@ -40,14 +40,18 @@ import {
   type BackupJobDataAccounting,
 } from '@breeze/shared';
 import DeviceBackupActiveJobs from './DeviceBackupActiveJobs';
+import DeviceJobHistoryLimit from './DeviceJobHistoryLimit';
+import { useDeviceJobStop } from './useDeviceJobStop';
+import { mayReadTab } from './backupTabAccess';
 import { usePermissions } from '@/lib/permissions';
+import { useListFocus } from '../shared/list/useListFocus';
 import { SeedSeriesRow, type SeedSeries } from './SeedSeriesRow';
 import { type JobPhaseFields, phaseWithWait, checkPassBytes, translateSeedLog } from './backupJobProgress';
 import { deviceStartBlock } from './deviceAgentConnection';
 import { ActionError, runAction, handleActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
-import { loginPathWithNext } from '../../lib/authScope';
+import { loginPathWithNext, useJwtClaims } from '../../lib/authScope';
 import BackupFailureCategoryBadge, { BackupFailureCategoryHint } from './BackupFailureCategoryBadge';
 import { formatSkipReason, INTERRUPTED_STATUS_CLASS, isInterruptedBackup, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
 import RestorePointList from './RestorePointList';
@@ -101,6 +105,7 @@ type BackupJob = JobPhaseFields & LaterPartFields & UnfinishedBackupFields & {
   autoRefusal?: string | null;
   id: string;
   deviceId: string;
+  deviceName?: string | null;
   type: string;
   status: BackupJobStatus;
   startedAt: string;
@@ -146,6 +151,8 @@ type Snapshot = {
   coverageKind?: string | null;
   id: string;
   deviceId: string;
+  deviceName?: string | null;
+  backupType?: string | null;
   label: string | null;
   /** From GET /backup/snapshots; absent on an older API. */
   integrityStatus?: string | null;
@@ -286,11 +293,11 @@ function normalizeVssState(state: string | null | undefined): keyof typeof vssSt
 
 type BackupRead = 'status' | 'jobs' | 'snapshots' | 'series';
 const ALL_READS: readonly BackupRead[] = ['status', 'jobs', 'snapshots', 'series'];
-/** How many of the device's newest jobs the Job History table reads and draws. */
+/** How many of the device's newest jobs the Job History table draws. It reads one more, to know whether there are older ones. */
 const JOB_HISTORY_ROWS = 20;
 const readUrl = (name: BackupRead, deviceId: string): string => ({
   status: `/backup/status/${deviceId}`,
-  jobs: `/backup/jobs?deviceId=${deviceId}&limit=${JOB_HISTORY_ROWS}`,
+  jobs: `/backup/jobs?deviceId=${deviceId}&limit=${JOB_HISTORY_ROWS + 1}`,
   snapshots: `/backup/snapshots?deviceId=${deviceId}`,
   series: `/backup/seed-series?deviceId=${deviceId}`,
 })[name];
@@ -330,6 +337,12 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('backup');
   const { can } = usePermissions();
+  const session = useJwtClaims();
+  // While the scope is not known, nothing is offered that a partner may not open.
+  const ownOrganization = session.status === 'resolved' && session.claims.scope === 'organization';
+  // A running backup goes when it has ended, and its Stop with it.
+  const jobsRef = useRef<HTMLDivElement>(null);
+  useListFocus(jobsRef, t('deviceBackupTab.jobHistory'));
   const [openSeries, setOpenSeries] = useState<SeedSeries[]>([]);
   const series = openSeries.filter(row => row.deviceId === deviceId);
   const [status, setStatus] = useState<BackupStatus | null>(null);
@@ -460,13 +473,17 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
         return;
       }
       // The API also answers 409 "Device is <status>, cannot execute backup"
-      // when the device is not online (#13805); that is not a running backup,
-      // so show its own words.
+      // when the device is not online (#13805); that is not a running backup.
+      // An older server sends no code with it: then its own words are shown.
       const conflict = (err.body ?? {}) as { error?: unknown; code?: string; jobIds?: string[] };
       if (conflict.code === 'seed_not_due') {
         const message = t('seedJobs.seed_not_due');
         setActionInfo(conflict.jobIds?.length ? `${message} ${t('seedJobs.otherStarted')}` : message);
         if (conflict.jobIds?.length) await handleRefresh();
+        return;
+      }
+      if (conflict.code === 'offline') {
+        setActionInfo(t('deviceBackupTab.backupsStartOnlyWhenOnline'));
         return;
       }
       const notOnline = typeof conflict.error === 'string' && conflict.error.startsWith('Device is ');
@@ -503,34 +520,15 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
     return () => clearInterval(timer);
   }, [hasActiveJobs, idleSeries, poll]);
 
-  // Same cancel route and runAction handling as BackupJobList.handleCancel.
-  const [stoppingId, setStoppingId] = useState<string | null>(null);
-  const stoppingRef = useRef(false);
-  const handleStopJob = useCallback(async (jobId: string) => {
-    if (stoppingRef.current) return;
-    stoppingRef.current = true;
-    setStoppingId(jobId);
-    try {
-      // The cancel route answers HTTP 200 with a `warning` when the job was
-      // marked cancelled but the stop signal could not reach the agent — a
-      // partial success runAction treats as success, so surface it here.
-      const result = await runAction<{ warning?: string } | null>({
-        request: () => fetchWithAuth(`/backup/jobs/${jobId}/cancel`, { method: 'POST' }),
-        errorFallback: t('deviceBackupTab.cancelJobFailed'),
-        onUnauthorized: UNAUTHORIZED,
-      });
-      const warning = result && typeof result === 'object' ? result.warning : undefined;
-      if (typeof warning === 'string' && warning.length > 0) {
-        showToast({ message: warning, type: 'warning' });
-      }
-      await fetchData();
-    } catch (err) {
-      handleActionError(err, t('deviceBackupTab.cancelJobFailed'));
-    } finally {
-      stoppingRef.current = false;
-      setStoppingId(null);
-    }
-  }, [fetchData]);
+  // The rows name the device; the status does not.
+  const deviceName = jobs.find((job) => job.deviceName)?.deviceName ?? snapshots.find((point) => point.deviceName)?.deviceName ?? null;
+  const jobStop = useDeviceJobStop({
+    activeIds: activeJobs.map((job) => job.id),
+    deviceName,
+    allowed: can('devices', 'execute'),
+    request: fetchWithAuth,
+    onStopped: fetchData,
+  });
 
   useEffect(() => {
     if (!selectedSnapshotId && snapshots.length > 0) {
@@ -707,9 +705,13 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
     : jobs.some((job) => IN_FLIGHT_STATUSES.includes(job.status));
   // A status that was never read is not "no policy".
   const statusUnknown = status === null && failures.status !== undefined;
+  // Starting one asks for devices:execute. Without it there is no button and no
+  // reason why it is off; that no policy is assigned is a fact about the device.
+  const mayRun = can('devices', 'execute');
+  const noPolicy = !statusUnknown && !status?.protected;
   const runBackupDisabledReason = statusUnknown
     ? t('deviceBackupTab.statusUnknownRunBackup')
-    : !status?.protected
+    : noPolicy
     ? t('deviceBackupTab.assignABackupPolicyToProtectThisDevice')
     : startBlock === 'offline'
       ? t('deviceBackupTab.deviceIsOfflineBackupsRequireAConnectedAgent')
@@ -828,20 +830,22 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
               </div>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            {runBackupDisabledReason ? (
+          <div className="flex items-center gap-2 max-sm:flex-wrap">
+            {runBackupDisabledReason && (mayRun || noPolicy) ? (
               <p className="text-xs text-muted-foreground">{runBackupDisabledReason}</p>
             ) : null}
-            <button
-              type="button"
-              onClick={() => void handleRunBackupNow()}
-              disabled={runningBackup || runBackupDisabledReason !== undefined}
-              title={runBackupDisabledReason}
-              className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {runningBackup ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-              {runningBackup ? t('deviceBackupTab.starting') : t('deviceBackupTab.runBackupNow')}
-            </button>
+            {mayRun && (
+              <button
+                type="button"
+                onClick={() => void handleRunBackupNow()}
+                disabled={runningBackup || runBackupDisabledReason !== undefined}
+                title={runBackupDisabledReason}
+                className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {runningBackup ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+                {runningBackup ? t('deviceBackupTab.starting') : t('deviceBackupTab.runBackupNow')}
+              </button>
+            )}
             <button
               type="button"
               onClick={handleRefresh}
@@ -865,11 +869,13 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
         />
       ))}
 
+      <div ref={jobsRef} className="space-y-6">
       <DeviceBackupActiveJobs
         jobs={activeJobs}
-        onStop={(jobId) => void handleStopJob(jobId)}
-        stoppingId={stoppingId}
+        onStop={jobStop.ask}
+        stoppingId={jobStop.stoppingId}
       />
+      {jobStop.question}
 
       {/* Job History */}
       <div className="rounded-lg border bg-card p-5 shadow-xs">
@@ -944,7 +950,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                         </span>
                         {phase && <p className="mt-1 text-xs text-muted-foreground">{phase}</p>}
                       </td>
-                      <td className="py-2 pr-4 text-muted-foreground">
+                      <td className="py-2 pr-4 text-muted-foreground max-sm:whitespace-nowrap">
                         {formatTime(job.startedAt, effectiveZone)}
                       </td>
                       <td data-testid="backup-job-duration" className="py-2 pr-4 text-muted-foreground">
@@ -1025,7 +1031,11 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
             </table>
           </div>
         )}
+        {jobs.length > JOB_HISTORY_ROWS && (
+          <DeviceJobHistoryLimit shown={JOB_HISTORY_ROWS} deviceName={mayReadTab('overview', can, ownOrganization) ? deviceName : null} />
+        )}
         </StateRegion>
+      </div>
       </div>
 
       {/* Latest-run diagnostic. Rendered whether or not there is VSS metadata:
@@ -1405,6 +1415,8 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
               chosenId={selectedSnapshot?.id ?? null}
               onChoose={setSelectedSnapshotId}
               timezone={effectiveZone}
+              mayBrowse={can('backup', 'read')}
+              mayRestore={can('backup', 'read') && can('devices', 'execute')}
             />
           </div>
         </div>
@@ -1412,7 +1424,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
       </StateRegion>
 
       {/* Verification & Readiness */}
-      <BackupVerificationTab deviceId={deviceId} deviceStatus={deviceStatus} />
+      <BackupVerificationTab deviceId={deviceId} deviceStatus={deviceStatus} timezone={effectiveZone} />
     </div>
   );
 }

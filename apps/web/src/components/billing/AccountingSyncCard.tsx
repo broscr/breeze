@@ -7,6 +7,7 @@ import { navigateTo } from '@/lib/navigation';
 import type { AccountingPushAnswer, AccountingPushQuestion } from '@breeze/shared';
 import { ActionError, runAction, handleActionError } from '../../lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { CHIP_TONE } from '../shared/chipTones';
 import type { AccountingSyncSummary, InvoiceStatus } from './invoiceTypes';
 import AccountingPushQuestionDialog, { useAccountingQuestionText, type AccountingQuestionInvoice } from './AccountingPushQuestionDialog';
 import { ACCOUNTING_PROVIDER_NAMES, accountingPath, type AccountingProviderId } from '../../lib/accountingProviders';
@@ -21,11 +22,11 @@ interface Props {
   provider: AccountingProviderId | null;
   invoiceId: string;
   /**
-   * The API's `accountingSync` field. `null`/`undefined` means "no QuickBooks
-   * mapping row is visible" — no connection, never pushed under a manual
-   * push-mode partner, or the caller's RLS context can't see the partner-axis
-   * row. All three read the same way to this component: render nothing rather
-   * than invent a status.
+   * The API's `accountingSync` field. `null` means that no mapping row is
+   * visible: never pushed (push mode "manual"), no connection, or the caller
+   * cannot see the row. In the last two `provider` is null as well, and the
+   * card renders nothing; with a provider the invoice was never pushed and can
+   * be pushed from here. `undefined` is an older API that says nothing.
    */
   sync: AccountingSyncSummary | null | undefined;
   /**
@@ -53,7 +54,7 @@ interface Props {
   invoiceTouchedAt?: string | null;
   /** What Breeze shows next to an invoice it found in the accounting system. */
   invoice?: AccountingQuestionInvoice;
-  /** `can('invoices','write')` — the same permission the push route requires. */
+  /** `can('invoices','write')`. The push route also wants accounting:manage; `provider` is null without it. */
   canPush: boolean;
   /**
    * Refetch the invoice so the card re-renders off the persisted mapping row.
@@ -81,6 +82,9 @@ function isPushable(status: AccountingSyncSummary['syncStatus']): boolean {
 function isSettled(status: AccountingSyncSummary['syncStatus']): boolean {
   return status === 'synced' || status === 'synced_with_tax_variance' || status === 'error';
 }
+
+/** The states in which the server pushes an invoice (`PUSHABLE_STATUSES` of the push service). */
+const PUSHABLE_INVOICE: ReadonlySet<InvoiceStatus> = new Set<InvoiceStatus>(['sent', 'partially_paid', 'overdue', 'paid']);
 
 /** The question that a refused push carries, if any. */
 function questionOf(body: unknown): AccountingPushQuestion | null {
@@ -136,7 +140,11 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
   const question = refused ?? (invoiceStatus === 'void' ? null : sync?.question ?? null);
   // Answered elsewhere, or the invoice was voided: nothing is left to decide here.
   useEffect(() => { if (!question) setDeciding(false); }, [question]);
-  const questionText = useAccountingQuestionText(question, sync ? ACCOUNTING_PROVIDER_NAMES[sync.provider] : '');
+  // The mapping row names its own provider; the prop can be null or, in
+  // principle, another one, and stands in only where there is no row yet.
+  const shownProvider = sync?.provider ?? provider;
+  const providerName = shownProvider ? ACCOUNTING_PROVIDER_NAMES[shownProvider] : '';
+  const questionText = useAccountingQuestionText(question, providerName);
   // The push is in flight somewhere server-side; poll the invoice until the
   // mapping row settles. Armed on a fresh mount of a just-issued invoice and
   // on the draft -> issued transition. NOT armed by the manual push button:
@@ -193,17 +201,33 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
     return () => clearInterval(timer);
   }, [watching]);
 
+  // No row yet, and somewhere to push to: a push made by hand is the only one
+  // that will come, unless the one after Issue is still under way.
+  const neverPushed = sync === null && canPush && provider !== null && PUSHABLE_INVOICE.has(invoiceStatus);
+  useEffect(() => {
+    if (!watching || !neverPushed || provider === null) return undefined;
+    let live = true;
+    void (async () => {
+      const res = await fetchWithAuth(accountingPath(provider));
+      const body = res.ok ? ((await res.json()) as { pushMode?: unknown }) : null;
+      // Nothing was sent after Issue, so there is nothing to wait for. When
+      // that is not known, the watch goes on: no second push beside the first.
+      if (live && body?.pushMode === 'manual') setWatching(false);
+    })().catch(() => undefined);
+    return () => { live = false; };
+  }, [watching, neverPushed, provider]);
+
   // A watch with no mapping row to show yet renders nothing — a partner with
   // no QuickBooks connection must not see a QuickBooks card appear just
   // because they issued an invoice.
-  if (!sync) return null;
+  if (!sync && (!neverPushed || watching)) return null;
 
-  const { syncStatus } = sync;
+  const syncStatus = sync?.syncStatus ?? 'pending';
   // Explicit default (not just relying on `!undefined` reading truthy the
   // same as `!false`) — `remoteDeleted` is optional (absent on an older API
   // response, see invoiceTypes.ts); this keeps the type honest about that
   // instead of a TS `boolean` that can actually be `undefined` at runtime.
-  const remoteDeleted = sync.remoteDeleted ?? false;
+  const remoteDeleted = sync?.remoteDeleted ?? false;
   // Void is checked independently of `sync` (see the Props doc above) —
   // the mapping row's own status doesn't change when the invoice is voided.
   const voided = invoiceStatus === 'void';
@@ -214,24 +238,18 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
   const pushable = canPush && provider !== null && statusPushable && !voided && !remoteDeleted && !watching;
   // An open question comes first: a push without its answer would only ask it again.
   const decidable = pushable && question !== null;
-  // Display name for the {{provider}} interpolation below. Always read off
-  // the synced record's OWN provider (`sync.provider`), never the caller's
-  // `provider` prop — that prop can be null (or, in principle, a different
-  // provider than an existing mapping row) and only gates the push button;
-  // the status text must describe what the mapping row actually is.
-  const providerName = ACCOUNTING_PROVIDER_NAMES[sync.provider];
   const statusLabel = watching
     ? t('invoiceDetail.accountingSync.syncing')
     : t(/* i18n-dynamic */ `invoiceDetail.accountingSync.status.${syncStatus}`);
   const pillTone = watching
-    ? 'border-sky-200 bg-sky-50 text-sky-700'
+    ? CHIP_TONE.info
     : syncStatus === 'synced'
-      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+      ? CHIP_TONE.success
       : syncStatus === 'error'
-        ? 'border-red-200 bg-red-50 text-red-700'
+        ? CHIP_TONE.danger
         : syncStatus === 'synced_with_tax_variance'
-          ? 'border-amber-200 bg-amber-50 text-amber-800'
-          : 'border-slate-200 bg-slate-50 text-slate-600';
+          ? CHIP_TONE.warning
+          : CHIP_TONE.neutral;
   const PillIcon = watching
     ? Loader2
     : syncStatus === 'synced'
@@ -264,8 +282,9 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
       // QuickBooks call and returns the settled syncStatus, so the refetch
       // already reads the outcome. Arming the watch would strand a retry from
       // an `error` row on a 60s spinner — the row's status would never change
-      // again to end it.
-      onChanged();
+      // again to end it. Busy until then, so that a second click does not push
+      // what was just pushed.
+      await onChanged();
     } catch (err) {
       handleActionError(err, t('invoiceDetail.accountingSync.pushFailed', { provider: providerName }));
       if (err instanceof ActionError && err.status === 409) {
@@ -274,8 +293,9 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
         setRefused(asked);
         setDeciding(asked !== null);
         onChanged();
-      } else if (answer) {
-        // The answer may have left, and then the question is over.
+      } else if (answer || !sync) {
+        // The answer may have left, and then the question is over. A first push
+        // can have left a row, which says why it failed.
         onChanged();
       }
     } finally {
@@ -285,7 +305,7 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
   }
 
   return (
-    <div className="rounded-lg border bg-card p-4" data-testid="invoice-detail-accounting-sync">
+    <div className="[overflow-wrap:anywhere] rounded-lg border bg-card p-4" data-testid="invoice-detail-accounting-sync">
       <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         {t('invoiceDetail.accountingSync.title', { provider: providerName })}
       </h3>
@@ -298,7 +318,7 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
         </span>
 
         {syncStatus === 'synced_with_tax_variance' && (
-          <p className="text-xs text-amber-800" data-testid="invoice-accounting-sync-variance">
+          <p className="text-xs text-warning-ink" data-testid="invoice-accounting-sync-variance">
             {t('invoiceDetail.accountingSync.taxVarianceHint', { provider: providerName })}
           </p>
         )}
@@ -309,8 +329,8 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
           </p>
         )}
 
-        {syncStatus === 'error' && sync.lastError && !question && (
-          <p className="text-xs text-red-700" data-testid="invoice-accounting-sync-error">
+        {syncStatus === 'error' && sync?.lastError && !question && (
+          <p className="text-xs text-destructive-ink" data-testid="invoice-accounting-sync-error">
             {sync.lastError}
           </p>
         )}
@@ -331,13 +351,13 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
           </p>
         )}
 
-        {sync.remoteDocNumber && (
+        {sync?.remoteDocNumber && (
           <p className="text-muted-foreground" data-testid="invoice-accounting-sync-docnumber">
             {t('invoiceDetail.accountingSync.docNumber', { docNumber: sync.remoteDocNumber, provider: providerName })}
           </p>
         )}
 
-        {sync.lastSyncedAt && (
+        {sync?.lastSyncedAt && (
           <p className="text-xs text-muted-foreground" data-testid="invoice-accounting-sync-lastsynced">
             {t('invoiceDetail.accountingSync.lastSynced', { when: formatDateTime(sync.lastSyncedAt) })}
           </p>

@@ -1,17 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/lib/i18n';
 import { useOrgStore } from '@/stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
 import { encodeAlertsHash, parseAlertsHash } from '@/components/alerts/alertsHash';
+import {
+  activeContractsHash,
+  awaitingCustomerTicketsHash,
+  devicesInStateHash,
+  openAlertsHash,
+  overdueInvoicesHash,
+} from '@/lib/orgLinks';
 import OrgOverviewTab from './OrgOverviewTab';
 import type { OrgFetch, OrgSummary } from './orgRecordFetch';
 import type { ServiceManagementMode } from './orgRecordTabs';
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
-const granted = new Set<string>(['devices:read', 'topology:read']);
+const FEED_GRANTS = ['audit:read', 'alerts:read', 'contracts:read'];
+const granted = new Set<string>(['devices:read', 'topology:read', ...FEED_GRANTS]);
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => granted.has(`${r}:${a}`) }),
 }));
@@ -60,6 +68,7 @@ function renderTab(
 }
 
 beforeEach(() => {
+  FEED_GRANTS.forEach((grant) => granted.add(grant));
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
 
@@ -154,25 +163,72 @@ describe('OrgOverviewTab — fleet strip (#9020)', () => {
     expect(within(stat).getByTestId('org-overview-stat-tickets-awaiting').textContent).toContain('1');
   });
 
-  it('links every fleet stat to where its detail lives', async () => {
-    renderTab(
-      {
-        ...BASE_SUMMARY,
-        devices: { total: 10, online: 7, offline: 3 },
-        alerts: { open: 5, critical: 2, high: 1 },
-        tickets: { open: 3, awaitingCustomer: 1 },
-      },
-      fetchFor({}),
+  const EVERY_FIGURE: OrgSummary = {
+    ...BASE_SUMMARY,
+    devices: { total: 12, online: 7, offline: 1, maintenance: 1, quarantined: 1, updating: 1, pending: 1 },
+    alerts: { open: 5, critical: 2, high: 1 },
+    tickets: { open: 3, awaitingCustomer: 1 },
+  };
+  const linkOf = (testId: string) => {
+    const el = screen.getByTestId(testId);
+    expect(el.tagName).toBe('A');
+    return el.getAttribute('href')!;
+  };
+
+  it('a press on a number of the strip opens exactly the devices or tickets it counts', async () => {
+    renderTab(EVERY_FIGURE, fetchFor({}));
+    await screen.findByTestId('org-overview-stat-devices');
+    expect(linkOf('org-overview-stat-devices-link')).toBe('#devices');
+    expect(linkOf('org-overview-stat-devices-total')).toBe('#devices');
+    for (const state of ['online', 'offline', 'maintenance', 'quarantined', 'updating', 'pending'] as const) {
+      expect(linkOf(`org-overview-stat-devices-${state}`)).toBe(devicesInStateHash(state));
+    }
+    expect(linkOf('org-overview-stat-tickets-link')).toBe('#tickets');
+    expect(linkOf('org-overview-stat-tickets-open')).toBe('#tickets');
+    expect(linkOf('org-overview-stat-tickets-awaiting')).toBe(awaitingCustomerTicketsHash());
+  });
+
+  it.each([
+    ['link', undefined],
+    ['critical', ['critical']],
+    ['high', ['high']],
+    // "Other" is what is neither critical nor high.
+    ['other', ['medium', 'low', 'info']],
+  ] as const)('Open alerts, %s: the link asks for open alerts only, and a click switches to this organization first', async (part, severity) => {
+    renderTab(EVERY_FIGURE, fetchFor({}));
+    await screen.findByTestId('org-overview-stat-alerts');
+    const hash = openAlertsHash(severity && [...severity]);
+    expect(linkOf(`org-overview-stat-alerts-${part}`)).toBe(`/alerts?orgId=${ORG_ID}${hash}`);
+    applyOrgSwitch.mockClear();
+    fireEvent.click(screen.getByTestId(`org-overview-stat-alerts-${part}`));
+    expect(applyOrgSwitch).toHaveBeenCalledWith(ORG_ID, expect.any(String), `/alerts${hash}`);
+  });
+
+  it('puts no link into another link, and names each number with its words', async () => {
+    renderTab(EVERY_FIGURE, fetchFor({}));
+    const fleet = await screen.findByTestId('org-overview-fleet');
+    expect(fleet.querySelector('a a')).toBeNull();
+    expect(within(fleet).getByRole('link', { name: '7 Online' })).toBeTruthy();
+    expect(within(fleet).getByRole('link', { name: '2 Critical' })).toBeTruthy();
+    expect(within(fleet).getByRole('group', { name: 'Open alerts' })).toBeTruthy();
+  });
+
+  it('a press on a number moves the page to its rows', async () => {
+    window.location.hash = '';
+    renderTab(EVERY_FIGURE, fetchFor({}));
+    fireEvent.click(await screen.findByTestId('org-overview-stat-devices-offline'));
+    expect(window.location.hash).toBe(devicesInStateHash('offline'));
+    window.location.hash = '';
+  });
+
+  it('shows the numbers of a tab that this user cannot open as plain text', async () => {
+    render(
+      <OrgOverviewTab orgId={ORG_ID} orgFetch={fetchFor({})} summary={EVERY_FIGURE} summaryFailed={false} tabs={['overview']} />,
     );
     const devices = await screen.findByTestId('org-overview-stat-devices');
-    expect(devices.tagName).toBe('A');
-    expect(devices).toHaveAttribute('href', '#devices');
-    expect(screen.getByTestId('org-overview-stat-tickets')).toHaveAttribute('href', '#tickets');
-    // Alerts have no record tab; /alerts honours ?orgId= by switching the
-    // working org to this one (#9108), so the stat links there.
-    const alertsStat = screen.getByTestId('org-overview-stat-alerts');
-    expect(alertsStat.tagName).toBe('A');
-    expect(alertsStat).toHaveAttribute('href', `/alerts?orgId=${ORG_ID}`);
+    expect(devices.querySelector('a')).toBeNull();
+    expect(screen.getByTestId('org-overview-stat-tickets').querySelector('a')).toBeNull();
+    expect(screen.getByTestId('org-overview-stat-devices-online')).toHaveTextContent('7');
   });
 
   it('omits the Online metric — no big 0 — when every device is offline', async () => {
@@ -232,7 +288,8 @@ describe('OrgOverviewTab — account row (#9020)', () => {
   it('links each account stat to its tab (portal users to org settings, which own them)', async () => {
     renderTab(ACCOUNT_SUMMARY, fetchFor({}));
     await screen.findByTestId('org-overview-account');
-    expect(screen.getByTestId('org-overview-stat-contracts')).toHaveAttribute('href', '#billing');
+    // The number is of the active contracts only.
+    expect(screen.getByTestId('org-overview-stat-contracts')).toHaveAttribute('href', activeContractsHash());
     expect(screen.getByTestId('org-overview-stat-invoices')).toHaveAttribute('href', '#billing');
     expect(screen.getByTestId('org-overview-stat-contacts')).toHaveAttribute('href', '#contacts');
     expect(screen.getByTestId('org-overview-stat-portalUsers')).toHaveAttribute(
@@ -367,10 +424,30 @@ describe('OrgOverviewTab — account row (#9020)', () => {
       },
       fetchFor({}),
     );
-    const stat = await screen.findByTestId('org-overview-stat-invoices');
-    expect(stat.textContent).toContain('3 overdue');
+    const overdue = await screen.findByTestId('org-overview-stat-invoices-overdue');
+    expect(overdue).toHaveTextContent('3 overdue');
+    expect(screen.getByTestId('org-overview-account')).not.toHaveTextContent('Next due');
     // Overdue is the one account sub-line that earns the destructive tone.
-    expect(stat.querySelector('.text-destructive')?.textContent).toBe('3 overdue');
+    expect(overdue).toHaveClass('text-destructive');
+    // Its own link, beside the one of the amount, which is of every open invoice.
+    expect(overdue).toHaveAttribute('href', overdueInvoicesHash());
+    expect(overdue.parentElement?.closest('a')).toBeNull();
+    expect(screen.getByTestId('org-overview-stat-invoices')).toHaveAttribute('href', '#billing');
+  });
+
+  it('shows the overdue count as plain text when the billing tab is not there', async () => {
+    render(
+      <OrgOverviewTab
+        orgId={ORG_ID}
+        orgFetch={fetchFor({})}
+        summary={{ ...BASE_SUMMARY, invoices: { outstanding: '9', currencyCode: 'USD', nextDueAt: null, overdueCount: 3 } }}
+        summaryFailed={false}
+        tabs={['overview']}
+      />,
+    );
+    const overdue = await screen.findByTestId('org-overview-stat-invoices-overdue');
+    expect(overdue).toHaveTextContent('3 overdue');
+    expect(overdue.tagName).not.toBe('A');
   });
 
   it('keeps a not-overdue invoice sub-line muted', async () => {
@@ -554,7 +631,7 @@ describe('OrgOverviewTab — critical alert device link (ui-flow W03)', () => {
       subjectName: 'Microsoft 365 mail backup · Example organization' };
     const { container } = renderTab(BASE_SUMMARY, fetchFor({ alerts: () => json({ data: [workload] }) }));
     const chip = await screen.findByTestId('alert-subject-chip');
-    expect(chip).toHaveAttribute('href', '/backup');
+    expect(chip).toHaveAttribute('href', '/backup#overview&health.source=provider');
     expect(chip).toHaveTextContent(workload.subjectName);
     expect(screen.queryByTestId('device-record-link')).toBeNull();
     expect(container.querySelector('a[href*="/devices/null"]')).toBeNull();
@@ -664,6 +741,7 @@ describe('OrgOverviewTab — jump-offs (#14525)', () => {
 
   beforeEach(() => {
     granted.clear();
+    FEED_GRANTS.forEach((grant) => granted.add(grant));
     granted.add('devices:read');
     granted.add('topology:read');
     granted.add('backup:read');
@@ -776,7 +854,7 @@ describe('OrgOverviewTab — device states', () => {
       fetchFor({}),
     );
     const stat = await screen.findByTestId('org-overview-stat-devices');
-    const words = { online: '4Online', offline: '2Offline', maintenance: '3Maintenance', quarantined: '1Quarantined', updating: '1Updating', pending: '1Pending', total: '12Total' };
+    const words = { online: '4 Online', offline: '2 Offline', maintenance: '3 Maintenance', quarantined: '1 Quarantined', updating: '1 Updating', pending: '1 Pending', total: '12 Total' };
     for (const [key, text] of Object.entries(words)) {
       expect(within(stat).getByTestId(`org-overview-stat-devices-${key}`).textContent).toBe(text);
     }
@@ -880,6 +958,42 @@ describe('OrgOverviewTab — recent activity names what it links', () => {
   });
 });
 
+describe('OrgOverviewTab — what the person may not read is neither asked for nor shown', () => {
+  const PARTS = [
+    ['audit:read', 'org-overview-activity', '/audit-logs'],
+    ['alerts:read', 'org-overview-critical-alerts', '/alerts'],
+    ['contracts:read', 'org-key-dates', '/key-dates'],
+  ] as const;
+  const asked = (orgFetch: OrgFetch, path: string) => vi.mocked(orgFetch).mock.calls.some(([url]) => url.includes(path));
+  const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+
+  it.each(PARTS)('without %s only that part is missing', async (grant, testId, path) => {
+    granted.delete(grant);
+    const orgFetch = fetchFor({});
+    renderTab(BASE_SUMMARY, orgFetch);
+    await settle();
+    expect(screen.queryByTestId(testId)).toBeNull();
+    expect(asked(orgFetch, path)).toBe(false);
+    for (const [other, otherId, otherPath] of PARTS) {
+      if (other === grant) continue;
+      expect(screen.getByTestId(otherId)).toBeInTheDocument();
+      expect(asked(orgFetch, otherPath)).toBe(true);
+    }
+  });
+
+  it('with none of the three nothing of them is left, also no error', async () => {
+    FEED_GRANTS.forEach((grant) => granted.delete(grant));
+    const orgFetch = fetchFor({});
+    renderTab(BASE_SUMMARY, orgFetch);
+    await settle();
+    for (const [, testId, path] of PARTS) {
+      expect(screen.queryByTestId(testId)).toBeNull();
+      expect(asked(orgFetch, path)).toBe(false);
+    }
+    expect(screen.queryByTestId('org-overview-activity-failed')).toBeNull();
+  });
+});
+
 describe('OrgOverviewTab — the critical alerts are the ones the tile counts', () => {
   const row = (id: string, status: string) => ({
     id, title: `Alert ${id}`, severity: 'critical', status, deviceId: null, deviceHostname: null, createdAt: '2026-09-05T10:00:00.000Z',
@@ -939,5 +1053,17 @@ describe('OrgOverviewTab — the critical alerts are the ones the tile counts', 
     fireEvent.click(within(await screen.findByTestId('org-overview-critical-alerts')).getByRole('link', { name: 'View all critical alerts' }));
     expect(navigateTo).toHaveBeenLastCalledWith(`/alerts${HASH}`);
     expect(applyOrgSwitch).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrgOverviewTab on a small screen', () => {
+  it('has no grid that grows with a long name', async () => {
+    renderTab({ ...BASE_SUMMARY, contacts: { count: 4, primary: null } }, fetchFor({}));
+    await screen.findByTestId('org-overview-account-tier');
+    // Without a column of its own below the breakpoint a grid is as wide as its longest line (#14905).
+    const open = [...document.querySelectorAll('[class*="grid-cols-"]')].filter(
+      (grid) => !/(^| )grid-cols-/.test(grid.className),
+    );
+    expect(open.map((grid) => grid.className)).toEqual([]);
   });
 });

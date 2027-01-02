@@ -11,7 +11,7 @@ import {
 } from '@breeze/shared';
 import { badgeClass } from '../../aiAgents/statusBadge';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
-import { resolvedFormattingLocale } from '@/lib/i18n/format';
+import { formatList } from '@/lib/i18n/format';
 import {
   capabilityState,
   entriesToSelection,
@@ -63,6 +63,8 @@ export interface CapabilityPickerProps {
    *  `resolved` with a real ceiling. Defaults to `loading`, so a caller that
    *  does not say shows no review row. */
   ceilingState?: AgentCeilingState;
+  /** False for a person who may only look: opening and searching still work. */
+  mayChange?: boolean;
 }
 
 const NO_CHOSEN: string[] = [];
@@ -107,6 +109,7 @@ export default function CapabilityPicker({
   chosenCapabilities = NO_CHOSEN,
   onChosenChange,
   ceilingState = 'loading',
+  mayChange = true,
 }: CapabilityPickerProps) {
   const { t } = useTranslation('settings');
   const [search, setSearch] = useState('');
@@ -435,7 +438,7 @@ export default function CapabilityPicker({
   // single `count`, which the sentence already spends on the operations.
   // Joined with the locale's own list conjunction, the same way the review
   // card (`AgentSummaryCard.tsx`) renders its copy of this breakdown.
-  const breakdown = new Intl.ListFormat(resolvedFormattingLocale(), { style: 'long', type: 'conjunction' }).format([
+  const breakdown = formatList([
     t('aiAgentsPage.catalog.approvalRequestCount', { count: summary.approvalRequests }),
     t('aiAgentsPage.catalog.loggedProposalCount', { count: summary.loggedProposals }),
     ...(mode === 'act' ? [t('aiAgentsPage.catalog.unattendedCount', { count: summary.unattended.length })] : []),
@@ -508,10 +511,11 @@ export default function CapabilityPicker({
               if (el) el.indeterminate = state.checked === 'some';
             }}
             type="checkbox"
+            aria-label={capabilityLabel(capabilityId)}
             className="mt-1 h-4 w-4 shrink-0 rounded border focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             checked={state.checked === 'all'}
             aria-checked={state.checked === 'some' ? 'mixed' : state.checked === 'all'}
-            disabled={capDisabled}
+            disabled={!mayChange || capDisabled}
             onChange={() => toggleCapability(capabilityId)}
             data-testid={`capability-checkbox-${capabilityId}`}
           />
@@ -562,6 +566,7 @@ export default function CapabilityPicker({
               </div>
               <button
                 type="button"
+                aria-label={t('aiAgentsPage.catalog.ungrantedOperationsReviewFor', { name: capabilityLabel(capabilityId) })}
                 onClick={() => review(capabilityId)}
                 className="rounded-md border bg-background px-2 py-0.5 text-xs font-medium focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 data-testid={`capability-ungranted-ops-review-${capabilityId}`}
@@ -570,8 +575,10 @@ export default function CapabilityPicker({
               </button>
               <button
                 type="button"
+                disabled={!mayChange}
+                aria-label={t('aiAgentsPage.catalog.ungrantedOperationsStopTrackingFor', { name: capabilityLabel(capabilityId) })}
                 onClick={() => stopTracking(capabilityId)}
-                className="rounded-md border bg-background px-2 py-0.5 text-xs font-medium focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                className="rounded-md border bg-background px-2 py-0.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 data-testid={`capability-ungranted-ops-stop-${capabilityId}`}
               >
                 {t('aiAgentsPage.catalog.ungrantedOperationsStopTracking')}
@@ -602,6 +609,7 @@ export default function CapabilityPicker({
                           op={op}
                           label={actionLabel(tool, op.action)}
                           checked={selected.has(op.key)}
+                          mayChange={mayChange}
                           withinCeiling={isWithinCeiling(op.key, ceiling)}
                           outcome={outcome}
                           outcomeLabel={t(/* i18n-dynamic */ `aiAgentsPage.catalog.outcome.${outcome}`)}
@@ -648,7 +656,7 @@ export default function CapabilityPicker({
           <button
             type="button"
             onClick={applyRecommended}
-            disabled={presetApplied}
+            disabled={!mayChange || presetApplied}
             className="rounded-md border px-3 py-1.5 text-sm font-medium focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
             data-testid="capability-picker-recommended-apply"
           >
@@ -738,8 +746,10 @@ export default function CapabilityPicker({
                 </span>
                 <button
                   type="button"
+                  disabled={!mayChange}
+                  aria-label={t('aiAgentsPage.catalog.removeFor', { name: entry.entry })}
                   onClick={() => removeUnrecognised(entry.entry)}
-                  className="rounded-md border px-2 py-0.5 font-medium focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  className="rounded-md border px-2 py-0.5 font-medium disabled:cursor-not-allowed disabled:opacity-60 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   data-testid={`capability-picker-unrecognised-remove-${idSafe(entry.entry)}`}
                 >
                   {t('aiAgentsPage.catalog.remove')}

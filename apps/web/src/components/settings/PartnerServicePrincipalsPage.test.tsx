@@ -24,6 +24,7 @@ vi.mock('react-i18next', () => ({
 
 import PartnerServicePrincipalsPage from './PartnerServicePrincipalsPage';
 import enSettings from '../../locales/en/settings.json';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 const PRINCIPAL_ID = '22222222-2222-4222-8222-222222222222';
 const KEY_ID = '33333333-3333-4333-8333-333333333333';
@@ -145,6 +146,14 @@ describe('PartnerServicePrincipalsPage', () => {
     fireEvent.click(screen.getByTestId('service-principals-pager-next'));
     expect(screen.getAllByTestId(/^principal-status-/)).toHaveLength(10);
     expect(screen.queryByText('Weavestream')).toBeNull();
+  });
+
+  it('principals can be sorted by name', async () => {
+    const one = (await principalListResponse().json()).data[0];
+    mocks.fetchWithAuth.mockImplementation(async () => response({ data: ['Alpha', 'Zulu'].map((name) => ({ ...one, id: `p-${name}`, name, keys: [] })) }));
+    render(<PartnerServicePrincipalsPage />);
+    fireEvent.change(await screen.findByTestId('service-principals-sort'), { target: { value: 'name:desc' } });
+    expect(screen.getAllByTestId(/^principal-status-/).map((el) => el.dataset.testid)).toEqual(['principal-status-p-Zulu', 'principal-status-p-Alpha']);
   });
 
   it('the owner opens their user row', async () => {
@@ -407,9 +416,12 @@ describe('PartnerServicePrincipalsPage', () => {
       fireEvent.change(screen.getByText('partnerServicePrincipals.name').querySelector('input')!, {
         target: { value: 'Weavestream sync' },
       });
+      expect(leavingAsks()).toBe(true);
       fireEvent.click(screen.getByTestId('save-principal'));
 
       await waitFor(() => expect(patchBody()).toEqual({ name: 'Weavestream sync' }));
+      await waitFor(() => expect(screen.queryByTestId('save-principal')).toBeNull());
+      expect(leavingAsks()).toBe(false);
     });
 
     it('a changed expiry is sent as the instant picked in the browser time zone', async () => {

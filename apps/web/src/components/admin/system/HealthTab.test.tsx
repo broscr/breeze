@@ -47,12 +47,33 @@ describe('HealthTab', () => {
     expect(within(jobs).getByTestId('health-job-kind-huntress').textContent).toContain('Failure streak: 4');
   });
 
+  it('calls a run of some seconds ago "now", and an older one by its minutes', async () => {
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+    const job = { kind: null, status: 'operational', checkedAt: now, detailCode: null };
+    fetchWithAuth.mockResolvedValue(jsonRes({ data: report({ jobs: [
+      { ...job, id: 'reconcile', lastRunAt: ago(5_000) }, { ...job, id: 'digest', lastRunAt: ago(300_000) },
+    ] }) }));
+    render(<HealthTab />);
+    expect(await screen.findByTestId('health-job-reconcile')).toHaveTextContent('Last run: now');
+    expect(screen.getByTestId('health-job-digest')).toHaveTextContent('Last run: 5 minutes ago');
+  });
+
   it('shows an error state when the request fails, without raw error text', async () => {
     fetchWithAuth.mockResolvedValue(jsonRes({ error: 'boom internal stack' }, 500));
     render(<HealthTab />);
     const alert = await screen.findByTestId('health-error');
     expect(alert.textContent).toBe('Could not load background-work status.');
     expect(document.body.textContent).not.toContain('boom');
+  });
+
+  it('says that access is missing on a 403, as the other tabs do', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ error: 'platform admin access required' }, 403));
+    render(<HealthTab />);
+    const panel = await screen.findByTestId('health-requires-platform-admin');
+    expect(panel).toHaveTextContent('Platform admin access required');
+    expect(panel).toHaveTextContent('only platform administrators can view it');
+    expect(screen.queryByTestId('health-error')).toBeNull();
+    expect(screen.queryByTestId('health-refresh')).toBeNull();
   });
 
   it('refreshes only on the manual control, with no background polling', async () => {

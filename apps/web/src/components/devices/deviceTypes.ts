@@ -108,6 +108,8 @@ export type Device = {
   orgName: string;
   siteId: string;
   siteName: string;
+  /** Only the answer of the record names it (`toRecordDevice`), not a row of a list. */
+  siteTimezone?: string;
   agentVersion: string;
   /** Why the server withholds update offers from this device (#6449); null/absent = offers flowing. */
   updateOfferWithheldReason?: string | null;
@@ -164,6 +166,9 @@ export type Device = {
   maintenanceUntil?: string | null;
   /** Why the device was put into maintenance (`GET /devices/:id` only). */
   maintenanceReason?: string | null;
+  /** When and why the device was quarantined (`GET /devices/:id` only). Read them only while `status` is `quarantined`. */
+  quarantinedAt?: string | null;
+  quarantinedReason?: string | null;
   tags: string[];
   /**
    * Custom field values (#6594), agent rows only — keyed by fieldKey, same

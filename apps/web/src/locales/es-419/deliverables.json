@@ -90,11 +90,22 @@
     "instructionsHint": "Interno — nunca se muestra al cliente.",
     "checklistTemplate": "Plantilla de lista de verificación",
     "checklistTemplateNone": "Ninguna",
-    "checklistTemplateAllOrgs": "Todas las orgs",
-    "checklistTemplateManage": "Administrar plantillas de lista de verificación"
+    "checklistTemplateAllOrgs": "Todas las organizaciones",
+    "checklistTemplateManage": "Administrar plantillas de lista de verificación",
+    "ownerNone": "Sin responsable",
+    "ownerHelp": "El ticket de cada ocurrencia se asigna a esta persona si tiene acceso a esta organización.",
+    "ownersFailed": "No se pudo cargar la lista de personas. El responsable no cambia.",
+    "ticketCategoryNone": "Sin categoría",
+    "ticketCategoryHelp": "El ticket de cada ocurrencia recibe esta categoría.",
+    "ticketCategoriesFailed": "No se pudieron cargar las categorías de tickets. La categoría no cambia.",
+    "choicesLoading": "Cargando…",
+    "choiceInactive": "{{name}} (sin uso)",
+    "choiceUnlisted": "Selección actual (nombre desconocido)",
+    "ownerUnusable": "{{name}} (no puede iniciar sesión)"
   },
   "drawer": {
     "title": "Ocurrencias",
+    "due": "Vence",
     "empty_one": "Aún no hay ocurrencias. La primera se planifica {{count}} día antes de su fecha de vencimiento.",
     "empty_other": "Aún no hay ocurrencias. La primera se planifica {{count}} días antes de su fecha de vencimiento.",
     "emptyWithDate_one": "Aún no hay ocurrencias. La primera se planifica {{count}} día antes de su fecha de vencimiento ({{date}}).",
@@ -124,17 +135,23 @@
     "linkAgreementLoading": "Cargando acuerdos firmados…",
     "linkAgreementPlaceholder": "Elige un acuerdo firmado…",
     "linkAgreementEmpty": "Aún no hay acuerdos firmados para esta organización.",
-    "link": "Vincular"
+    "link": "Vincular",
+    "reportRunNone": "Ninguna ejecución de informe",
+    "reportRunsLoading": "Cargando ejecuciones de informes…",
+    "reportRunsEmpty": "Esta organización no tiene ninguna ejecución de informe terminada que sirva como evidencia.",
+    "reportRunsCut": "Solo las ejecuciones más recientes están en la lista.",
+    "reportRunsOlder": "Cargar ejecuciones anteriores"
   },
   "evidence": {
     "reportRun": "Ejecución de informe",
     "document": "Documento",
-    "signedAgreement": "Acuerdo firmado",
-    "reportRunId": "ID de la ejecución de informe"
+    "signedAgreement": "Acuerdo firmado"
   },
   "upcoming": {
     "title": "Próximos 90 días",
-    "empty": "Nada vence en los próximos 90 días."
+    "empty": "Nada vence en los próximos 90 días.",
+    "showAll": "Mostrar todos ({{count}})",
+    "showLess": "Mostrar menos"
   },
   "group": {
     "noContract": "Sin contrato"
@@ -152,7 +169,9 @@
     "linkFailed": "No se pudo vincular el documento.",
     "libraryLoadFailed": "No se pudo cargar la biblioteca de documentos.",
     "agreementsLoadFailed": "No se pudieron cargar los acuerdos firmados.",
-    "agreementsForbidden": "No tienes permiso para ver los acuerdos firmados."
+    "agreementsForbidden": "No tienes permiso para ver los acuerdos firmados.",
+    "reportRunsLoadFailed": "No se pudieron cargar las ejecuciones de informes.",
+    "reportRunsForbidden": "No tienes permiso para ver las ejecuciones de informes."
   },
   "confirm": {
     "deactivate": "¿Desactivar {{name}}? Las ocurrencias abiertas se cerrarán y no se programarán nuevas.",
@@ -203,9 +222,9 @@
   },
   "templates": {
     "pageTitle": "Plantillas de entregables",
-    "pageDescription": "Defina un nivel de servicio una vez y aplíquelo a cualquier cliente. Los conjuntos de todo el partner están disponibles para cada organización que administra.",
+    "pageDescription": "Defina un nivel de servicio una vez y aplíquelo a cualquier cliente. Los conjuntos para todas las organizaciones están disponibles para cada organización que administra.",
     "empty": "Aún no hay conjuntos de plantillas. Cree uno para definir un nivel de servicio reutilizable para sus clientes.",
-    "allOrganizations": "Todas las orgs",
+    "allOrganizations": "Todas las organizaciones",
     "actions": {
       "newSet": "Nuevo conjunto de plantillas",
       "addItem": "Agregar entregable",
@@ -238,7 +257,7 @@
     },
     "ownerScope": {
       "legend": "¿Para quién es este conjunto?",
-      "allOrganizations": "Todas las organizaciones (todo el partner)",
+      "allOrganizations": "Todas las organizaciones",
       "thisOrganizationOnly": "Solo esta organización"
     },
     "apply": {
@@ -264,7 +283,7 @@
       "duplicateSetName": "Ya existe un conjunto de plantillas con este nombre.",
       "duplicateItemName": "Ya existe un elemento con este nombre en el conjunto.",
       "daysRange": "Ingresa un número entero de días de 0 a 365.",
-      "partnerWideDenied": "Administrar plantillas de todo el partner requiere acceso completo a la organización del partner.",
+      "partnerWideDenied": "Administrar plantillas para todas las organizaciones requiere acceso completo a la organización del partner.",
       "loadFailed": "No se pudieron cargar los conjuntos de plantillas.",
       "saveFailed": "No se pudo guardar el conjunto de plantillas.",
       "deleteFailed": "No se pudo eliminar el conjunto de plantillas.",

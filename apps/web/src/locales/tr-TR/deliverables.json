@@ -91,10 +91,21 @@
     "checklistTemplate": "Kontrol listesi şablonu",
     "checklistTemplateNone": "Yok",
     "checklistTemplateAllOrgs": "Tüm kuruluşlar",
-    "checklistTemplateManage": "Kontrol listesi şablonlarını yönet"
+    "checklistTemplateManage": "Kontrol listesi şablonlarını yönet",
+    "ownerNone": "Sorumlu yok",
+    "ownerHelp": "Her oluşumun bileti, bu kuruluşa erişimi varsa bu kişiye atanır.",
+    "ownersFailed": "Kişi listesi yüklenemedi. Sorumlu olduğu gibi kalır.",
+    "ticketCategoryNone": "Kategori yok",
+    "ticketCategoryHelp": "Her oluşumun bileti bu kategoriyi alır.",
+    "ticketCategoriesFailed": "Bilet kategorileri yüklenemedi. Kategori olduğu gibi kalır.",
+    "choicesLoading": "Yükleniyor…",
+    "choiceInactive": "{{name}} (etkin değil)",
+    "choiceUnlisted": "Geçerli seçim (ad bilinmiyor)",
+    "ownerUnusable": "{{name}} (oturum açamaz)"
   },
   "drawer": {
     "title": "Oluşumlar",
+    "due": "Son tarih",
     "empty_one": "Henüz oluşum yok. İlki, son tarihinden {{count}} gün önce planlanır.",
     "empty_other": "Henüz oluşum yok. İlki, son tarihinden {{count}} gün önce planlanır.",
     "emptyWithDate_one": "Henüz oluşum yok. İlki, son tarihinden {{count}} gün önce planlanır ({{date}}).",
@@ -124,17 +135,23 @@
     "linkAgreementLoading": "İmzalı anlaşmalar yükleniyor…",
     "linkAgreementPlaceholder": "İmzalı anlaşma seçin…",
     "linkAgreementEmpty": "Bu kuruluş için henüz imzalı anlaşma yok.",
-    "link": "Bağla"
+    "link": "Bağla",
+    "reportRunNone": "Rapor çalıştırması yok",
+    "reportRunsLoading": "Rapor çalıştırmaları yükleniyor…",
+    "reportRunsEmpty": "Bu kuruluşun kanıt olabilecek tamamlanmış bir rapor çalıştırması yok.",
+    "reportRunsCut": "Listede yalnızca en yeni çalıştırmalar var.",
+    "reportRunsOlder": "Daha eski çalıştırmaları yükle"
   },
   "evidence": {
     "reportRun": "Rapor çalıştırması",
     "document": "Belge",
-    "signedAgreement": "İmzalı anlaşma",
-    "reportRunId": "Rapor çalıştırma kimliği"
+    "signedAgreement": "İmzalı anlaşma"
   },
   "upcoming": {
     "title": "Önümüzdeki 90 gün",
-    "empty": "Önümüzdeki 90 gün içinde son tarihi dolan bir şey yok."
+    "empty": "Önümüzdeki 90 gün içinde son tarihi dolan bir şey yok.",
+    "showAll": "Tümünü göster ({{count}})",
+    "showLess": "Daha az göster"
   },
   "group": {
     "noContract": "Sözleşme yok"
@@ -152,7 +169,9 @@
     "linkFailed": "Belge bağlanamadı.",
     "libraryLoadFailed": "Belge kitaplığı yüklenemedi.",
     "agreementsLoadFailed": "İmzalı anlaşmalar yüklenemedi.",
-    "agreementsForbidden": "İmzalı anlaşmaları görüntüleme izniniz yok."
+    "agreementsForbidden": "İmzalı anlaşmaları görüntüleme izniniz yok.",
+    "reportRunsLoadFailed": "Rapor çalıştırmaları yüklenemedi.",
+    "reportRunsForbidden": "Rapor çalıştırmalarını görüntüleme izniniz yok."
   },
   "confirm": {
     "deactivate": "{{name}} devre dışı bırakılsın mı? Açık oluşumlar kapatılır ve yenileri planlanmaz.",
@@ -203,7 +222,7 @@
   },
   "templates": {
     "pageTitle": "Çıktı şablonları",
-    "pageDescription": "Bir hizmet katmanını bir kez tanımlayın ve herhangi bir müşteriye uygulayın. Ortak genelindeki şablon setleri, yönettiğiniz her kuruluş için kullanılabilir.",
+    "pageDescription": "Bir hizmet katmanını bir kez tanımlayın ve herhangi bir müşteriye uygulayın. Tüm kuruluşlar için olan şablon setleri, yönettiğiniz her kuruluş için kullanılabilir.",
     "empty": "Henüz şablon seti yok. Müşterileriniz için yeniden kullanılabilir bir hizmet katmanı tanımlamak üzere bir tane oluşturun.",
     "allOrganizations": "Tüm kuruluşlar",
     "actions": {
@@ -238,7 +257,7 @@
     },
     "ownerScope": {
       "legend": "Bu set kimin için?",
-      "allOrganizations": "Tüm kuruluşlar (ortak genelinde)",
+      "allOrganizations": "Tüm kuruluşlar",
       "thisOrganizationOnly": "Yalnızca bu kuruluş"
     },
     "apply": {
@@ -264,7 +283,7 @@
       "duplicateSetName": "Bu adla bir şablon seti zaten var.",
       "duplicateItemName": "Bu adla sette zaten bir öğe var.",
       "daysRange": "0 ile 365 arasında tam bir gün sayısı girin.",
-      "partnerWideDenied": "Ortak genelindeki şablonları yönetmek, partner kuruluşuna tam erişim gerektirir.",
+      "partnerWideDenied": "Tüm kuruluşlar için olan şablonları yönetmek, partner kuruluşuna tam erişim gerektirir.",
       "loadFailed": "Şablon setleri yüklenemedi.",
       "saveFailed": "Şablon seti kaydedilemedi.",
       "deleteFailed": "Şablon seti silinemedi.",

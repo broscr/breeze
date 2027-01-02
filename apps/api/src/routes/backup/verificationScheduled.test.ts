@@ -3,7 +3,7 @@ vi.mock('../../services/backupVerificationThrottle', () => ({ releaseVerificatio
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const recomputeRecoveryReadinessForDeviceMock = vi.fn(async () => undefined);
-const persistVerificationToDbMock = vi.fn(async () => undefined);
+const persistVerificationToDbMock = vi.fn(async () => true);
 const safePublishMock = vi.fn(async () => undefined);
 const listBackupVerificationsMock = vi.fn(async () => []);
 const runBackupVerificationMock = vi.fn(async () => ({ verification: null, readiness: null }));
@@ -18,6 +18,15 @@ function selectChain(resolvedValue: unknown) {
     chain[method] = vi.fn(() => Object.assign(Promise.resolve(resolvedValue), chain));
   }
   return Object.assign(Promise.resolve(resolvedValue), chain);
+}
+
+/** No open check of the command, and this process's copy as the interrupted one in the database. */
+function answerWithInterrupted(id: string) {
+  const copy = backupVerifications.find((row) => row.id === id)!;
+  const date = (at?: string | null) => at ? new Date(at) : null;
+  selectMock.mockReturnValueOnce(selectChain([])).mockReturnValueOnce(selectChain([{
+    ...copy, startedAt: date(copy.startedAt), completedAt: date(copy.completedAt), createdAt: date(copy.createdAt),
+  }]));
 }
 
 const updateMock = vi.fn();
@@ -126,6 +135,7 @@ vi.mock('./verificationService', () => {
   BackupVerificationTenantInactiveError,
   listBackupVerifications: (...args: unknown[]) => listBackupVerificationsMock(...(args as [])),
   persistVerificationToDb: (...args: unknown[]) => persistVerificationToDbMock(...(args as [])),
+  storeVerificationInDb: (...args: unknown[]) => persistVerificationToDbMock(...(args as [])),
   runBackupVerification: (...args: unknown[]) => runBackupVerificationMock(...(args as [])),
   runScheduledBackupVerification: (...args: unknown[]) => runScheduledBackupVerificationMock(...(args as [])),
   safePublish: (...args: unknown[]) => safePublishMock(...(args as [])),
@@ -568,7 +578,7 @@ describe('verification timeout handling', () => {
       createdAt: startedAt.toISOString(),
     });
     verificationOrgById.set(verificationId, orgId);
-    selectMock.mockImplementation(() => { throw new Error('db down'); });
+    answerWithInterrupted(verificationId);
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const agentError = 'verification stopped: the storage session ended before every file was checked; '
@@ -789,7 +799,7 @@ describe('verification timeout handling', () => {
           reason: verificationTimeoutReason(2 * HOUR),
           reasonCode: VERIFICATION_TIMEOUT_REASON_CODE,
         }),
-      }));
+      }), { onlyWhileOpen: true });
       expect(safePublishMock).toHaveBeenCalledWith(
         'backup.verification_failed',
         orgId,
@@ -812,37 +822,57 @@ describe('verification timeout handling', () => {
   // #11813: a large snapshot still verifying at 31 minutes is healthy — the
   // command's own budget is two hours, so the timeout job must leave it alone.
   it('does not time out a verification that is past 30 minutes but inside the command budget', async () => {
-    const verificationId = 'verify-inside-budget';
-    const startedAt = new Date(Date.now() - 31 * 60 * 1000);
-    backupVerifications.push({
-      id: verificationId,
-      orgId: 'org-inside-budget',
-      deviceId: 'dev-inside-budget',
-      backupJobId: 'job-inside-budget',
-      snapshotId: 'snap-inside-budget',
-      verificationType: 'integrity',
-      status: 'running',
-      startedAt: startedAt.toISOString(),
-      completedAt: null,
-      restoreTimeSeconds: null,
-      filesVerified: 0,
-      filesFailed: 0,
-      details: { source: 'test', commandId: '66666666-6666-4666-8666-666666666666' },
-      createdAt: startedAt.toISOString(),
-    });
-    verificationOrgById.set(verificationId, 'org-inside-budget');
+    const startedAt = new Date(Date.now() - PAST_BASE_MS);
+    const commandId = '66666666-6666-4666-8666-666666666666';
+    selectMock
+      .mockReturnValueOnce(selectChain([{
+        id: 'verify-inside-budget', orgId: 'org-inside-budget', deviceId: 'dev-inside-budget',
+        backupJobId: 'job-inside-budget', snapshotId: 'snap-inside-budget', verificationType: 'integrity',
+        status: 'running', startedAt, completedAt: null, restoreTimeSeconds: null, filesVerified: 0, filesFailed: 0,
+        sizeBytes: null, details: { source: 'test', commandId }, createdAt: startedAt,
+      }]))
+      .mockReturnValueOnce(selectChain([
+        { id: commandId, status: 'sent', executedAt: new Date(Date.now() - 31 * MIN), completedAt: null },
+      ]));
 
     try {
-      const count = await timeoutStaleVerifications();
-
-      expect(count).toBe(0);
+      expect(await timeoutStaleVerifications()).toBe(0);
+      expect(selectMock).toHaveBeenCalledTimes(2);
       expect(updateMock).not.toHaveBeenCalled();
       expect(persistVerificationToDbMock).not.toHaveBeenCalled();
-      expect(backupVerifications.find((row) => row.id === verificationId)?.status).toBe('running');
     } finally {
-      const index = backupVerifications.findIndex((row) => row.id === verificationId);
-      if (index >= 0) backupVerifications.splice(index, 1);
-      verificationOrgById.delete(verificationId);
+      verificationOrgById.delete('verify-inside-budget');
+    }
+  });
+
+  // #16219: the worker starts a check, the API takes in its result. The worker's
+  // own copy therefore says "running" for good and must never decide.
+  it.each([
+    ['no check is overdue', () => selectChain([])],
+    ['the scan fails', () => { throw new Error('db down'); }],
+  ])('does not fail a check by its own copy when %s', async (_label, scan) => {
+    const startedAt = new Date(Date.now() - 13 * HOUR).toISOString();
+    const copy = {
+      id: 'verify-stale-copy', orgId: 'org-stale-copy', deviceId: 'dev-stale-copy', backupJobId: 'job-stale-copy',
+      snapshotId: null, verificationType: 'integrity' as const, status: 'running' as const, startedAt, completedAt: null,
+      filesVerified: 0, filesFailed: 0, details: { commandId: '15151515-1515-4151-8151-151515151515' }, createdAt: startedAt,
+    };
+    backupVerifications.push(copy);
+    verificationOrgById.set(copy.id, copy.orgId);
+    selectMock.mockImplementationOnce(scan);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    try {
+      expect(await timeoutStaleVerifications()).toBe(0);
+      expect(persistVerificationToDbMock).not.toHaveBeenCalled();
+      expect(safePublishMock).not.toHaveBeenCalled();
+      expect(recomputeRecoveryReadinessForDeviceMock).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+      backupVerifications.splice(backupVerifications.indexOf(copy), 1);
+      verificationOrgById.delete(copy.id);
     }
   });
 
@@ -945,7 +975,7 @@ describe('verification timeout handling', () => {
           reasonCode: VERIFICATION_TIMEOUT_REASON_CODE,
           timeBudgetSeconds: 395 * 60,
         }),
-      }));
+      }), { onlyWhileOpen: true });
     });
 
     // A successful result arriving between the scan and the write must win.
@@ -978,7 +1008,7 @@ describe('verification timeout handling', () => {
       expect(persistVerificationToDbMock).toHaveBeenCalledWith(expect.objectContaining({
         status: 'failed',
         details: expect.objectContaining({ reason: verificationTimeoutReason(2 * HOUR) }),
-      }));
+      }), { onlyWhileOpen: true });
     });
 
     it('settles the verification of a command the reaper already failed, without writing the command', async () => {
@@ -988,7 +1018,19 @@ describe('verification timeout handling', () => {
 
       expect(await timeoutStaleVerifications()).toBe(1);
       expect(updateMock).not.toHaveBeenCalled();
-      expect(persistVerificationToDbMock).toHaveBeenCalledWith(expect.objectContaining({ id: 'verify-clock', status: 'failed' }));
+      expect(persistVerificationToDbMock).toHaveBeenCalledWith(expect.objectContaining({ id: 'verify-clock', status: 'failed' }), { onlyWhileOpen: true });
+    });
+
+    it('reports no failure when the check was answered after the scan', async () => {
+      selectMock
+        .mockReturnValueOnce(selectChain([dbVerificationRow({ startedAgoMs: 3 * HOUR })]))
+        .mockReturnValueOnce(selectChain([commandRow({ status: 'failed', executedAgoMs: PAST_BASE_MS, completedAgoMs: 4 * MIN })]));
+      persistVerificationToDbMock.mockResolvedValueOnce(false);
+
+      expect(await timeoutStaleVerifications()).toBe(0);
+      expect(persistVerificationToDbMock).toHaveBeenCalledTimes(1);
+      expect(safePublishMock).not.toHaveBeenCalled();
+      expect(recomputeRecoveryReadinessForDeviceMock).not.toHaveBeenCalled();
     });
 
     it('settles the verification of a missing command on the 2h clock from started_at', async () => {
@@ -998,7 +1040,22 @@ describe('verification timeout handling', () => {
 
       expect(await timeoutStaleVerifications()).toBe(1);
       expect(updateMock).not.toHaveBeenCalled();
-      expect(persistVerificationToDbMock).toHaveBeenCalledWith(expect.objectContaining({ id: 'verify-clock', status: 'failed' }));
+      expect(persistVerificationToDbMock).toHaveBeenCalledWith(expect.objectContaining({ id: 'verify-clock', status: 'failed' }), { onlyWhileOpen: true });
+    });
+
+    // An id that is no UUID would make the one query for all commands fail, and
+    // with it every pass.
+    it('settles a test restore whose command id cannot be looked up, without asking for it', async () => {
+      selectMock.mockReturnValueOnce(selectChain([
+        dbVerificationRow({ startedAgoMs: 24 * HOUR, type: 'test_restore', details: { commandId: 'cmd-old' } }),
+      ]));
+
+      expect(await timeoutStaleVerifications()).toBe(1);
+      expect(selectMock).toHaveBeenCalledTimes(1);
+      expect(persistVerificationToDbMock).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'verify-clock', verificationType: 'test_restore', status: 'failed' }),
+        { onlyWhileOpen: true },
+      );
     });
 
     it('waits out the grace for a command that just completed (its result is being ingested), then settles', async () => {
@@ -1013,7 +1070,7 @@ describe('verification timeout handling', () => {
         .mockReturnValueOnce(selectChain([commandRow({ status: 'completed', executedAgoMs: PAST_BASE_MS, completedAgoMs: VERIFICATION_TIMEOUT_GRACE_MS + MIN })]));
       expect(await timeoutStaleVerifications()).toBe(1);
       expect(updateMock).not.toHaveBeenCalled();
-      expect(persistVerificationToDbMock).toHaveBeenCalledWith(expect.objectContaining({ id: 'verify-clock', status: 'failed' }));
+      expect(persistVerificationToDbMock).toHaveBeenCalledWith(expect.objectContaining({ id: 'verify-clock', status: 'failed' }), { onlyWhileOpen: true });
     });
 
     it('skips the pass when the command lookup fails (a failed lookup is not a missing command)', async () => {
@@ -1081,8 +1138,7 @@ describe('verification timeout handling', () => {
       createdAt: startedAt.toISOString(),
     });
     verificationOrgById.set(verificationId, orgId);
-    // Force the in-memory fallback so the match logic itself is exercised.
-    selectMock.mockImplementation(() => { throw new Error('db down'); });
+    answerWithInterrupted(verificationId);
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
@@ -1111,63 +1167,6 @@ describe('verification timeout handling', () => {
     }
   });
 
-  it('writes the reason code on the no-orgId path too, and fails the command with the derived reason', async () => {
-    const verificationId = 'verify-no-org';
-    const commandId = '99999999-9999-4999-8999-999999999999';
-    const startedAt = new Date(Date.now() - PAST_BASE_MS - 20 * MIN);
-    backupVerifications.push({
-      id: verificationId,
-      orgId: '',
-      deviceId: 'dev-no-org',
-      backupJobId: 'job-no-org',
-      snapshotId: 'snap-no-org',
-      verificationType: 'test_restore',
-      status: 'running',
-      startedAt: startedAt.toISOString(),
-      completedAt: null,
-      restoreTimeSeconds: null,
-      filesVerified: 0,
-      filesFailed: 0,
-      details: { source: 'test', commandId },
-      createdAt: startedAt.toISOString(),
-    });
-    const setMock = vi.fn(() => ({
-      where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: commandId }]) })),
-    }));
-    updateMock.mockReturnValue({ set: setMock });
-    // No DB verification rows (memory path), then the command lookup.
-    selectMock
-      .mockReturnValueOnce(selectChain([]))
-      .mockReturnValueOnce(selectChain([
-        { id: commandId, status: 'sent', executedAt: new Date(Date.now() - PAST_BASE_MS), completedAt: null },
-      ]));
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-
-    try {
-      expect(await timeoutStaleVerifications()).toBe(1);
-      expect(setMock).toHaveBeenCalledWith(expect.objectContaining({
-        status: 'failed',
-        result: expect.objectContaining({
-          status: 'timeout',
-          error: verificationTimeoutReason(2 * HOUR),
-          timedOutBy: 'verification-timeout-check',
-        }),
-      }));
-      expect(persistVerificationToDbMock).toHaveBeenCalledWith(expect.objectContaining({
-        id: verificationId,
-        status: 'failed',
-        details: expect.objectContaining({
-          reason: verificationTimeoutReason(2 * HOUR),
-          reasonCode: VERIFICATION_TIMEOUT_REASON_CODE,
-        }),
-      }));
-    } finally {
-      warnSpy.mockRestore();
-      const index = backupVerifications.findIndex((row) => row.id === verificationId);
-      if (index >= 0) backupVerifications.splice(index, 1);
-    }
-  });
-
   it.each([
     ['helper crashed', 'helper crashed'],
     ['backup command failed: session closed while waiting for response', 'The session with the backup helper ended early. Run the verification again.'],
@@ -1193,7 +1192,7 @@ describe('verification timeout handling', () => {
       createdAt: startedAt.toISOString(),
     });
     verificationOrgById.set(verificationId, orgId);
-    selectMock.mockImplementation(() => { throw new Error('db down'); });
+    answerWithInterrupted(verificationId);
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
@@ -1217,44 +1216,29 @@ describe('verification timeout handling', () => {
     }
   });
 
-  it('does not treat a row failed for another reason as a timed-out one', async () => {
-    const verificationId = 'verify-other-failure';
-    const commandId = '88888888-8888-4888-8888-888888888888';
-    const startedAt = new Date(Date.now() - 3 * 60 * 60 * 1000);
-    backupVerifications.push({
-      id: verificationId,
-      orgId: 'org-other-failure',
-      deviceId: 'dev-other-failure',
-      backupJobId: 'job-other-failure',
-      snapshotId: 'snap-other-failure',
-      verificationType: 'integrity',
-      status: 'failed',
-      startedAt: startedAt.toISOString(),
-      completedAt: new Date().toISOString(),
-      restoreTimeSeconds: null,
-      filesVerified: 0,
-      filesFailed: 0,
-      details: { source: 'test', commandId, reason: 'Agent unreachable' },
-      createdAt: startedAt.toISOString(),
-    });
-    verificationOrgById.set(verificationId, 'org-other-failure');
-    selectMock.mockImplementation(() => { throw new Error('db down'); });
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-
+  it.each([
+    ['a result', { status: 'completed', stdout: JSON.stringify({ status: 'passed', filesVerified: 9, filesFailed: 0 }) }, 'passed'],
+    ['a failed run', { status: 'failed', error: 'helper crashed' }, 'failed'],
+  ])('announces %s only once it is stored, and finds its own copy open again after a failure', async (_what, result, status) => {
+    const row = {
+      id: 'verify-refused', orgId: 'org-refused', deviceId: 'dev-refused', backupJobId: 'job-refused', snapshotId: null,
+      verificationType: 'integrity' as const, status: 'running' as const, startedAt: new Date().toISOString(), completedAt: null,
+      filesVerified: 0, filesFailed: 0, details: { commandId: 'cmd-refused' }, createdAt: new Date().toISOString(),
+    };
+    const copies = () => backupVerifications.filter((item) => item.id === row.id);
+    backupVerifications.push(structuredClone(row));
     try {
-      await processBackupVerificationResult(commandId, {
-        status: 'completed',
-        stdout: JSON.stringify({ snapshotId: 'snap-other-failure', status: 'passed', filesVerified: 1, filesFailed: 0 }),
-      });
-      expect(persistVerificationToDbMock).not.toHaveBeenCalled();
+      persistVerificationToDbMock.mockRejectedValueOnce(new Error('db down'));
+      await expect(processBackupVerificationResult('cmd-refused', result)).rejects.toThrow('db down');
+      expect(safePublishMock).not.toHaveBeenCalled();
+      expect(copies()).toEqual([row]);
+
+      await processBackupVerificationResult('cmd-refused', result);
+      expect(safePublishMock).toHaveBeenCalledTimes(1);
+      expect(copies().map((item) => item.status)).toEqual([status]);
     } finally {
-      errorSpy.mockRestore();
-      warnSpy.mockRestore();
-      selectMock.mockReset();
-      const index = backupVerifications.findIndex((row) => row.id === verificationId);
-      if (index >= 0) backupVerifications.splice(index, 1);
-      verificationOrgById.delete(verificationId);
+      backupVerifications.splice(backupVerifications.indexOf(copies()[0]!), 1);
+      verificationOrgById.delete(row.id);
     }
   });
 

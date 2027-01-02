@@ -16,6 +16,11 @@ vi.mock('../../stores/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../stores/auth')>();
   return { ...actual, fetchWithAuth: fetchWithAuthMock };
 });
+// A person who may change the device; what a reader sees is in the *.readers.test.tsx files.
+vi.mock('@/lib/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/permissions')>()),
+  usePermissions: () => ({ permissions: [{ resource: '*', action: '*' }], can: () => true }),
+}));
 
 vi.mock('../extensions/ExtensionSlotHost', () => ({
   useExtensionSlotDescriptors: () => [],
@@ -232,7 +237,7 @@ describe('DeviceDetails tab layout', () => {
     const before = countCalls();
 
     counts = { ...counts!, anomalies: 0 };
-    fireEvent.click(await screen.findByRole('button', { name: /^resolve$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^resolve:/i }));
 
     await waitFor(() => expect(countCalls()).toBeGreaterThan(before));
     // Count is now 0: the badge is gone (the tab may also drop back into "More").

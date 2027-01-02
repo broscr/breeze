@@ -1,11 +1,12 @@
-import { useState, useCallback, useRef, useEffect, useId, type MouseEvent, type ReactNode } from 'react';
+import { useState, useCallback, useRef, useEffect, useId, useLayoutEffect, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
+import { cn } from '@/lib/utils';
 import { Monitor, MonitorOff, ExternalLink, Download, X, Globe, ChevronDown } from 'lucide-react';
 import * as Sentry from '@sentry/astro';
 import type { DesktopAccessState, RemoteAccessPolicy } from '@breeze/shared';
 import { isAllowedLauncherScheme } from '@breeze/shared';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
-import { detectOS, getViewerDownloadInfo, getAllViewerDownloads } from '@/lib/viewerDownload';
+import { detectOS, getViewerDownloadInfo, getAllViewerDownloads, isPhoneOrTablet } from '@/lib/viewerDownload';
 import { buildRemoteVncPageUrl } from '@/lib/remoteTunnelUrls';
 import { buildBrowserDesktopUrl } from '@/lib/remoteDesktopUrls';
 import { startSharedPreflight, useSharedPreflight } from '@/lib/remoteDesktop/sharedPreflight';
@@ -138,8 +139,54 @@ function tryDeepLink(url: string) {
 // stores the agent's text as the session's errorMessage.
 const LOGIN_WINDOW_REFUSAL_CODE = '(login_window)';
 
+// How long the card of a viewer that did not open looks for a late start. The
+// code in the link is valid for 2 minutes, so nothing starts after that.
+const LATE_START_POLL_MS = 3_000;
+const LATE_START_WATCH_MS = 150_000;
+
+/** Between a card and the edge that would cut it. */
+const CARD_MARGIN_PX = 8;
+
+interface SessionAnswer {
+  status?: string;
+  terminationPhase?: string;
+  errorMessage?: unknown;
+  data?: { status?: string; terminationPhase?: string };
+}
+
+function sessionStatusOf(answer: SessionAnswer | null): string | undefined {
+  return answer?.status ?? answer?.data?.status;
+}
+
 function isLoginWindowRefusal(errorMessage: string | null | undefined): boolean {
   return typeof errorMessage === 'string' && errorMessage.includes(LOGIN_WINDOW_REFUSAL_CODE);
+}
+
+/**
+ * What came of a press on the button, as a card under it. It hangs from the
+ * right edge of the button, and on a phone it is wider than the space to the
+ * left of there: a pane that cuts what stands out of it would take its first
+ * letters (the ticket does). Then the card moves to the right.
+ */
+function ConnectCard({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const card = ref.current;
+      if (!card) return;
+      card.style.right = '';
+      let edge = 0;
+      for (let at = card.parentElement; at && at !== document.body; at = at.parentElement) {
+        if (/auto|scroll|hidden|clip/.test(getComputedStyle(at).overflowX)) edge = Math.max(edge, at.getBoundingClientRect().left);
+      }
+      const { left } = card.getBoundingClientRect();
+      if (left < edge) card.style.right = `${left - edge - CARD_MARGIN_PX}px`;
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, []);
+  return <div ref={ref} className={cn('absolute right-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-3rem)] rounded-lg border p-3 text-sm shadow-lg', className)} {...props} />;
 }
 
 export default function ConnectDesktopButton({ deviceId, className = '', compact = false, iconOnly = false, disabled = false, disabledTitle, isHeadless = false, desktopAccess = null, remoteAccessPolicy = null, helperLifecycleMode = null, remoteAccessProviders = null, remoteAccessDefaultProviderId = null, noDefaultTool = false, standalone = false, renderMenu, onPreparingChange, autoStart = false, onConnected, showReason = false }: Props) {
@@ -181,10 +228,17 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   // for the "Open in Browser" fallback card so we don't navigate away automatically.
   const [vncFallback, setVncFallback] = useState<{ tunnelId: string } | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const autoDismissTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const readyAgainTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const goneRef = useRef(false);
   const sessionIdRef = useRef<string | null>(null);
+  // The session whose viewer did not open in time, while it may still start.
+  const [lateSessionId, setLateSessionId] = useState<string | null>(null);
+  // The session that the card's download ended.
+  const [endedSessionId, setEndedSessionId] = useState<string | null>(null);
+  const attemptEnded = endedSessionId !== null && endedSessionId === lateSessionId;
+  // The hand-off came from "Built-in viewer" in the menu, not from the main click.
+  const [pickedBuiltIn, setPickedBuiltIn] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const onPreparingChangeRef = useRef(onPreparingChange);
   onPreparingChangeRef.current = onPreparingChange;
   const onConnectedRef = useRef(onConnected);
@@ -203,7 +257,8 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     defaultProviderId: remoteAccessDefaultProviderId,
     noDefaultTool,
     browser: { flag: browserFlag, preflight },
-    os: browserFlag ? detectOS() : null,
+    // No viewer runs on a phone, so there the browser comes first, as on Linux.
+    os: !browserFlag ? null : isPhoneOrTablet() ? 'linux' : detectOS(),
     needsVnc: canFallbackToVNC(desktopAccess, remoteAccessPolicy),
     disabled,
     inFlight: connectInFlight,
@@ -218,7 +273,6 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     return () => {
       goneRef.current = true;
       if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
-      if (autoDismissTimerRef.current) clearTimeout(autoDismissTimerRef.current);
       clearTimeout(readyAgainTimerRef.current);
     };
   }, []);
@@ -234,16 +288,124 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     fetchWithAuth(`/remote/sessions/${sessionId}/end`, { method: 'POST' }).catch(() => {});
   }, []);
 
-  // Closes the card by itself, so that it doesn't linger. Not for an owner
-  // that listens (`onPreparingChange`): there the person closes it.
-  const startAutoDismiss = useCallback((vnc: boolean) => {
-    clearTimeout(autoDismissTimerRef.current);
-    if (onPreparingChangeRef.current) return;
-    autoDismissTimerRef.current = setTimeout(() => {
-      setStatus((cur) => cur === 'fallback' ? 'idle' : cur);
-      if (vnc) setVncFallback(null);
-    }, vnc ? 30000 : 20000);
+  // Ends a session whose viewer did not open, but only when it was really read
+  // that it still waits: the viewer may have started just now. Answers what was
+  // read, or null.
+  const endWaitingSession = useCallback(async (sessionId: string): Promise<SessionAnswer | null> => {
+    let answer: SessionAnswer | null = null;
+    try {
+      const res = await fetchWithAuth(`/remote/sessions/${sessionId}`);
+      if (res.ok) answer = await res.json() as SessionAnswer | null;
+    } catch { /* not known: nothing is ended */ }
+    if (sessionStatusOf(answer) === 'pending') endSession(sessionId);
+    return answer;
+  }, [endSession, fetchWithAuth]);
+
+  // Closes the card of a VNC hand-off by itself, so that it doesn't linger. Not
+  // while a session is picked for the browser, and not for an owner that
+  // listens (`onPreparingChange`): there the person closes it. The card with
+  // the download always stays: installing takes longer.
+  const pickingForBrowser = pickerOpen && pickerChoice?.kind === 'browser';
+  useEffect(() => {
+    if (status !== 'fallback' || !vncFallback || pickingForBrowser || onPreparingChangeRef.current) return;
+    const timer = setTimeout(() => {
+      setStatus('idle');
+      setVncFallback(null);
+    }, 30000);
+    return () => clearTimeout(timer);
+  }, [status, vncFallback, pickingForBrowser]);
+
+  // Shows what the session says about the hand-off. False while it still waits
+  // for the viewer. `late` is with the card on screen: a session that ended
+  // without having started then leaves the card alone.
+  const applySessionAnswer = useCallback((data: SessionAnswer, late = false): boolean => {
+    const sessionStatus = sessionStatusOf(data);
+    const terminationPhase = data.terminationPhase ?? data.data?.terminationPhase;
+    if (terminationPhase === 'pending') {
+      // The server has already ended this session but the
+      // agent has not yet acknowledged the stop. This is NOT "viewer
+      // connected" — say so, and stop polling.
+      if (!late) setStatus('ending');
+      return true;
+    }
+    if (sessionStatus === 'denied') {
+      // End user denied the consent prompt — surface an explicit message
+      setStatus('denied');
+      return true;
+    }
+    // #6120: the revocation lease killed the session before the viewer
+    // connected (permissions changed, MFA now required, site scope
+    // lost, …). Without this check `disconnected` falls into the
+    // generic "connected" branch below and the technician gets no
+    // explanation — the viewer just silently reverts to idle.
+    const revokedMessage = typeof data.errorMessage === 'string' ? data.errorMessage : undefined;
+    // #7047: the agent refused the start because the Mac is at the
+    // login window, where macOS drops remote input. Say so and point
+    // to VNC Relay instead of reverting to idle as if it connected.
+    if (sessionStatus === 'failed' && isLoginWindowRefusal(revokedMessage)) {
+      setStatus('loginWindow');
+      return true;
+    }
+    // #7335: any other failed start (fence refusal, capture/encoder
+    // failure, …) must surface its reason, not read as "connected".
+    if (sessionStatus === 'failed') {
+      setStartFailedReason(revokedMessage?.trim() ? revokedMessage : null);
+      setStatus('startFailed');
+      return true;
+    }
+    if (sessionStatus === 'disconnected' && revokedMessage?.startsWith('revoked:')) {
+      setRevokedReason(revokedMessage.slice('revoked:'.length));
+      setStatus('revoked');
+      return true;
+    }
+    if (late && sessionStatus === 'disconnected') return true;
+    if (sessionStatus && sessionStatus !== 'pending') {
+      // Viewer connected — silently go back to idle
+      setStatus((cur) => cur === 'launching' || cur === 'fallback' ? 'idle' : cur);
+      onConnectedRef.current?.();
+      return true;
+    }
+    return false;
   }, []);
+
+  // The viewer may open after the card has: it asks about a server it does not
+  // know first. Leaving the card in any way stops this and drops its answer.
+  const cardSessionId = status === 'fallback' && !vncFallback ? lateSessionId : null;
+  const cardSessionIdRef = useRef(cardSessionId);
+  cardSessionIdRef.current = cardSessionId;
+  const waitsForLateStart = cardSessionId !== null && !attemptEnded;
+  useEffect(() => {
+    if (!waitsForLateStart) return;
+    const until = Date.now() + LATE_START_WATCH_MS;
+    let left = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const look = async () => {
+      if (Date.now() > until) return;
+      try {
+        const res = await fetchWithAuth(`/remote/sessions/${cardSessionId}`);
+        const answer = res.ok ? await res.json() as SessionAnswer : null;
+        if (left || (answer && applySessionAnswer(answer, true))) return;
+      } catch { /* network error — keep polling */ }
+      if (!left) timer = setTimeout(look, LATE_START_POLL_MS);
+    };
+    timer = setTimeout(look, LATE_START_POLL_MS);
+    return () => {
+      left = true;
+      clearTimeout(timer);
+    };
+  }, [waitsForLateStart, cardSessionId, applySessionAnswer, fetchWithAuth]);
+
+  // The button can change to another device while the card is open (Quick
+  // Support). "Connect Desktop again" would then name the wrong one.
+  const deviceIdRef = useRef(deviceId);
+  useEffect(() => {
+    if (deviceIdRef.current === deviceId) return;
+    deviceIdRef.current = deviceId;
+    sessionIdRef.current = null;
+    setLateSessionId(null);
+    setVncFallback(null);
+    setStatus((cur) => cur === 'fallback' ? 'idle' : cur);
+  }, [deviceId]);
 
   // Open a VNC Relay session through the existing tunnel plumbing: create the
   // tunnel, hand a one-time connect code to the Breeze Viewer, and fall back to
@@ -288,12 +450,21 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     let vncPollCount = 0;
     const vncMaxPolls = 5;
 
+    // The button went to another device: this wait, its card and its failure belong to the earlier one.
+    const leftDevice = () => {
+      if (deviceIdRef.current === deviceId) return false;
+      setStatus((cur) => cur === 'launching' ? 'idle' : cur);
+      return true;
+    };
+
     const pollVnc = async () => {
+      if (leftDevice()) return;
       vncPollCount++;
       try {
         const res = await fetchWithAuth(`/tunnels/${tunnel.id}`);
         if (res.ok) {
           const data = await res.json();
+          if (leftDevice()) return;
           if (data.status === 'active') {
             setStatus((cur) => cur === 'launching' || cur === 'fallback' ? 'idle' : cur);
             onConnectedRef.current?.();
@@ -306,13 +477,13 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           }
         }
       } catch { /* network error — keep polling */ }
+      if (leftDevice()) return;
 
       if (vncPollCount >= vncMaxPolls) {
         // Viewer didn't pick it up in time — show the fallback card so the
         // user can choose to open noVNC in the browser instead.
         setVncFallback({ tunnelId: tunnel.id });
         setStatus((cur) => cur === 'launching' ? 'fallback' : cur);
-        startAutoDismiss(true);
         return;
       }
 
@@ -320,7 +491,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     };
 
     pollTimerRef.current = setTimeout(pollVnc, 1500);
-  }, [deviceId, startAutoDismiss, t]);
+  }, [deviceId, t]);
 
   // Request a one-shot launch URL for a third-party tool (RustDesk,
   // ScreenConnect, TeamViewer, …) from POST /devices/:id/remote-access-launch
@@ -443,14 +614,14 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
 
   const startConnect = useCallback(async (targetSessionId?: number, choice?: Exclude<ConnectChoice, { kind: 'browser' }>) => {
     handOffTargetRef.current = targetSessionId;
+    setPickedBuiltIn(choice?.kind === 'builtin');
+    setLateSessionId(null);
+    // The card of an earlier VNC hand-off: this attempt is not about that tunnel.
+    setVncFallback(null);
     setStatus('creating');
     setError(null);
     setStartFailedReason(null);
-    if (onPreparingChangeRef.current) {
-      onPreparingChangeRef.current(true);
-      // It stands without a time limit then; the next attempt is not about that tunnel.
-      setVncFallback(null);
-    }
+    onPreparingChangeRef.current?.(true);
 
     try {
       // #10922: a tool picked from the menu skips the device re-fetch below
@@ -620,59 +791,15 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
         try {
           const res = await fetchWithAuth(`/remote/sessions/${pollSessionId}`);
           if (res.ok) {
-            const data = await res.json();
-            const sessionStatus = data.status ?? data.data?.status;
-            const terminationPhase = data.terminationPhase ?? data.data?.terminationPhase;
-            if (terminationPhase === 'pending') {
-              // The server has already ended this session but the
-              // agent has not yet acknowledged the stop. This is NOT "viewer
-              // connected" — say so, and stop polling.
-              setStatus('ending');
-              return;
-            }
-            if (sessionStatus === 'denied') {
-              // End user denied the consent prompt — surface an explicit message
-              setStatus('denied');
-              return;
-            }
-            // #6120: the revocation lease killed the session before the viewer
-            // connected (permissions changed, MFA now required, site scope
-            // lost, …). Without this check `disconnected` falls into the
-            // generic "connected" branch below and the technician gets no
-            // explanation — the viewer just silently reverts to idle.
-            const revokedMessage = typeof data.errorMessage === 'string' ? data.errorMessage : undefined;
-            // #7047: the agent refused the start because the Mac is at the
-            // login window, where macOS drops remote input. Say so and point
-            // to VNC Relay instead of reverting to idle as if it connected.
-            if (sessionStatus === 'failed' && isLoginWindowRefusal(revokedMessage)) {
-              setStatus('loginWindow');
-              return;
-            }
-            // #7335: any other failed start (fence refusal, capture/encoder
-            // failure, …) must surface its reason, not read as "connected".
-            if (sessionStatus === 'failed') {
-              setStartFailedReason(revokedMessage?.trim() ? revokedMessage : null);
-              setStatus('startFailed');
-              return;
-            }
-            if (sessionStatus === 'disconnected' && revokedMessage?.startsWith('revoked:')) {
-              setRevokedReason(revokedMessage.slice('revoked:'.length));
-              setStatus('revoked');
-              return;
-            }
-            if (sessionStatus && sessionStatus !== 'pending') {
-              // Viewer connected — silently go back to idle
-              setStatus((cur) => cur === 'launching' || cur === 'fallback' ? 'idle' : cur);
-              onConnectedRef.current?.();
-              return;
-            }
+            if (applySessionAnswer(await res.json() as SessionAnswer)) return;
           }
         } catch { /* network error — keep polling */ }
 
         if (pollCount >= maxPolls) {
           // Timed out still pending — viewer didn't open, show fallback
-          setStatus((cur) => cur === 'launching' ? 'fallback' : cur);
-          startAutoDismiss(false);
+          setLateSessionId(pollSessionId);
+          const card = deviceIdRef.current === deviceId ? 'fallback' : 'idle';
+          setStatus((cur) => cur === 'launching' ? card : cur);
           return;
         }
 
@@ -702,24 +829,23 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     } finally {
       onPreparingChangeRef.current?.(false);
     }
-  }, [deviceId, desktopAccess, remoteAccessPolicy, endSession, connectViaVnc, launchViaRemoteTool, startAutoDismiss, t]);
+  }, [deviceId, desktopAccess, remoteAccessPolicy, endSession, connectViaVnc, launchViaRemoteTool, applySessionAnswer, t]);
 
   // #9557: the desktop page in a new tab, which makes every check and request
   // itself. Nothing may be awaited before `window.open`, or the browser blocks
   // the tab. It answers null either way because of `noopener`.
   const openDesktopTab = useCallback((targetSessionId?: number) => {
-    if (!vncFallback) {
-      // The viewer did not open: its session would stay pending otherwise.
-      if (status === 'fallback' && sessionIdRef.current) {
-        endSession(sessionIdRef.current);
-        sessionIdRef.current = null;
-      }
-      setStatus('idle');
+    // The viewer did not open: its session would stay pending otherwise.
+    if (status === 'fallback' && !vncFallback && sessionIdRef.current) {
+      void endWaitingSession(sessionIdRef.current);
+      sessionIdRef.current = null;
     }
+    setVncFallback(null);
+    setStatus('idle');
     setError(null);
     window.open(buildBrowserDesktopUrl(deviceId, { targetSessionId }), '_blank', 'noopener,noreferrer');
     onConnectedRef.current?.();
-  }, [deviceId, status, vncFallback, endSession]);
+  }, [deviceId, status, vncFallback, endWaitingSession]);
 
   // Every connect click, with the pick from the menu (#10922) or without one
   // for the main click. RDS hosts open the session picker first, except for a
@@ -732,8 +858,6 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     if (choice?.kind !== 'provider' && helperLifecycleMode === 'on-demand') {
       setPickerChoice(choice);
       setPickerOpen(true);
-      // The card of a viewer that did not open stays meanwhile: the pick ends its session.
-      if (choice?.kind === 'browser') clearTimeout(autoDismissTimerRef.current);
       return;
     }
     if (choice?.kind === 'browser') openDesktopTab();
@@ -757,24 +881,32 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   const handlePickerClosed = () => {
     setPickerOpen(false);
     setPickerChoice(undefined);
-    // Its timer was stopped for the picker.
-    if (pickerChoice?.kind === 'browser' && status === 'fallback') startAutoDismiss(vncFallback !== null);
   };
 
   const handleDismiss = useCallback(() => {
     setVncFallback(null);
     setStatus('idle');
+    // The button that was pressed is gone with the card.
+    triggerRef.current?.focus();
   }, []);
 
-  const handleDismissAndCleanup = useCallback(() => {
-    // End the session since the viewer didn't open
-    if (sessionIdRef.current) {
-      endSession(sessionIdRef.current);
-      sessionIdRef.current = null;
-    }
-    setVncFallback(null);
-    setStatus('idle');
-  }, [endSession]);
+  // The viewer didn't open, so its session is ended: it would count against the
+  // session limits until the server gives it up, and its link is no longer valid
+  // once the viewer is installed. The card stays, with the steps, and says so.
+  const handleDownload = useCallback(async () => {
+    const id = sessionIdRef.current;
+    if (!id) return;
+    sessionIdRef.current = null;
+    // It may have started since the card last looked.
+    const answer = await endWaitingSession(id);
+    // Closed meanwhile, or a new attempt: there is no card to tell it to.
+    if (cardSessionIdRef.current !== id) return;
+    const sessionStatus = sessionStatusOf(answer);
+    // Not read, so not ended: the next press tries again.
+    if (!answer || !sessionStatus) sessionIdRef.current = id;
+    else if (sessionStatus === 'pending' || sessionStatus === 'disconnected') setEndedSessionId(id);
+    else applySessionAnswer(answer, true);
+  }, [endWaitingSession, applySessionAnswer]);
 
   // VNC-specific: open noVNC in the browser when the viewer didn't pick up
   const handleOpenInBrowser = useCallback(() => {
@@ -838,7 +970,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   // viewer connected and the device has not yet confirmed the teardown.
   // Deliberately not the connected/idle state and not the denied card.
   const endingContent = status === 'ending' ? (
-    <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm shadow-lg dark:border-amber-800 dark:bg-amber-950">
+    <ConnectCard className="border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950">
       <div className="flex items-start gap-2.5">
         <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
         <div className="flex-1">
@@ -867,7 +999,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           <X className="h-3 w-3 text-amber-600 dark:text-amber-400" />
         </button>
       </div>
-    </div>
+    </ConnectCard>
   ) : null;
 
   // #7047: the Mac is at the login window, where macOS drops remote keyboard
@@ -877,7 +1009,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   // when the device policy allows it, otherwise how to enable it.
   const vncRelayAllowed = remoteAccessPolicy?.vncRelay === true;
   const loginWindowContent = status === 'loginWindow' || status === 'unavailable' ? (
-    <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm shadow-lg dark:border-amber-800 dark:bg-amber-950">
+    <ConnectCard className="border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950">
       <div className="flex items-start gap-2.5">
         <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
         <div className="flex-1">
@@ -928,14 +1060,14 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           <X className="h-3 w-3 text-amber-600 dark:text-amber-400" />
         </button>
       </div>
-    </div>
+    </ConnectCard>
   ) : null;
 
   // #7335: the agent failed the start for a reason other than the login window.
   // The button stays enabled (status is neither creating nor launching), so the
   // technician can retry straight away.
   const startFailedContent = status === 'startFailed' ? (
-    <div role="alert" className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-red-200 bg-red-50 p-3 text-sm shadow-lg dark:border-red-800 dark:bg-red-950">
+    <ConnectCard role="alert" className="border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950">
       <div className="flex items-start gap-2.5">
         <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
         <div className="flex-1">
@@ -964,12 +1096,12 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           <X className="h-3 w-3 text-red-600 dark:text-red-400" />
         </button>
       </div>
-    </div>
+    </ConnectCard>
   ) : null;
 
   // Shown when the end user on the managed device denied the consent prompt.
   const deniedContent = status === 'denied' ? (
-    <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-red-200 bg-red-50 p-3 text-sm shadow-lg dark:border-red-800 dark:bg-red-950">
+    <ConnectCard className="border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950">
       <div className="flex items-start gap-2.5">
         <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
         <div className="flex-1">
@@ -997,7 +1129,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           <X className="h-3 w-3 text-red-600 dark:text-red-400" />
         </button>
       </div>
-    </div>
+    </ConnectCard>
   ) : null;
 
   // Shown when the revocation lease killed the session before the viewer
@@ -1013,7 +1145,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     ? revokedReason
     : 'default';
   const revokedContent = status === 'revoked' ? (
-    <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-red-200 bg-red-50 p-3 text-sm shadow-lg dark:border-red-800 dark:bg-red-950">
+    <ConnectCard className="border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950">
       <div className="flex items-start gap-2.5">
         <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
         <div className="flex-1">
@@ -1052,17 +1184,18 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           <X className="h-3 w-3 text-red-600 dark:text-red-400" />
         </button>
       </div>
-    </div>
+    </ConnectCard>
   ) : null;
 
   // Shared fallback content for both compact and full modes.
   // When the VNC auto-fallback path times out we show a "Open in Browser / Cancel"
-  // card (blue, matching ConnectVncButton). When the WebRTC deep-link path times
+  // card (blue). When the WebRTC deep-link path times
   // out we show the existing "download viewer" card (amber).
+  const downloadInfo = status === 'fallback' ? getViewerDownloadInfo() : null;
   const fallbackContent = status === 'fallback' ? (
     vncFallback ? (
       // VNC path timed out — viewer didn't pick up the deep link
-      <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm shadow-lg dark:border-blue-800 dark:bg-blue-950">
+      <ConnectCard className="border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950">
         <div className="flex items-start gap-2.5">
           <Monitor className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
           <div className="flex-1">
@@ -1098,14 +1231,14 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
             <X className="h-3 w-3 text-blue-600 dark:text-blue-400" />
           </button>
         </div>
-      </div>
+      </ConnectCard>
     ) : (
       // WebRTC path timed out — viewer didn't pick up the deep link
-      <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm shadow-lg dark:border-amber-800 dark:bg-amber-950">
+      <ConnectCard className="border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950">
         <div className="flex items-start gap-2.5">
           <Monitor className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
           <div className="flex-1">
-            <p className="font-medium text-amber-800 dark:text-amber-300">
+            <p role="alert" className="font-medium text-amber-800 dark:text-amber-300">
               {t('connectDesktopButton.fallback.title')}
             </p>
             <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
@@ -1122,99 +1255,84 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
                 {t('connectDesktopButton.fallback.openInBrowser')}
               </button>
             )}
-            {(() => {
-              const downloadInfo = getViewerDownloadInfo();
-              if (downloadInfo) {
-                return (
-                  <>
-                    {/* The Linux build ships as an AppImage, which the browser
-                        saves without the executable bit and which registers the
-                        breeze:// handler only once it has been run. Without
-                        saying so, downloading looks like it did nothing and this
-                        same card reappears on every attempt (issue #2614). */}
-                    {downloadInfo.os === 'linux' && (
-                      <>
-                        {/* The Linux viewer has no WebRTC, so it cannot open a
-                            device whose agent runs as a service, which is every
-                            Windows device (#9557, #11740). Say so before the
-                            download so nobody installs it for that purpose. */}
-                        <p className="mt-2 text-xs font-medium text-amber-800 dark:text-amber-300">
-                          {t('connectDesktopButton.fallback.linuxLimitation')}
-                        </p>
-                        <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-400">
-                          {t('connectDesktopButton.fallback.linuxFirstRun')}
-                        </p>
-                        {/* The AppImage mounts itself with FUSE 2, which current
-                            Debian/Ubuntu no longer ship by default. Worse, the
-                            package was renamed by the t64 transition, so the
-                            widely-quoted `apt install libfuse2` looks wrong when
-                            apt answers "selecting 'libfuse2t64' instead". Without
-                            naming the real package the run above just exits with
-                            no window and the user is stuck (issue #3415). */}
-                        <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-400">
-                          {t('connectDesktopButton.fallback.linuxFuse')}
-                        </p>
-                      </>
-                    )}
-                    <div className="mt-2.5 flex items-center gap-3">
-                      <a
-                        href={downloadInfo.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => handleDismissAndCleanup()}
-                        className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-blue-700"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        {t('connectDesktopButton.downloadFor', { platform: downloadInfo.label })}
-                      </a>
-                      <button
-                        type="button"
-                        onClick={handleDismiss}
-                        className="text-xs text-muted-foreground transition hover:text-foreground"
-                      >
-                        {t('connectDesktopButton.dismiss')}
-                      </button>
-                    </div>
-                  </>
-                );
-              }
-              return (
-                <div className="mt-2.5 space-y-2">
-                  <div className="flex flex-col gap-1.5">
-                    {getAllViewerDownloads().map((dl) => (
-                      <a
-                        key={dl.os}
-                        href={dl.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => handleDismissAndCleanup()}
-                        className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-blue-700"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        {dl.label}
-                      </a>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleDismiss}
-                    className="text-xs text-muted-foreground transition hover:text-foreground"
-                  >
-                    {t('connectDesktopButton.dismiss')}
-                  </button>
+            {/* The Linux viewer has no WebRTC, so it cannot open a
+                device whose agent runs as a service, which is every
+                Windows device (#9557, #11740). Say so before the
+                download so nobody installs it for that purpose. */}
+            {downloadInfo?.os === 'linux' && (
+              <p className="mt-2 text-xs font-medium text-warning-ink">
+                {t('connectDesktopButton.fallback.linuxLimitation')}
+              </p>
+            )}
+            <ol className="mt-2.5 list-decimal space-y-2 pl-4 text-xs text-warning-ink">
+              <li>
+                <div className="flex flex-col items-start gap-1.5">
+                  {(downloadInfo ? [downloadInfo] : getAllViewerDownloads()).map((dl) => (
+                    <a
+                      key={dl.os}
+                      href={dl.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => { void handleDownload(); }}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground transition hover:bg-primary/90"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t('connectDesktopButton.downloadFor', { platform: dl.label })}
+                    </a>
+                  ))}
                 </div>
-              );
-            })()}
+              </li>
+              <li>
+                {downloadInfo?.os === 'windows' && t('connectDesktopButton.fallback.installWindows')}
+                {downloadInfo?.os === 'macos' && t('connectDesktopButton.fallback.installMacos')}
+                {!downloadInfo && <p>{t('connectDesktopButton.fallback.installOther')}</p>}
+                {/* The Linux build ships as an AppImage, which the browser
+                    saves without the executable bit and which registers the
+                    breeze:// handler only once it has been run. Without
+                    saying so, downloading looks like it did nothing and this
+                    same card reappears on every attempt (issue #2614). */}
+                {(!downloadInfo || downloadInfo.os === 'linux') && (
+                  <p>{t('connectDesktopButton.fallback.linuxFirstRun')}</p>
+                )}
+                {/* The AppImage mounts itself with FUSE 2, which current
+                    Debian/Ubuntu no longer ship by default. Worse, the
+                    package was renamed by the t64 transition, so the
+                    widely-quoted `apt install libfuse2` looks wrong when
+                    apt answers "selecting 'libfuse2t64' instead". Without
+                    naming the real package the run above just exits with
+                    no window and the user is stuck (issue #3415). */}
+                {downloadInfo?.os === 'linux' && (
+                  <p className="mt-1.5">{t('connectDesktopButton.fallback.linuxFuse')}</p>
+                )}
+              </li>
+              <li>
+                {pickedBuiltIn
+                  ? t('connectDesktopButton.fallback.chooseAgain', { choice: t('connectDesktopButton.split.builtInViewer') })
+                  : t('connectDesktopButton.fallback.connectAgain', { action: t('connectDesktopButton.connectDesktop') })}
+              </li>
+            </ol>
+            {/* Always there, so that a screen reader hears the text arrive. */}
+            <p role="status" className={attemptEnded ? 'mt-2 text-xs font-medium text-warning-ink' : 'sr-only'}>
+              {attemptEnded && t('connectDesktopButton.fallback.attemptEnded')}
+            </p>
+            <button
+              type="button"
+              onClick={handleDismiss}
+              className="mt-2.5 text-xs text-muted-foreground transition hover:text-foreground"
+            >
+              {t('connectDesktopButton.dismiss')}
+            </button>
           </div>
           <button
             type="button"
             onClick={handleDismiss}
+            aria-label={t('connectDesktopButton.dismiss')}
             className="flex h-5 w-5 items-center justify-center rounded hover:bg-amber-200 dark:hover:bg-amber-800"
           >
             <X className="h-3 w-3 text-amber-600 dark:text-amber-400" />
           </button>
         </div>
-      </div>
+      </ConnectCard>
     )
   ) : null;
 
@@ -1347,6 +1465,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
       <div className={`relative ${browserItem ? 'flex ' : ''}${className}`} {...checkBrowser}>
         <button
           type="button"
+          ref={triggerRef}
           onClick={handleClick}
           disabled={disabled || status === 'creating' || status === 'launching'}
           title={error || (disabled ? disabledTitle : undefined) || browserTitle || t('connectDesktopButton.connectDesktop')}
@@ -1379,6 +1498,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           type="button"
           role={tabStop ? undefined : 'menuitem'}
           tabIndex={tabStop ? undefined : -1}
+          ref={triggerRef}
           onClick={handleClick}
           aria-disabled={disabled || status === 'creating' || status === 'launching' ? true : undefined}
           title={error || (disabled ? disabledTitle : undefined) || browserTitle}
@@ -1423,6 +1543,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
       <div className="flex">
       <button
         type="button"
+        ref={triggerRef}
         onClick={handleClick}
         // #9026: `disabled` (offline etc.) keeps the button in the Tab order so
         // its reason is reachable; handleClick already ignores the click. Only

@@ -49,6 +49,10 @@ const store = {
 
 vi.mock('@/stores/workspaceStore', () => ({ useWorkspaceStore: () => store }));
 
+const grants = vi.hoisted(() => ({ current: new Set(['tickets:write']) }));
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => grants.current.has(`${r}:${a}`) }),
+}));
 import WorkspaceChatPanel from './WorkspaceChatPanel';
 import { useOrgStore } from '@/stores/orgStore';
 
@@ -407,4 +411,53 @@ describe('a restored tab whose conversation is over', () => {
 it('passes the device id to the chips', () => {
   render(<WorkspaceChatPanel tab={baseTab({ deviceId: 'd1', deviceLabel: 'host-01' }) as any} />);
   expect(JSON.parse(screen.getByTestId('chips').dataset.props!)).toMatchObject({ deviceId: 'd1', deviceLabel: 'host-01' });
+});
+
+describe('WorkspaceChatPanel - Create ticket', () => {
+  const answered = () => baseTab({ messages: [{ id: 'm1', role: 'assistant', content: 'Done' }] }) as any;
+  afterEach(() => { grants.current = new Set(['tickets:write']); });
+
+  it('is not offered without tickets:write', () => {
+    grants.current = new Set(['tickets:read', 'ai_sessions:use']);
+    render(<WorkspaceChatPanel tab={answered()} />);
+    expect(screen.queryByRole('button', { name: 'Create Ticket' })).toBeNull();
+    expect(screen.getByTestId('ai-notify-toggle')).toBeInTheDocument();
+  });
+
+  it('is offered with it', () => {
+    render(<WorkspaceChatPanel tab={answered()} />);
+    expect(screen.getByRole('button', { name: 'Create Ticket' })).toBeEnabled();
+  });
+
+  it('an open form stays when the permission is gone with the next answer', async () => {
+    store.draftTicketFromChat.mockResolvedValue({ subject: 'Printer', description: 'x', orgName: 'Acme', deviceHostname: null });
+    const { rerender } = render(<WorkspaceChatPanel tab={answered()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Create Ticket' }));
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
+    grants.current = new Set();
+    rerender(<WorkspaceChatPanel tab={answered()} />);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+});
+
+describe('WorkspaceChatPanel - the ticket form after the draft failed', () => {
+  const openForm = async (orgId: string | null) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    store.draftTicketFromChat.mockReset().mockRejectedValue(new Error('no draft'));
+    useOrgStore.setState({ organizations: [{ id: 'o1', name: 'Acme Dental' }] as never });
+    render(<WorkspaceChatPanel tab={baseTab({ orgId, messages: [{ role: 'assistant', content: 'done' }] }) as any} />);
+    fireEvent.click(screen.getByRole('button', { name: /create ticket/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled());
+  };
+  afterEach(() => { useOrgStore.setState({ organizations: [] }); });
+
+  it('names the organization of the conversation', async () => {
+    await openForm('o1');
+    expect(screen.getByTestId('create-ticket-from-chat-about')).toHaveTextContent(/^Acme Dental$/);
+  });
+
+  it.each([null, 'o-unknown'])('has no line for an organization without a name (%s)', async (orgId) => {
+    await openForm(orgId);
+    expect(screen.queryByTestId('create-ticket-from-chat-about')).toBeNull();
+  });
 });

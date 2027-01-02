@@ -4,6 +4,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { runAction, ActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
+import { loadErrorFromThrown } from '../shared/states/loadError';
 import type { Site } from './SiteList';
 
 // Site address/contact are untyped jsonb on the wire. Strings prefill the form;
@@ -67,12 +68,19 @@ export interface UseSiteCrud {
   /**
    * True when the most recent `refresh()` did not resolve a real site list
    * (failed request or a malformed 200 body) — distinct from `sites` being
-   * genuinely empty. `sites` is reset to `[]` in that case too (existing
-   * first-site-guidance callers rely on it), so a caller that wants to avoid
-   * rendering "No sites yet" for what was actually a load failure must check
-   * this flag rather than `sites.length === 0`.
+   * genuinely empty. With `sitesListed` the rows of before are still there and
+   * may be old; without it `sites` was reset to `[]`, so a caller that wants to
+   * avoid rendering "No sites yet" for what was actually a load failure must
+   * check this flag rather than `sites.length === 0`.
    */
   sitesFailed: boolean;
+  /**
+   * `sites` is the answer for the scope this hook is bound to now, so a caller
+   * may keep the rows on screen while `sitesLoading` reads them again, and when
+   * that fails (`sitesFailed`). False before the first answer, for another
+   * organization, after a refusal, and after a failure with no rows to keep.
+   */
+  sitesListed: boolean;
   siteSubmitting: boolean;
   siteModalMode: SiteModalMode;
   selectedSite: Site | null;
@@ -135,20 +143,30 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
   const [writeOrgId, setWriteOrgId] = useState<string | null>(null);
   // The org whose listing last loaded successfully: an empty `sites` only means
   // "no sites yet" once that org's list has actually come back.
-  const [listedOrgId, setListedOrgId] = useState<string | null>(null);
+  // null is the fleet's list, undefined no list at all.
+  const [listedOrgId, setListedOrgId] = useState<string | null | undefined>(undefined);
   // Only the most recent refresh may write list state: an org switch starts a
   // new listing while the previous (possibly multi-page) one is in flight, and
   // that older response must not land under the new scope.
   const refreshSeq = useRef(0);
+  const boundOrgId = useRef(orgId);
+  boundOrgId.current = orgId;
+  const shown = useRef({ orgId: listedOrgId, rows: 0 });
+  shown.current = { orgId: listedOrgId, rows: sites.length };
 
   const refresh = useCallback(
     async (orgIdOverride?: string): Promise<Site[] | null> => {
       const targetOrgId = orgIdOverride ?? orgId;
       if (!targetOrgId && !fleet) return null;
+      // A save that ends after an org switch still holds the `refresh` of the
+      // org before: reading that one now would push out the new org's list.
+      const isBound = () => orgIdOverride !== undefined || orgId === boundOrgId.current;
+      if (!isBound()) return null;
       const seq = ++refreshSeq.current;
       const isLatest = () => seq === refreshSeq.current;
       setSitesLoading(true);
-      setSitesFailed(false);
+      // The notice above kept rows stays until the answer.
+      if (shown.current.orgId !== (targetOrgId ?? null) || shown.current.rows === 0) setSitesFailed(false);
       try {
         // `strictShape`: a 200 OK body that isn't a parseable list throws
         // instead of failing closed to `[]`, so the catch below still sets
@@ -161,17 +179,21 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
               { strictShape: true },
             )
           : await fetchAllSites<Site>('/orgs/sites', { orgIdOverride: null }, { strictShape: true });
-        if (isLatest()) {
+        if (isLatest() && isBound()) {
           setSites(siteList);
           setListedOrgId(targetOrgId ?? null);
+          setSitesFailed(false);
         }
         return siteList;
       } catch (err) {
         console.warn('[useSiteCrud] failed to fetch sites', targetOrgId ?? '(fleet)', err);
-        if (isLatest()) {
-          setSites([]);
+        if (isLatest() && isBound()) {
+          const kind = loadErrorFromThrown(err)?.kind;
           setSitesFailed(true);
-          setListedOrgId(null);
+          if (kind === 'forbidden' || kind === 'notFound' || shown.current.orgId !== (targetOrgId ?? null)) {
+            setSites([]);
+            setListedOrgId(undefined);
+          }
         }
         return null;
       } finally {
@@ -181,12 +203,17 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
     [orgId, fleet],
   );
 
+  // The list a change is shown in is the one on screen when its answer comes: a
+  // read of the organization it started in would take the place of the newer one.
+  const latest = useRef({ orgId, refresh });
+  latest.current = { orgId, refresh };
+
   const clear = useCallback(() => {
     refreshSeq.current += 1; // an in-flight refresh must not repopulate a cleared list
     setSitesLoading(false);
     setSites([]);
     setSitesFailed(false);
-    setListedOrgId(null);
+    setListedOrgId(undefined);
   }, []);
 
   const openAdd = useCallback(
@@ -282,33 +309,44 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
           },
         };
 
-        const url = siteModalMode === 'edit' && selectedSite ? `/orgs/sites/${selectedSite.id}` : '/orgs/sites';
+        const edited = siteModalMode === 'edit' ? selectedSite : null;
+        const url = edited ? `/orgs/sites/${edited.id}` : '/orgs/sites';
         const method = siteModalMode === 'edit' ? 'PATCH' : 'POST';
 
-        await runAction({
+        const saved = await runAction<Partial<Site> | null>({
           request: () => fetchWithAuth(url, { method, body: JSON.stringify(payload), orgIdOverride: targetOrgId }),
           // `organizationsPage.errors.saveSite` interpolates {{status}}, which
           // runAction does not expose when building the fallback — this is the
           // existing status-free sibling, present in all 8 locales.
           errorFallback: t('settings:siteDetailPage.errors.saveSite'),
-          // #10084: confirm the write — the modal closing alone read as nothing happening.
-          successMessage:
-            method === 'POST'
-              ? t('settings:sites.toasts.created', { name: values.name })
-              : t('settings:sites.toasts.saved', { name: values.name }),
           onUnauthorized,
         });
 
-        await refresh();
-        onChanged?.();
+        // The window goes, the row shows what was saved, then the message; the list is read behind them.
         close();
+        if (edited) {
+          setSites((shown) => shown.map((site) => (site.id === edited.id ? { ...site, ...(payload as Partial<Site>), ...saved } : site)));
+        } else if (saved?.id && (!latest.current.orgId || latest.current.orgId === targetOrgId)) {
+          const created = { deviceCount: 0, ...saved } as Site;
+          setSites((shown) => [...shown.filter((site) => site.id !== created.id), created]);
+        }
+        // #10084: confirm the write — the modal closing alone read as nothing happening.
+        showToast({
+          type: 'success',
+          message:
+            method === 'POST'
+              ? t('settings:sites.toasts.created', { name: values.name })
+              : t('settings:sites.toasts.saved', { name: values.name }),
+        });
+        onChanged?.();
+        void latest.current.refresh();
       } catch (err) {
         surfaceUnexpectedError(err);
       } finally {
         setSiteSubmitting(false);
       }
     },
-    [writeOrgId, siteModalMode, selectedSite, refresh, close, onUnauthorized, t, surfaceUnexpectedError, refuseNoOrg, onChanged],
+    [writeOrgId, siteModalMode, selectedSite, close, onUnauthorized, t, surfaceUnexpectedError, refuseNoOrg, onChanged],
   );
 
   const confirmDelete = useCallback(async () => {
@@ -323,19 +361,21 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
       await runAction({
         request: () => fetchWithAuth(`/orgs/sites/${selectedSite.id}`, { method: 'DELETE', orgIdOverride: targetOrgId }),
         errorFallback: t('settings:organizationsPage.errors.deleteSite'),
-        successMessage: t('settings:sites.toasts.deleted', { name: selectedSite.name }),
         onUnauthorized,
       });
 
-      await refresh();
-      onChanged?.();
+      // The question and the row go at once, then the message; the list is read behind them.
       close();
+      setSites((shown) => shown.filter((site) => site.id !== selectedSite.id));
+      showToast({ type: 'success', message: t('settings:sites.toasts.deleted', { name: selectedSite.name }) });
+      onChanged?.();
+      void latest.current.refresh();
     } catch (err) {
       surfaceUnexpectedError(err);
     } finally {
       setSiteSubmitting(false);
     }
-  }, [selectedSite, writeOrgId, refresh, close, onUnauthorized, t, surfaceUnexpectedError, refuseNoOrg, onChanged]);
+  }, [selectedSite, writeOrgId, close, onUnauthorized, t, surfaceUnexpectedError, refuseNoOrg, onChanged]);
 
   const getSiteFormDefaults = useCallback(
     (site: Site): SiteFormDefaults => ({
@@ -358,6 +398,8 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
     sites,
     sitesLoading,
     sitesFailed,
+    // An empty list does not stay beside a failure: it would say that there are no sites.
+    sitesListed: listedOrgId !== undefined && listedOrgId === orgId && !(sitesFailed && sites.length === 0),
     siteSubmitting,
     siteModalMode,
     selectedSite,

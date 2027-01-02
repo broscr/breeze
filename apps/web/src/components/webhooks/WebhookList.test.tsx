@@ -1,7 +1,10 @@
 import '@/lib/i18n';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import WebhookList from './WebhookList';
+
+// The list draws each webhook also as a card for a phone: WebhookList.shared.test.tsx.
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 
 describe('WebhookList status filter select accessible name (#7156)', () => {
   it('gives the status filter select a real accessible name', () => {
@@ -25,14 +28,14 @@ describe('WebhookList search', () => {
     fireEvent.change(box, { target: { value: 'ticket' } });
     expect(screen.getByText('Ticket relay')).toBeInTheDocument();
     expect(screen.queryByText('Alert relay')).toBeNull();
-    expect(screen.getByText(/1 of 2/)).toBeInTheDocument();
+    expect(screen.getByText('1 of 2 webhooks')).toBeInTheDocument();
 
     fireEvent.change(box, { target: { value: '/ONE' } });
     expect(screen.getByText('Alert relay')).toBeInTheDocument();
     expect(screen.queryByText('Ticket relay')).toBeNull();
 
     fireEvent.keyDown(box, { key: 'Escape' });
-    expect(screen.getByText(/2 of 2/)).toBeInTheDocument();
+    expect(screen.getByText('2 of 2 webhooks')).toBeInTheDocument();
   });
 });
 
@@ -58,5 +61,64 @@ describe('WebhookList delivery stats (#9656)', () => {
     expect(screen.getByText(/2 failed/i)).toBeInTheDocument();
     expect(screen.queryByText('N/A')).not.toBeInTheDocument();
     expect(screen.getByText(/2026/)).toBeInTheDocument();
+  });
+});
+
+it('names the search box (#12858)', () => {
+  render(<WebhookList webhooks={[]} />);
+  expect(screen.getByRole('textbox').getAttribute('aria-label')).toBeTruthy();
+});
+
+describe('WebhookList sorting and pages', () => {
+  const hook = (id: string, over: Record<string, unknown> = {}) => ({
+    id, name: id, url: `https://example.com/${id}`, events: [], status: 'active' as const, ...over,
+  });
+  const shown = () => screen.getAllByRole('row').slice(1).map((row) => row.querySelector('td')!.textContent);
+
+  it('sorts by name, URL, status and last delivery', () => {
+    render(<WebhookList webhooks={[
+      hook('Bravo', { url: 'https://a.example.com', status: 'paused', lastDeliveryAt: '2026-02-02T00:00:00Z' }),
+      hook('Alpha', { url: 'https://c.example.com', lastDeliveryAt: '2026-02-03T00:00:00Z' }),
+      hook('Charlie', { url: 'https://b.example.com', lastDeliveryAt: null }),
+    ]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Name' }));
+    expect(shown()).toEqual(['Alpha', 'Bravo', 'Charlie']);
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by URL' }));
+    expect(shown()).toEqual(['Bravo', 'Charlie', 'Alpha']);
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Status' }));
+    expect(shown()).toEqual(['Alpha', 'Charlie', 'Bravo']);
+    // A webhook that never delivered stands last, in both directions.
+    fireEvent.click(screen.getByTestId('webhooks-table-sort-delivered'));
+    expect(shown()).toEqual(['Bravo', 'Alpha', 'Charlie']);
+    fireEvent.click(screen.getByTestId('webhooks-table-sort-delivered'));
+    expect(shown()).toEqual(['Alpha', 'Bravo', 'Charlie']);
+  });
+
+  it('has pages, and a search starts at the first one', () => {
+    render(<WebhookList webhooks={Array.from({ length: 60 }, (_, i) => hook(`Hook ${i}`))} />);
+    expect(shown()).toHaveLength(50);
+    fireEvent.click(screen.getByTestId('webhooks-pager-next'));
+    expect(shown()).toHaveLength(10);
+    fireEvent.change(screen.getByTestId('webhooks-search'), { target: { value: 'hook' } });
+    expect(shown()[0]).toBe('Hook 0');
+    expect(shown()).toHaveLength(50);
+  });
+});
+
+describe('WebhookList opens a webhook without a mouse', () => {
+  const hook = { id: 'a', name: 'Alert relay', url: 'https://example.com/one', events: [], status: 'active' as const };
+
+  it('the name is a button that opens the webhook once', () => {
+    const onSelect = vi.fn();
+    render(<WebhookList webhooks={[hook]} onSelect={onSelect} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Alert relay' }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith(hook);
+  });
+
+  it('offers no button where there is nothing to open', () => {
+    render(<WebhookList webhooks={[hook]} />);
+    expect(screen.getByText('Alert relay')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Alert relay' })).toBeNull();
   });
 });

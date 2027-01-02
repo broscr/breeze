@@ -18,6 +18,10 @@ import { showToast } from '../shared/Toast';
 import AccessDenied from '../shared/AccessDenied';
 import { PageHeader } from '../shared/PageHeader';
 import { hasPermission, usePermissions } from '@/lib/permissions';
+import { useJwtClaims } from '@/lib/authScope';
+import { applyOrgSwitch } from '@/lib/orgSwitch';
+import { getOrgScope, useOrgScope } from '@/hooks/useOrgScope';
+import { useOrgStore } from '../../stores/orgStore';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 
 type ModalMode = 'closed' | 'create' | 'edit' | 'clone' | 'delete' | 'users';
@@ -39,6 +43,9 @@ export default function RolesPage() {
   const { permissions: ownPermissions, can } = usePermissions();
   const canWrite = can('users', 'write');
   const canDelete = can('users', 'delete');
+  const jwt = useJwtClaims();
+  // The server adds the roles of an organization only while that one is selected.
+  const orgRolesMissing = useOrgScope().scope === 'all' && jwt.status === 'resolved' && jwt.claims.scope === 'partner';
   const [roles, setRoles] = useState<Role[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -274,6 +281,25 @@ export default function RolesPage() {
     setInherited(NOTHING_INHERITED);
   };
 
+  /** A role of an organization that is not selected is not in this list: say where it is, and offer to go there. */
+  const sayCreated = ({ name, ownerScope, orgId }: RoleFormData) => {
+    if (ownerScope !== 'organization' || !orgId || getOrgScope().orgId === orgId) {
+      showToast({ message: t('rolesPage.roleCreated', { name }), type: 'success' });
+      return;
+    }
+    const organization = useOrgStore.getState().organizations.find((org) => org.id === orgId)?.name ?? t('common:labels.organization');
+    showToast({
+      message: t('rolesPage.roleCreatedElsewhere', { name, organization }),
+      type: 'success',
+      // Long enough to read it and to decide.
+      duration: 10_000,
+      action: {
+        label: t('rolesPage.openThisOrganization'),
+        onClick: () => void applyOrgSwitch(orgId, t('common:layout.org.toast.switched', { name: organization }), '/settings/roles'),
+      },
+    });
+  };
+
   const handleCreateSubmit = async (data: RoleFormData) => {
     setSubmitting(true);
     try {
@@ -287,11 +313,12 @@ export default function RolesPage() {
           body: JSON.stringify(data)
         }),
         errorFallback: t('rolesPage.failedToCreateRole'),
-        successMessage: t('rolesPage.roleCreated', { name: data.name }),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await fetchRoles(true);
+      // The form is gone before the message offers a way off the page.
       handleCloseModal();
+      sayCreated(data);
+      void fetchRoles(true);
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return;
@@ -318,8 +345,8 @@ export default function RolesPage() {
         successMessage: t('rolesPage.roleUpdated', { name: data.name }),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await fetchRoles(true);
       handleCloseModal();
+      void fetchRoles(true);
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return;
@@ -410,9 +437,15 @@ export default function RolesPage() {
       } else if (!editsFailed) {
         showToast({ message: t('rolesPage.roleCloned', { name: data.name }), type: 'success' });
       }
-      await fetchRoles(true);
-      if (editsFailed) setError(t('rolesPage.roleClonedButApplyingTheEditedPermissionsFailedEditTheNe'));
       handleCloseModal();
+      const read = fetchRoles(true);
+      if (editsFailed) {
+        // Said at once, and again when the list was read: a failed read has a message of its own.
+        const seq = rolesRequestSeq.current;
+        const say = () => setError(t('rolesPage.roleClonedButApplyingTheEditedPermissionsFailedEditTheNe'));
+        say();
+        void read.then(() => { if (seq === rolesRequestSeq.current) say(); });
+      }
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return;
@@ -429,18 +462,20 @@ export default function RolesPage() {
     if (!selectedRole) return;
 
     setSubmitting(true);
-    const deletedName = selectedRole.name;
+    const deleted = selectedRole;
     try {
       await runAction({
-        request: () => fetchWithAuth(`/roles/${selectedRole.id}`, {
+        request: () => fetchWithAuth(`/roles/${deleted.id}`, {
           method: 'DELETE'
         }),
         errorFallback: t('rolesPage.failedToDeleteRole'),
-        successMessage: t('rolesPage.roleDeleted', { name: deletedName }),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await fetchRoles(true);
+      // The question and the row first, then the message, then the list behind them.
       handleCloseModal();
+      setRoles((prev) => prev.filter((role) => role.id !== deleted.id));
+      showToast({ message: t('rolesPage.roleDeleted', { name: deleted.name }), type: 'success' });
+      void fetchRoles(true);
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return;
@@ -488,7 +523,10 @@ export default function RolesPage() {
     <div className="space-y-6">
       <PageHeader
         title={t('rolesPage.roles')}
-        description={t('rolesPage.manageUserRolesAndPermissionsSystemRolesCannotBeModified')}
+        description={<>
+          {t('rolesPage.manageUserRolesAndPermissionsSystemRolesCannotBeModified')}
+          {orgRolesMissing && <> {t('rolesPage.organizationRolesNeedSelection')}</>}
+        </>}
         actions={canWrite && (
           <button
             type="button"

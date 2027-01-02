@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { listFindingsMock, getFindingMock, patchFindingMock } = vi.hoisted(() => ({
@@ -28,12 +29,24 @@ vi.mock('@/lib/navigation', async (importOriginal) => ({
   navigateTo: navigateToMock,
 }));
 
-import FindingsFeed from './FindingsFeed';
+import Feed from './FindingsFeed';
+import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import { ActionError } from '@/lib/runAction';
 import { encodeListFilter } from '../shared/list/listFilterCodec';
 import type { FleetFinding, FleetFindingDetail } from '@/services/fleetFindings';
+
+/** As on the page, whose Refresh reads the findings too. */
+function FindingsFeed() {
+  const [refreshes, setRefreshes] = useState(0);
+  return (
+    <>
+      <button type="button" data-testid="findings-refresh" onClick={() => setRefreshes((n) => n + 1)}>Refresh</button>
+      <Feed refreshes={refreshes} />
+    </>
+  );
+}
 
 const ORG_A = '11111111-1111-4111-8111-111111111111';
 const ORG_B = '22222222-2222-4222-8222-222222222222';
@@ -109,6 +122,7 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
+  useAuthStore.setState({ user: { id: 'u1', email: 'u@example.com', name: 'U', permissions: [{ resource: '*', action: '*' }] } } as never);
   window.location.hash = '';
   useOrgStore.setState({
     currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true,
@@ -126,12 +140,23 @@ describe('FindingsFeed rendering', () => {
     render(<FindingsFeed />);
 
     await waitFor(() => expect(screen.getByTestId(`finding-row-${FINDING_A}`)).toBeTruthy());
+    // What opens the finding is named by all that its row says.
     const row = screen.getByTestId(`finding-row-${FINDING_A}`);
-    expect(row.textContent).toContain('Sustained CPU saturation across 6 devices');
-    expect(row.textContent).toContain('Acme Corp');
-    expect(row.textContent).toContain('6');
-    expect(row.textContent?.toLowerCase()).toContain('metric');
-    expect(row.textContent?.toLowerCase()).toContain('open');
+    expect(row).toHaveAccessibleName(/Sustained CPU saturation across 6 devices.*Metric.*Acme Corp.*6 devices.*Open/i);
+  });
+
+  it('names the organization of a finding with a link to its record, beside what opens the finding', async () => {
+    render(<FindingsFeed />);
+    const open = await screen.findByTestId(`finding-row-${FINDING_A}`);
+    const link = screen.getByRole('link', { name: 'Acme Corp' });
+    expect(link).toHaveAttribute('href', `/organizations/${ORG_A}`);
+    // No link inside a button: each is pressed for itself.
+    expect(open).not.toContainElement(link);
+    fireEvent.click(link);
+    expect(navigateToMock).toHaveBeenCalledWith(`/organizations/${ORG_A}`);
+    expect(screen.queryByTestId('finding-drawer')).toBeNull();
+    fireEvent.click(open);
+    expect(await screen.findByTestId('finding-drawer')).toBeInTheDocument();
   });
 
   it('defaults to the open + acknowledged status filter', async () => {
@@ -742,9 +767,7 @@ describe('FindingsFeed drawer wiring', () => {
     fireEvent.click(screen.getByTestId('finding-ack'));
 
     await waitFor(() =>
-      expect(screen.getByTestId(`finding-row-${FINDING_A}`).textContent?.toLowerCase()).toContain(
-        'acknowledged'
-      )
+      expect(screen.getByTestId(`finding-row-${FINDING_A}`)).toHaveAccessibleName(/acknowledged/i)
     );
     // Acknowledging stays within the "active" (open+acknowledged) filter, so
     // this is an in-place patch, not a refetch.

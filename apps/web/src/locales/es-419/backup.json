@@ -224,7 +224,8 @@
   "backupJobFilters": {
     "category": "Trabajo de copia de seguridad",
     "search": "Buscar por dispositivo o configuración",
-    "notHere": "La lista de trabajos de copia de seguridad no se puede filtrar por esto"
+    "notHere": "La lista de trabajos de copia de seguridad no se puede filtrar por esto",
+    "unknownDevice": "Dispositivo desconocido"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Aún no hay un cronograma del proveedor disponible.",
@@ -284,6 +285,8 @@
     "overdueAllTitle": "Dispositivos atrasados",
     "attentionShown": "Se muestran {{shown}} de {{total}} alertas.",
     "attentionShownAtLeast": "Se muestran {{shown}} de al menos {{total}} alertas.",
+    "attentionSeeAll": "Ver todas las alertas",
+    "attentionUnread": "Breeze no pudo leer la lista de todas las alertas.",
     "runOverdueUnread": "Breeze no pudo leer qué dispositivos están atrasados. No se inició ningún respaldo.",
     "overdueUnknown": "Breeze no pudo comprobar qué dispositivos están atrasados. Esto no significa que no haya ninguno.",
     "attentionUnknown": "Breeze no pudo comprobar si hay problemas de copia de seguridad. Esto no significa que no los haya.",
@@ -339,7 +342,12 @@
     "openAllJobs": "{{count}} copias de seguridad en total: abrir la lista de todos los trabajos",
     "openAllJobs_one": "{{count}} copia de seguridad en total: abrir la lista de todos los trabajos",
     "openAllJobs_other": "{{count}} copias de seguridad en total: abrir la lista de todos los trabajos",
+    "openRecentJob": "{{name}}: abrir el trabajo de copia de seguridad de {{device}}",
+    "openSnapshots": "{{count}} instantáneas: abrir la lista",
+    "openSnapshots_one": "{{count}} instantánea: abrir la lista",
+    "openSnapshots_other": "{{count}} instantáneas: abrir la lista",
     "nothingBackedUpYet": "Todavía no hay ninguna copia de seguridad.",
+    "firstBackupUnfinished": "La primera copia de seguridad aún no ha terminado.",
     "setUpBackup": "Configurar copias de seguridad",
     "success": "Correcto",
     "failing": {
@@ -389,6 +397,28 @@
     "estRtoMin": "RTO est. (min)",
     "estRpoMin": "RPO est. (min)",
     "noRiskFactors": "Sin factores de riesgo",
+    "riskNoHistory": "No hay historial de verificación para este dispositivo.",
+    "riskRecentFailure": "Fallaron {{value}} verificaciones recientes.",
+    "riskRecentFailure_one": "Falló {{value}} verificación reciente.",
+    "riskRecentFailure_other": "Fallaron {{value}} verificaciones recientes.",
+    "riskStale": "La última verificación tiene {{value}} días de antigüedad.",
+    "riskStale_one": "La última verificación tiene {{value}} día de antigüedad.",
+    "riskStale_other": "La última verificación tiene {{value}} días de antigüedad.",
+    "riskRtoAboveTarget": "En promedio, las restauraciones tardan {{value}} minutos.",
+    "riskRtoAboveTarget_one": "En promedio, las restauraciones tardan {{value}} minuto.",
+    "riskRtoAboveTarget_other": "En promedio, las restauraciones tardan {{value}} minutos.",
+    "riskRestoreTestMissing": "No se ha ejecutado ninguna prueba de restauración en los últimos 30 días.",
+    "riskBareMetalUnread": "No se pudo leer el historial de reconstrucciones bare-metal; esta puntuación refleja solo los resultados de verificación.",
+    "riskBareMetalLatestFailed": "La reconstrucción bare-metal más reciente falló.",
+    "riskBareMetalEarlierFailed": "Fallaron {{value}} reconstrucciones bare-metal recientes antes del último éxito.",
+    "riskBareMetalEarlierFailed_one": "Falló {{value}} reconstrucción bare-metal reciente antes del último éxito.",
+    "riskBareMetalEarlierFailed_other": "Fallaron {{value}} reconstrucciones bare-metal recientes antes del último éxito.",
+    "riskBareMetalStale": "La última reconstrucción bare-metal correcta tiene {{value}} días de antigüedad.",
+    "riskBareMetalStale_one": "La última reconstrucción bare-metal correcta tiene {{value}} día de antigüedad.",
+    "riskBareMetalStale_other": "La última reconstrucción bare-metal correcta tiene {{value}} días de antigüedad.",
+    "riskBareMetalRtoAboveTarget": "La reconstrucción bare-metal reciente más lenta tardó {{value}} minutos.",
+    "riskBareMetalRtoAboveTarget_one": "La reconstrucción bare-metal reciente más lenta tardó {{value}} minuto.",
+    "riskBareMetalRtoAboveTarget_other": "La reconstrucción bare-metal reciente más lenta tardó {{value}} minutos.",
     "noVerificationHistoryRunAVerificationToCheck": "Sin historial de verificación. Ejecute una verificación para comprobar la integridad de la copia de seguridad.",
     "noVerificationHistory": "No hay historial de verificaciones.",
     "verificationActions": "Acciones de verificación",
@@ -418,7 +448,12 @@
     "size": "Tamaño",
     "simulated": "simulado",
     "historyNotRead": "No se pudo leer el historial de verificaciones",
-    "readinessNotRead": "No se pudo leer la preparación para la recuperación"
+    "readinessNotRead": "No se pudo leer la preparación para la recuperación",
+    "severity": {
+      "high": "Riesgo alto:",
+      "medium": "Riesgo medio:",
+      "low": "Riesgo bajo:"
+    }
   },
   "deviceBackupTab": {
     "loadingBackupData": "Cargando datos de copia de seguridad...",
@@ -445,6 +480,8 @@
     "refresh": "Actualizar",
     "jobHistory": "Historial de trabajos",
     "jobsLoadFailed": "No se pudo leer el historial de trabajos.",
+    "jobsLimit": "Estos son los {{count}} trabajos más recientes; los anteriores no se muestran.",
+    "allDeviceJobs": "Todos los trabajos de copia de seguridad de {{device}}",
     "type": "Tipo",
     "status": "Estado",
     "started": "Iniciado",
@@ -468,6 +505,10 @@
     "noVssWriterDetailsWereReportedForThe": "No se informaron detalles del escritor VSS para la última copia de seguridad.",
     "restorePoints": "Puntos de restauración",
     "restorePointsObject": "puntos de restauración",
+    "browseFiles": "Explorar archivos",
+    "browseFilesOf": "Explorar archivos: {{point}}",
+    "restore": "Restaurar",
+    "restoreOf": "Restaurar: {{point}}",
     "restorePointsLoadFailed": "No se pudieron leer los puntos de restauración.",
     "manageSnapshotProtectionForThisDeviceWithoutLeaving": "Administre la protección de instantáneas para este dispositivo sin salir del registro del dispositivo.",
     "restorePoint": "punto de restauración",
@@ -561,6 +602,7 @@
       "daysTooFew": "Escriba al menos 1 día."
     },
     "cancelJobFailed": "No se pudo cancelar el trabajo",
+    "stopThisDeviceMessage": "Se detendrá la copia de seguridad en cola o en curso de este dispositivo.",
     "startFailed": "No se pudo iniciar la copia de seguridad.",
     "noJobsYet": "Aún no hay trabajos. La primera copia de seguridad se ejecutará a la próxima hora programada.",
     "noJobs": "No hay trabajos registrados.",
@@ -616,7 +658,7 @@
     "hyperVBackup": "Copia de seguridad de Hyper-V",
     "manageVmsCheckpointsRestoreAsVmAndInstant": "Administre máquinas virtuales, puntos de control, restauración como VM y operaciones de arranque instantáneo.",
     "manageVmsCheckpointsAndRestoreAsVm": "Administre VM, puntos de control y operaciones de restauración como VM.",
-    "discoverHyperVHost": "Descubra el host Hyper-V",
+    "discoverHyperVHost": "Host Hyper-V que descubrir",
     "selectProtectedHost": "Seleccionar host protegido",
     "noProtectedHyperVHosts": "Sin hosts Hyper-V protegidos",
     "noTargetsTitle": "No hay hosts Hyper-V disponibles para la detección",
@@ -682,6 +724,11 @@
     "hostNotOnline": "El host {{host}} no está en línea, por lo que no se le puede enviar nada. Los botones quedan desactivados hasta que vuelva a estarlo.",
     "checkpointName": "Nombre del punto de control",
     "checkpointName2": "Nombre del punto de control...",
+    "checkpoint": "Punto de control",
+    "chooseACheckpoint": "Elija un punto de control",
+    "newCheckpointName": "Nombre de un nuevo punto de control...",
+    "checkpointsWithName_one": "{{name}} — {{count}} punto de control con este nombre, que el host no puede distinguir",
+    "checkpointsWithName_other": "{{name}} — {{count}} puntos de control con este nombre, que el host no puede distinguir",
     "create": "Crear",
     "apply": "Aplicar",
     "delete": "Eliminar",
@@ -1190,6 +1237,9 @@
     "loadingSlaData": "Cargando datos de SLA...",
     "compliance": "Cumplimiento",
     "activeBreaches": "Infracciones activas",
+    "openActiveBreaches": "{{count}} infracciones activas: mostrarlas",
+    "openActiveBreaches_one": "{{count}} infracción activa: mostrarla",
+    "openActiveBreaches_other": "{{count}} infracciones activas: mostrarlas",
     "avgRpo": "Promedio RPO",
     "min": "min",
     "avgRto": "Promedio RTO",
@@ -1229,7 +1279,20 @@
     "switchedOff": "La configuración de SLA «{{name}}» está inactiva. Ya no se mide.",
     "configsObject": "configuraciones de SLA",
     "eventsObject": "incumplimientos",
-    "earlyAccess": "La supervisión de SLA de copias de seguridad está en acceso anticipado. El seguimiento del cumplimiento de RPO/RTO y las alertas de incumplimiento funcionan, pero puede ser necesario ajustar los umbrales y los tiempos de detección."
+    "earlyAccess": "La supervisión de SLA de copias de seguridad está en acceso anticipado. El seguimiento del cumplimiento de RPO/RTO y las alertas de incumplimiento funcionan, pero puede ser necesario ajustar los umbrales y los tiempos de detección.",
+    "removal": {
+      "title": "¿Eliminar la configuración de SLA «{{name}}»?",
+      "loses": "Esta configuración deja de medir las copias de seguridad de estos destinos y de notificar sus incumplimientos:",
+      "noTargets": "No tiene dispositivos ni grupos de dispositivos como destino.",
+      "events": "Sus eventos de incumplimiento, activos y resueltos, se eliminan con ella. Esto no se puede deshacer.",
+      "stays": "Las copias de seguridad, los dispositivos y los grupos de dispositivos se conservan. Las demás configuraciones de SLA siguen midiendo.",
+      "switchOffInstead": "Para dejar de medir y conservar los eventos, desactive la configuración en su lugar.",
+      "done": "Se eliminó la configuración de SLA «{{name}}».",
+      "failed": "No se pudo eliminar la configuración de SLA. Inténtelo de nuevo.",
+      "gone": "La configuración de SLA ya se había eliminado.",
+      "notKnown": "No se sabe si la configuración de SLA se eliminó. La lista de abajo se volvió a leer.",
+      "covers": "Abarca:"
+    }
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Cargando instantáneas...",
@@ -1298,6 +1361,7 @@
     "size2": "Tamaño",
     "modified": "Modificado",
     "noSnapshotsYetFilesAppearHere": "Aún no hay instantáneas. Los archivos aparecerán aquí cuando se complete la primera copia de seguridad.",
+    "chooseTheDeviceToBrowse": "Elija el dispositivo cuyas instantáneas desea explorar.",
     "applyImmutabilityTitle": "¿Hacer inmutable esta instantánea?",
     "applyImmutabilityMessage": "{{snapshot}} no se puede eliminar antes del {{date}}.",
     "applyImmutabilityConfirm": "Hacer inmutable",
@@ -1313,6 +1377,7 @@
     "typeDatabase": "Base de datos",
     "typeApplication": "Aplicación",
     "rootFolder": "Raíz",
+    "subfoldersOf": "Subcarpetas de {{name}}",
     "selectFile": "Seleccionar {{name}}",
     "pickFolder": "Seleccione una carpeta del árbol para ver sus archivos.",
     "noFiles": "No hay archivos en esta instantánea. Es posible que la copia de seguridad aún se esté procesando."
@@ -1344,7 +1409,11 @@
     "diskGb": "Disco (GB)",
     "configureResourcesForTheVirtualMachine": "Configure los recursos de la máquina virtual.",
     "readingHardware": "Leyendo el hardware del equipo respaldado…",
-    "suggestedNotMeasured": "La memoria, la CPU y el disco son solo una sugerencia, no los valores medidos del equipo respaldado. Compruébelos antes de empezar."
+    "suggestedNotMeasured": "La memoria, la CPU y el disco son solo una sugerencia, no los valores medidos del equipo respaldado. Compruébelos antes de empezar.",
+    "suggestedMemoryAndCpu": "La memoria y la CPU son solo una sugerencia, no los valores medidos del equipo respaldado. Compruébelos antes de empezar.",
+    "rebuiltDiskSize": "El disco nuevo tendrá el tamaño del disco del sistema del equipo respaldado.",
+    "noVmToSize": "Breeze escribe una imagen de disco y no crea ninguna máquina virtual, así que no hay memoria ni CPU que configurar.",
+    "sizedWithVm": "Si restaura en un host Windows e introduce un nombre de VM en el paso {{step}}, se configuran aquí."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Cargando opciones de restauración de VM...",
@@ -1407,8 +1476,8 @@
     "waitingForEstimate": "La restauración puede iniciarse cuando se haya leído el tamaño de la máquina respaldada.",
     "snapshotNotVmRestorable": "Esta copia de seguridad no puede convertirse en una máquina virtual. Elige una copia de archivos o de imagen del sistema.",
     "noSuitableBackup": "Ninguna de estas copias de seguridad puede restaurarse como máquina virtual.",
-    "unsuitableBackups_one": "{{formatted}} copia de seguridad no aparece porque aquí no puede convertirse en una máquina virtual. Las copias de SQL Server y Hyper-V se restauran en sus propias pestañas.",
-    "unsuitableBackups_other": "{{formatted}} copias de seguridad no aparecen porque aquí no pueden convertirse en una máquina virtual. Las copias de SQL Server y Hyper-V se restauran en sus propias pestañas.",
+    "unsuitableBackups_one": "{{formatted}} copia de seguridad no aparece porque aquí no puede convertirse en una máquina virtual.",
+    "unsuitableBackups_other": "{{formatted}} copias de seguridad no aparecen porque aquí no pueden convertirse en una máquina virtual.",
     "chooseASnapshotToContinue": "Elige una instantánea para continuar.",
     "chooseATargetHostToContinue": "Elige un host de destino para continuar.",
     "enterSpecsToContinue": "Introduzca al menos 512 MB de memoria y 1 CPU, en números enteros, para continuar.",
@@ -1420,7 +1489,9 @@
     "startFullRestore": "Iniciar restauración completa",
     "startInstantBoot": "Iniciar arranque instantáneo",
     "fullRestoreStarted": "La restauración de la VM se inició.",
-    "instantBootStarted": "Arranque instantáneo iniciado. La VM estará disponible en breve."
+    "instantBootStarted": "Arranque instantáneo iniciado. La VM estará disponible en breve.",
+    "restoredByApi": "Todavía no hay una página para ello: restaure las copias de SQL Server y Hyper-V mediante la API.",
+    "apiDocumentation": "Documentación de la API"
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -1560,7 +1631,7 @@
     "startNotKnown": "No llegó respuesta y no se sabe si la ejecución se inició. Revise las ejecuciones de este plan antes de iniciarlo de nuevo.",
     "startFoundRun": "No llegó respuesta al inicio. Esta es la ejecución de \"{{plan}}\" que está en curso.",
     "executeErrorNoRestorableSnapshot": "No se puede iniciar: un dispositivo de un grupo de reconstrucción bare-metal no tiene una instantánea de respaldo restaurable. Ejecute primero un respaldo exitoso para cada dispositivo de ese grupo.",
-    "executeErrorNoRecoverySource": "No se puede iniciar: un grupo de recuperación no indica ninguna fuente de recuperación. Agregue al grupo una instantánea, un trabajo de restauración o un token de recuperación.",
+    "executeErrorNoRecoverySource": "No se puede iniciar: un grupo de recuperación no indica ninguna fuente de recuperación. Cambie su tipo de paso a reconstrucción bare-metal o defina una instantánea mediante la API.",
     "executeErrorGroupHasNoValidDevices": "No se puede iniciar: un grupo de recuperación no tiene dispositivos válidos. Edite el plan y agregue al menos un dispositivo a cada grupo.",
     "executeErrorInvalidSourceReference": "No se puede iniciar: un grupo de recuperación hace referencia a una fuente de recuperación cuyo identificador no es válido. Edite el grupo y vuelva a seleccionar la fuente.",
     "executeErrorInvalidStepConfig": "No se puede iniciar: un grupo de recuperación tiene una configuración de paso no válida. Edite el grupo y corrija sus ajustes.",
@@ -1729,6 +1800,7 @@
     "uniqueDeviceCount_one": "dispositivo único {{count}}",
     "uniqueDeviceCount_other": "dispositivos únicos {{count}}",
     "chooseAStepTypeForEachGroup": "Elija un tipo de paso para cada grupo de recuperación.",
+    "groupHasNoRecoverySource": "\"{{group}}\" no puede iniciarse: su tipo de paso necesita una fuente de recuperación, que este editor aún no puede definir. Elija la reconstrucción bare-metal o defina la fuente mediante la API.",
     "dependencyRunsLater": "\"{{group}}\" depende de \"{{dependency}}\", que se ejecuta después, así que ninguno puede ejecutarse. Suba \"{{dependency}}\" o elija otra dependencia.",
     "dependencyRefused": "Un grupo solo puede depender de un grupo que se ejecuta antes. Es posible que otra persona haya cambiado el plan: cierre el editor y vuelva a abrirlo.",
     "rebuildWaitTimeoutOutOfRange": "El tiempo de espera de la reconstrucción bare-metal debe ser un número entero entre {{min}} y {{max}} minutos.",
@@ -1747,6 +1819,7 @@
     "moveGroupDown": "Mover grupo hacia abajo",
     "removeGroup": "Quitar grupo",
     "groupName": "Nombre del grupo",
+    "unnamedGroup": "Grupo de recuperación {{number}}",
     "coreServices": "Servicios básicos",
     "estimatedDuration": "Duración estimada",
     "dependency": "Dependencia",
@@ -1756,13 +1829,14 @@
     "deviceCount_one": "dispositivo {{count}}",
     "deviceCount_other": "dispositivos {{count}}",
     "stepType": "Tipo de paso",
+    "noRecoverySource": "Este tipo de paso necesita una fuente de recuperación, como una instantánea, y este editor aún no puede definirla. Defínala mediante la API o elija la reconstrucción bare-metal, que usa la instantánea restaurable más reciente de cada dispositivo.",
     "chooseAStepType": "Elegir un tipo de paso",
     "stepTypes": {
       "vmRestoreFromBackup": "Restaurar VM desde respaldo",
       "vmInstantBoot": "Arranque instantáneo de VM",
       "hypervRestore": "Restauración de Hyper-V",
       "mssqlRestore": "Restauración de SQL Server",
-      "bmrRecover": "Recuperación bare-metal (medio de arranque)",
+      "bmrRecover": "Recuperación bare-metal (en el dispositivo encendido)",
       "bareMetalRebuild": "Reconstrucción bare-metal (motor de reconstrucción)"
     },
     "rebuildHost": "Host de reconstrucción",
@@ -1920,7 +1994,30 @@
       "completed": "Completado"
     },
     "fileIndexFailed": "No se pudo crear el índice de archivos de esta instantánea. Sin él no se pueden restaurar los archivos guardados en copias anteriores.",
-    "fileIndexNotMade": "Todavía no se ha creado un índice de archivos verificado para esta instantánea. Breeze lo solicita cuando el equipo arranca desde el medio de recuperación."
+    "fileIndexNotMade": "Todavía no se ha creado un índice de archivos verificado para esta instantánea. Breeze lo solicita cuando el equipo arranca desde el medio de recuperación.",
+    "unused": {
+      "validUntil": "Nadie ha usado el código todavía. Es válido hasta {{time}} y, mientras lo sea, no puede empezar otra recuperación de este dispositivo.",
+      "ranOut": "El código caducó ({{time}}) y nadie lo usó. Hasta que se cancele la recuperación, no puede empezar otra de este dispositivo.",
+      "cancel": "Cancelar recuperación",
+      "cancelTitle": "¿Cancelar esta recuperación?",
+      "cancelEnds": "La recuperación termina definitivamente y su código no volverá a funcionar. Después se puede crear un código nuevo para este dispositivo.",
+      "cancelKeeps": "La copia de seguridad y el dispositivo quedan como están.",
+      "keep": "Mantener la recuperación",
+      "cancelNotAllowed": "Su rol no permite cancelar recuperaciones.",
+      "cancelled": "Recuperación cancelada",
+      "cancelledToast": "La recuperación de {{name}} se canceló. Ya se puede crear un código nuevo.",
+      "cancelFailed": "No se pudo cancelar la recuperación. Inténtelo de nuevo.",
+      "cancelNotKnown": "No se sabe si la recuperación se canceló. Su estado, más abajo, lo mostrará en cuanto Breeze pueda volver a leerla.",
+      "changed": "No se canceló nada: la recuperación cambió mientras tanto.",
+      "notRead": "No se canceló nada: no se pudo leer la recuperación. Inténtelo de nuevo.",
+      "blocked": "Otra recuperación de este dispositivo no ha terminado, por lo que no puede empezar una nueva.",
+      "blockedBelow": "Otra recuperación de este dispositivo no ha terminado, por lo que no puede empezar una nueva. Se muestra más abajo.",
+      "blockedNotRead": "Otra recuperación de este dispositivo no ha terminado, por lo que no puede empezar una nueva. No se pudo leer. Cree el código de nuevo para verla.",
+      "cancelAfter": "Después, esta recuperación se podrá cancelar aquí.",
+      "startedByPlan": "Esta recuperación pertenece a la ejecución de un plan de recuperación. Solo se puede cancelar allí.",
+      "startedByHost": "Esta recuperación se ejecuta en un host de reconstrucción. No necesita código.",
+      "blockedEnded": "Otra recuperación de este dispositivo lo impedía y acaba de terminar. Cree el código de nuevo."
+    }
   },
   "backupHealth": {
     "title": "Estado de las copias de seguridad",
@@ -1930,6 +2027,11 @@
     "unmappedNotice": "{{value}} dispositivos pertenecen a clientes del proveedor que todavía no están asignados a una organización de Breeze.",
     "statusTitle": "Estado",
     "recencyTitle": "Última copia de seguridad correcta",
+    "openPart": "{{field}}: {{part}} ({{value}}). Mostrar en la lista",
+    "atLeast": "al menos {{value}}",
+    "countsAreLowerLimits": "No se pudieron contar todas las copias de seguridad. Cada número de aquí es un límite inferior.",
+    "filtersLabel": "Filtros de la lista del estado de las copias de seguridad",
+    "filterChip": "{{field}}: {{values}}",
     "coverage": "{{covered}} de {{total}} endpoints tienen una copia de seguridad reciente",
     "definition": "«Reciente» significa una copia de seguridad exitosa en las últimas 48 horas. El estado de un dispositivo refleja su última ejecución, por lo que puede tener una copia reciente y aun así mostrar Crítico si esa ejecución falló.",
     "providerOnly": "{{value}} endpoints solo del proveedor",
@@ -1953,7 +2055,7 @@
     "recency": {
       "never": "Nunca",
       "under_24h": "Menos de 24 horas",
-      "under_48h": "Menos de 48 horas",
+      "under_48h": "De 24 a 48 horas",
       "over_48h": "Más de 48 horas"
     },
     "health": {
@@ -2022,6 +2124,7 @@
     "backupTab": "Pestaña Respaldo",
     "backupTabOf": "Pestaña Respaldo: {{device}}",
     "empty": "Ningún dispositivo coincide con estos filtros.",
+    "stillLooking": "Todavía se están buscando dispositivos que coincidan. La lista es larga.",
     "loadMore": "Cargar más",
     "notAllLoaded": "Aún no se ha cargado todo (filas hasta ahora: {{shown}}). Las filas se pueden ordenar cuando estén todas cargadas.",
     "sortNeedsAll": "Cargue todas las filas para ordenarlas.",
@@ -2067,6 +2170,7 @@
       "unlinkedToast": "Dispositivo del proveedor desvinculado",
       "errorUnlink": "No se pudo desvincular el dispositivo del proveedor",
       "error": "No se pudo cargar el estado de la copia de seguridad externa",
+      "denied": "No tiene permiso para ver el estado de la copia de seguridad externa.",
       "alsoCheck": "Revise también las conexiones de copia de seguridad de terceros en Integraciones."
     },
     "saasAccountsSubtitle": "Microsoft 365 / Google Workspace",
@@ -2128,7 +2232,7 @@
     },
     "storage": {
       "label": "Problema de almacenamiento",
-      "hint": "Breeze no pudo escribir en el destino de la copia de seguridad, o la autorización de carga caducó. Pruebe la configuración de almacenamiento y revise sus credenciales y el espacio libre."
+      "hint": "Breeze no pudo escribir en el destino de la copia de seguridad, o la autorización de carga caducó. Ejecute Probar conexión en el destino y revise sus credenciales y el espacio libre."
     },
     "device_disk_low": {
       "label": "Espacio insuficiente en el dispositivo",
@@ -2205,7 +2309,7 @@
     },
     "destination": {
       "title": "{{name}}: la última copia de seguridad falló en {{failing}} de {{total}} dispositivos",
-      "refusing": "El destino de copia de seguridad rechaza las solicitudes o indica que faltan el bucket o sus objetos. Compruebe que la clave de acceso sea válida y pueda escribir, que el bucket aún exista, y su política y reglas de ciclo de vida. Luego pruebe la conexión.",
+      "refusing": "El destino de copia de seguridad rechaza las solicitudes o indica que faltan el bucket o sus objetos. Compruebe que la clave de acceso sea válida y pueda escribir, que el bucket aún exista, y su política y reglas de ciclo de vida. Luego ejecute Probar conexión.",
       "link": "Abrir perfiles de copia de seguridad para probar la conexión"
     }
   },

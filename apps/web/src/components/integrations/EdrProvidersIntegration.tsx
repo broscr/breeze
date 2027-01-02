@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Plus, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { useJwtClaims } from "../../lib/authScope";
-import { useAuthStore } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 import { Dialog } from "../shared/Dialog";
 import { showToast } from "../shared/Toast";
@@ -21,7 +20,12 @@ import EdrProviderConnectionCard from "./EdrProviderConnectionCard";
 import EdrTenantMapping from "./EdrTenantMapping";
 import EdrUnlinkedEndpoints from "./EdrUnlinkedEndpoints";
 import MaturityBadge from "../shared/MaturityBadge";
+import ReadFailed from "../shared/ReadFailed";
+import { LoadErrorState, StateRegion, loadErrorFromThrown, type LoadError } from "../shared/states";
 import "@/lib/i18n";
+import { useMayChange } from "../settings/PermissionFieldset";
+import { useUnsavedForm } from "../settings/unsavedForms";
+import { CHIP_TONE } from "../shared/chipTones";
 
 /**
  * Blank = provider default (null); otherwise an integer 5-1440, else undefined (invalid).
@@ -54,33 +58,40 @@ export default function EdrProvidersIntegration() {
   const jwt = useJwtClaims();
   const isOrgScoped = jwt.status === "resolved" && jwt.claims.scope === "organization";
   // The API 403s connection writes for selected-org-access partner users.
-  const canManage = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const canManage = useMayChange("organizations", "write", { partnerWide: true });
   const organizations = useOrgStore((s) => s.organizations);
 
   const [connections, setConnections] = useState<EdrConnection[]>([]);
   const [providers, setProviders] = useState<EdrProviderDescriptor[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [testResult, setTestResult] = useState<EdrConnectionTestResult | null>(null);
 
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState<AddForm>(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
 
+  // Reads may overlap: an older answer never replaces a newer one.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
     if (isOrgScoped) return;
-    setLoadError(false);
+    const mine = ++loadSeq.current;
     try {
       const [conns, provs] = await Promise.all([fetchEdrConnections(), fetchEdrProviders()]);
+      if (mine !== loadSeq.current) return;
       setConnections(conns);
       setProviders(provs);
+      setLoadError(null);
+      setLoading(false);
     } catch (err) {
       console.error("[EdrProvidersIntegration] load:", err);
+      if (mine !== loadSeq.current) return;
       // Never fall through to the empty state: "no provider connected" and
       // "we could not ask" are different facts, and only one is an all-clear.
-      setLoadError(true);
-    } finally {
-      setLoading(false);
+      const error = loadErrorFromThrown(err);
+      setLoadError(error);
+      // None: the session ended, and the redirect to the login page is on its way.
+      if (error) setLoading(false);
     }
   }, [isOrgScoped]);
 
@@ -89,6 +100,10 @@ export default function EdrProvidersIntegration() {
   }, [load]);
 
   const selected = providers.find((p) => p.key === form.provider) ?? providers[0];
+  const typed = adding && (selected?.key !== providers[0]?.key
+    || [form.name, form.baseUrl, form.detectionInterval, form.inventoryInterval, ...Object.values(form.creds)].some((value) => value !== ""));
+  useUnsavedForm(canManage && typed);
+  const firstField = useRef<HTMLSelectElement>(null);
   const fields = selected?.credentialFields ?? [];
   const policy = selected?.baseUrlPolicy ?? null;
   const detection = parseInterval(form.detectionInterval);
@@ -103,6 +118,11 @@ export default function EdrProvidersIntegration() {
     inventory !== undefined;
 
   const openAdd = () => {
+    // Cancel gives up what was typed; this button does not.
+    if (typed) {
+      firstField.current?.focus();
+      return;
+    }
     setAdding((v) => !v);
     setForm(EMPTY_FORM);
   };
@@ -159,12 +179,14 @@ export default function EdrProvidersIntegration() {
           </h2>
           <p className="text-sm text-muted-foreground">{t("edrProviders.subtitle")}</p>
         </div>
-        {canManage && (
+        {/* Only once it is known which connections there are. */}
+        {canManage && !loading && !loadError && (
           <button
             type="button"
             data-testid="edr-providers-add"
+            disabled={submitting}
             onClick={openAdd}
-            className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
           >
             <Plus className="h-4 w-4" /> {t("edrProviders.addConnection")}
           </button>
@@ -172,7 +194,7 @@ export default function EdrProvidersIntegration() {
       </div>
 
       {!canManage && (
-        <div data-testid="edr-providers-readonly" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+        <div data-testid="edr-providers-readonly" className={`rounded-md border p-3 text-sm ${CHIP_TONE.warning}`}>
           {t("edrProviders.readOnly")}
         </div>
       )}
@@ -189,6 +211,7 @@ export default function EdrProvidersIntegration() {
                 <label className="text-sm">
                   <span className="text-xs text-muted-foreground">{t("edrProviders.providerLabel")}</span>
                   <select
+                    ref={firstField}
                     data-testid="edr-add-provider"
                     value={selected.key}
                     onChange={(e) => setForm({ ...EMPTY_FORM, provider: e.target.value, name: form.name })}
@@ -287,24 +310,30 @@ export default function EdrProvidersIntegration() {
               {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {t("common:actions.save")}
             </button>
-            <button type="button" data-testid="edr-add-cancel" onClick={() => { setAdding(false); setForm(EMPTY_FORM); }} className="rounded-md border px-3 py-1.5 text-sm font-medium">
+            <button type="button" data-testid="edr-add-cancel" disabled={submitting} onClick={() => { setAdding(false); setForm(EMPTY_FORM); }} className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50">
               {t("common:actions.cancel")}
             </button>
           </div>
         </div>
       )}
 
-      {loadError && (
-        <div data-testid="edr-providers-error" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {t("edrProviders.errorLoad")}
-        </div>
+      <StateRegion label={t("edrProviders.title")} className="space-y-6">
+      {!loading && loadError && connections.length > 0 && (
+        <ReadFailed variant="warning" message={t("edrProviders.errorLoad")} onRetry={load} testId="edr-providers-error" />
       )}
 
       {loading ? (
-        <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+        <div data-state-loading="" className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" /> {t("common:states.loading")}
         </div>
-      ) : !loadError && connections.length === 0 ? (
+      ) : loadError && connections.length === 0 ? (
+        <LoadErrorState
+          error={loadError}
+          title={t("edrProviders.errorLoad")}
+          onRetry={() => { setLoading(true); void load(); }}
+          testId="edr-providers-error"
+        />
+      ) : connections.length === 0 ? (
         <p data-testid="edr-providers-empty" className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
           {t("edrProviders.empty")}
         </p>
@@ -328,13 +357,14 @@ export default function EdrProvidersIntegration() {
           </div>
         ))
       )}
+      </StateRegion>
 
       {testResult && (
         <Dialog open onClose={() => setTestResult(null)} title={testTitle} labelledBy="edr-test-modal-title" className="p-6">
           <div data-testid="edr-test-modal">
             <h3 id="edr-test-modal-title" className="text-lg font-semibold">{testTitle}</h3>
             {testResult.success ? (
-              <div className="mt-4 rounded-md border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+              <div className={`mt-4 rounded-md border p-4 text-sm ${CHIP_TONE.success}`}>
                 <p>{t("edrProviders.testSignedIn", { name: testResult.rootName ?? "" })}</p>
                 <p className="mt-1">{t("edrProviders.testVisible", { value: testResult.tenantCount ?? 0 })}</p>
               </div>

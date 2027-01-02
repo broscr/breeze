@@ -50,7 +50,7 @@
       "deleteConfirm": "Eliminare {{formatted}} monitor? Vengono rimosse anche le regole di avviso e le automazioni di risposta.",
       "deleteConfirm_one": "Eliminare {{formatted}} monitor? Vengono rimosse anche la regola di avviso e l'automazione di risposta.",
       "deleteConfirm_other": "Eliminare {{formatted}} monitor? Vengono rimosse anche le regole di avviso e le automazioni di risposta.",
-      "disableTitle_one": "Disattivare questo monitor?",
+      "disableTitle_one": "Disattivare il monitor {{name}}?",
       "disableTitle_other": "Disattivare {{formatted}} monitor?",
       "disableMessage": "Un monitor disattivato non genera avvisi finché non viene riattivato.",
       "attached_one": "{{formatted}} di questi è associato a criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
@@ -62,10 +62,14 @@
     "builtInHint": "Fornito da Breeze. Modifica le soglie, disattivalo o eliminalo: non tornerà.",
     "recommended": {
       "title": "Consigliati",
-      "description": "Collega i monitor integrati a un criterio di configurazione."
+      "description": "Collega i monitor integrati a un criterio di configurazione.",
+      "notAttachedFor": "Non collegati per: {{names}}",
+      "notAttachedForMore_one": "Non collegati per: {{names}} e {{formatted}} altra organizzazione",
+      "notAttachedForMore_other": "Non collegati per: {{names}} e {{formatted}} altre organizzazioni"
     },
     "attachedOne_one": "È associato a {{formatted}} criterio di configurazione: i suoi avvisi si interrompono sui dispositivi di quel criterio.",
     "attachedOne_other": "È associato a {{formatted}} criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
+    "attachedUnknown": "Impossibile verificare a quanti criteri di configurazione è associato: i suoi avvisi si interrompono sui dispositivi di ciascuno di essi.",
     "readOnly": "Non hai l’autorizzazione per modificare i monitor.",
     "attachedOne": "È associato a {{formatted}} criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri."
   },
@@ -238,6 +242,7 @@
       "site": "Sede",
       "noSite": "Nessuna sede",
       "sitesFailed": "Impossibile caricare le sedi.",
+      "noSiteToTest": "Non hai alcuna sede in questa organizzazione, quindi non c’è alcun avviso da provare.",
       "manage": "Gestisci la consegna",
       "draft": "L’anteprima usa i valori attuali dell’editor.",
       "skipped": "Ignorato {{name}}: {{reason}}",
@@ -283,8 +288,7 @@
     },
     "load": {
       "notFound": "Questo monitor non è stato trovato. Potrebbe essere stato eliminato.",
-      "noAccess": "Non hai accesso a questo monitor.",
-      "reloadFailed": "Impossibile ricaricare il monitor. Le tue modifiche sono ancora nel modulo."
+      "noAccess": "Non hai accesso a questo monitor."
     },
     "pickers": {
       "scriptsFailed": "Impossibile caricare gli script.",
@@ -502,7 +506,10 @@
       "loadPolicies": "Impossibile caricare i criteri di configurazione."
     },
     "partnerWideGroups": "Tutte le org. (a livello di partner)",
-    "organizationGroups": "Gruppi dell’organizzazione"
+    "organizationGroups": "Gruppi dell’organizzazione",
+    "inactiveOption": "{{name}} ({{owner}}, inattivo)",
+    "inactivePolicy": "Questo criterio di configurazione è inattivo. Nulla viene controllato finché non è attivo.",
+    "openPolicy": "Apri il criterio di configurazione"
   },
   "policyTab": {
     "title": "Monitor",
@@ -590,7 +597,7 @@
     "title": "Dispositivi",
     "count": "Dispositivi ({{formatted}})",
     "countAtLeast": "Dispositivi ({{formatted}} o più)",
-    "limit": "Questo elenco potrebbe non essere completo: contiene al massimo {{formatted}} dispositivi e il monitor può coprirne di più. I numeri riguardano solo i dispositivi elencati.",
+    "limit": "Questo elenco potrebbe non essere completo: per un monitor vengono controllati al massimo {{formatted}} dispositivi e ce ne sono altri che può coprire. I numeri riguardano solo i dispositivi elencati.",
     "unavailable": "Rimosso o non disponibile",
     "unavailableTitle": "Rimossi o non disponibili ({{formatted}})",
     "unavailableHint": "Il monitor ha ancora uno stato per questi dispositivi. Non è possibile eseguire azioni su di essi.",
@@ -601,6 +608,7 @@
       "source": "Criterio di origine"
     },
     "empty": "Nessun dispositivo è ancora coperto da questo monitor.",
+    "noneOfFirst": "Nessuno dei primi {{formatted}} dispositivi è coperto da questo monitor. Ci sono altri dispositivi che non sono stati controllati.",
     "openPolicy": "Apri criterio",
     "errors": {
       "fetch": "Impossibile caricare i dispositivi"
@@ -609,7 +617,7 @@
   "activity": {
     "title": "Attività",
     "columns": {
-      "state": "Stato",
+      "state": "Stato del monitor",
       "openSince": "Aperto da",
       "episodesInWindow": "Episodi nella finestra",
       "escalated": "Escalato",
@@ -656,6 +664,12 @@
         "failed": "Non riuscito",
         "skippedPaused": "Ignorato (risposte sospese)",
         "skippedNoResponse": "Ignorato (nessuna risposta configurata)"
+      },
+      "columns": {
+        "startedAt": "Inizio",
+        "endReason": "Fine",
+        "response": "Risposta",
+        "alert": "Avviso"
       }
     }
   },

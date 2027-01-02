@@ -7,6 +7,8 @@ import { useOrgStore } from '../../stores/orgStore';
 
 const showToast = vi.fn();
 
+// Somebody with every permission; what the others see is in the permission tests.
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
@@ -253,8 +255,8 @@ describe('RemediationSuggestionsPanel', () => {
     render(<RemediationSuggestionsPanel sourceType="anomaly" sourceId="anomaly-1" />);
 
     const preview = (await screen.findByText('Execution preview')).closest('div') as HTMLElement;
-    expect(within(preview).getByText('Script: script 11111111-1111-4111-8111-111111111111')).toBeTruthy();
-    expect(within(preview).getByText('device 22222222-2222-4222-8222-222222222222')).toBeTruthy();
+    expect(within(preview).getByRole('link', { name: 'Script' })).toHaveAttribute('href', '/scripts/11111111-1111-4111-8111-111111111111');
+    expect(within(preview).getByRole('link', { name: 'One device' })).toHaveAttribute('href', '/devices/22222222-2222-4222-8222-222222222222');
     expect(within(preview).getByText('Matched disk cleanup terms.')).toBeTruthy();
     expect(within(preview).getByText('Run script "Disk Cleanup" through the existing script execution flow.')).toBeTruthy();
     expect(within(preview).getByText(/"dryRun": false/)).toBeTruthy();

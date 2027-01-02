@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,12 +10,12 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 }));
 // jsdom has no size, so the real chart draws nothing: these draw what the axis and the tooltip are told to write.
 vi.mock('recharts', () => {
-  const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   const Nothing = () => null;
   return {
     CartesianGrid: Nothing, Legend: Nothing, YAxis: Nothing,
     Line: ({ name, dataKey }: { name?: string; dataKey?: string }) => <p data-testid={`line-${dataKey}`}>{name}</p>,
-    LineChart: ({ children, data }: { children?: ReactNode; data?: unknown }) => <div data-testid="chart" data-points={JSON.stringify(data)}>{children}</div>, ResponsiveContainer: Box,
+    LineChart: ({ children, data }: { children?: ReactNode; data?: unknown }) => <div data-testid="chart" data-points={JSON.stringify(data)}>{children}</div>,
+    ResponsiveContainer: ({ children, width }: { children?: ReactNode; width?: number | string }) => <div data-testid="chart-box" data-width={width}>{children}</div>,
     XAxis: ({ tickFormatter }: { tickFormatter?: (v: string) => string }) => <p data-testid="axis">{tickFormatter?.('2026-12-01') ?? '2026-12-01'}</p>,
     Tooltip: ({ labelFormatter }: { labelFormatter?: (v: string) => string }) => <p data-testid="tooltip">{labelFormatter?.('2026-12-01') ?? '2026-12-01'}</p>,
   };
@@ -41,6 +41,15 @@ describe('TrendsPage', () => {
     serve(trend);
     render(<TrendsPage />);
     expect((await screen.findByTestId('security-trends-current-score')).querySelector('svg')!.getAttribute('class')).toContain(icon);
+  });
+
+  it.each([[80, 'text-success-ink'], [79.6, 'text-success-ink'], [79, 'text-warning-ink'], [59.5, 'text-warning-ink'], [59, 'text-destructive-ink']])('colours a score of %s as every other page does', async (current, colour) => {
+    fetchWithAuth.mockResolvedValue({
+      ok: true, status: 200,
+      json: async () => ({ data: { period: '30d', dataPoints: [{ timestamp: '2026-12-01', overall: 80 }], summary: { current, previous: 80, change: 0, trend: 'stable' } } }),
+    });
+    render(<TrendsPage />);
+    expect(within(await screen.findByTestId('security-trends-current-score')).getByText(String(current))).toHaveClass(colour);
   });
 
   it('writes the days of the chart in the user\'s date format', async () => {
@@ -152,4 +161,13 @@ describe('Whose trend it is', () => {
     fireEvent.change(await screen.findByTestId('security-trends-compare'), { target: { value: 'org-b' } });
     expect(await screen.findByTestId('security-trends-compare-none')).toHaveTextContent('Beta Org has no measured device in this period.');
   });
+});
+
+it('the chart is as wide as the sheet while the browser prints', async () => {
+  window.history.replaceState(null, '', '/security/trends');
+  serve('stable');
+  render(<TrendsPage />);
+  expect((await screen.findByTestId('chart-box')).dataset.width).toBe('100%');
+  fireEvent(window, new Event('beforeprint'));
+  expect(screen.getByTestId('chart-box').dataset.width).toBe('620');
 });

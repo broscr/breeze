@@ -24,6 +24,7 @@ import { showToast } from "../shared/Toast";
 import { navigateToMicrosoftLogin } from "@/lib/navigation";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import "@/lib/i18n";
+import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import { M365ConfirmTenantPanel, M365ConsentSteps } from "./M365ConfirmTenantPanel";
 import { parseOnboardingAvailability } from "./m365ConsentSummary";
 import type { M365ConsentStepSummary, M365OnboardingAvailability } from "./m365ConsentSummary";
@@ -459,7 +460,14 @@ export default function M365CustomerGraphActionsCard({
   const preflightId = useId();
   // Keeps the connection it was opened for; an organization switch closes it.
   const [disconnectQuestion, setDisconnectQuestion] = useState<{ scope: OrgGeneration; connection: Connection } | null>(null);
-  const canWrite = can("organizations", "write");
+  const mayWrite = can("organizations", "write");
+  // A tenant belongs to the whole organization: with a limit to some sites the card shows its state and offers nothing. The step above it says why.
+  const siteLimited = useSiteLimit() === "limited" && mayWrite;
+  const canWrite = mayWrite && !siteLimited;
+  useCloseWhenSiteLimited(siteLimited, disconnectQuestion !== null || preflightScope !== null, () => {
+    setDisconnectQuestion(null);
+    setPreflightScope(null);
+  });
   const isCurrent = useCallback((target: OrgGeneration) => scopeRef.current === target, []);
 
   const load = useCallback(async (target: OrgGeneration) => {
@@ -823,7 +831,7 @@ export default function M365CustomerGraphActionsCard({
         </p>
       )}
 
-      {showConfirmTenant && orgId && (
+      {showConfirmTenant && orgId && !siteLimited && (
         <M365ConfirmTenantPanel
           key={orgId}
           apiBase="/m365/customer-graph-actions/connections/consent"
@@ -902,7 +910,7 @@ export default function M365CustomerGraphActionsCard({
                   );
                 })}
               </ul>
-              <button
+              {!siteLimited && <button
                 type="button"
                 onClick={startUpgradeConsent}
                 disabled={!canWrite || !data.onboardingEnabled || action !== null}
@@ -910,7 +918,7 @@ export default function M365CustomerGraphActionsCard({
               >
                 {action === "upgrade" && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />}
                 {t("m365CustomerGraphActions.v2.upgradeAction")}
-              </button>
+              </button>}
             </div>
           )}
 
@@ -985,7 +993,7 @@ export default function M365CustomerGraphActionsCard({
             </div>
           )}
 
-          <div className="flex flex-col gap-3 border-t pt-5 sm:flex-row sm:flex-wrap sm:items-center">
+          {!siteLimited && <div className="flex flex-col gap-3 border-t pt-5 sm:flex-row sm:flex-wrap sm:items-center">
             <button
               ref={preflightTriggerRef}
               type="button"
@@ -995,7 +1003,7 @@ export default function M365CustomerGraphActionsCard({
               disabled={!canWrite || !data.onboardingEnabled || action !== null}
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {connection ? t("m365CustomerGraphActions.actions.reconsent") : t("m365CustomerGraphActions.actions.grant")}
+              {connection?.tenantId ? t("m365CustomerGraphActions.actions.reconsent") : t("m365CustomerGraphActions.actions.grant")}
             </button>
             {connection && (
               <>
@@ -1010,7 +1018,7 @@ export default function M365CustomerGraphActionsCard({
               </>
             )}
             {!canWrite && <p className="text-sm text-muted-foreground">{t("m365CustomerGraphActions.actions.permissionRequired")}</p>}
-          </div>
+          </div>}
 
           {preflightOpen && (
             <div

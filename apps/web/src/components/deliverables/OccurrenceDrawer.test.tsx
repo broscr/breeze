@@ -1,14 +1,19 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import OccurrenceDrawer from './OccurrenceDrawer';
 import type { Deliverable, Occurrence } from '../../lib/api/serviceDeliverables';
 import { showToast } from '../shared/Toast';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
 // TicketChecklistCard (mounted lazily by OccurrenceDrawer's checklist expansion,
 // #5808 W03) reaches the ambient `fetchWithAuth` directly rather than through
 // the `fetcher` prop the drawer itself uses, so it needs its own mock here.
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
+vi.mock('../../lib/scrollWithin', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/scrollWithin')>()),
+  scrollWithinNearest: vi.fn(() => true),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 // TicketChecklistCard reads the JWT scope (#13578); no token = unresolved = fetch as before.
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -91,7 +96,7 @@ const occurrence: Occurrence = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  signIn('contracts:read', 'contracts:write', 'documents:read', 'documents:write', 'agreements:read');
+  signIn('contracts:read', 'contracts:write', 'documents:read', 'documents:write', 'agreements:read', 'reports:read');
 });
 
 describe('OccurrenceDrawer offers what the routes take from this person', () => {
@@ -317,8 +322,80 @@ describe('OccurrenceDrawer', () => {
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
   });
 
-  it('sends report-run evidence with Deliver only when an id was entered', async () => {
+  describe('the report run of a delivery', () => {
+    const run = (id: string, more: Record<string, unknown> = {}) => ({
+      id, reportId: 'r-1', status: 'completed', reportName: 'Patch compliance', reportType: 'patch_compliance',
+      orgId: 'org-1', completedAt: '2026-09-30T08:15:00Z', createdAt: '2026-09-30T08:00:00Z', ...more,
+    });
+    const openDelivery = async (runs: (path: string) => Response | Promise<Response>) => {
+      const fetcher = vi.fn(async (path: string, _init?: RequestInit) => (path.startsWith('/reports/runs')
+        ? runs(path) : jsonResp(200, { data: [occurrence] })));
+      render(<OccurrenceDrawer fetcher={fetcher} orgId="org-1" deliverable={deliverable} onClose={vi.fn()} />);
+      const deliver = await screen.findByTestId('occurrence-deliver-oc-1');
+      expect(fetcher.mock.calls.some(([path]) => path.startsWith('/reports/runs'))).toBe(false);
+      fireEvent.click(deliver);
+      return fetcher;
+    };
+    const options = () => Array.from((screen.getByLabelText('Report run') as HTMLSelectElement).options).map((o) => o.textContent ?? '');
+
+    it('offers the finished runs of this organization by name and date, without those that are no evidence', async () => {
+      const fetcher = await openDelivery(() => jsonResp(200, {
+        data: [run('run-9'), run('run-8', { reportType: 'quote_win_rate' })], pagination: { page: 1, limit: 100, total: 2 },
+      }));
+      await waitFor(() => expect(options()).toHaveLength(2));
+      expect(options()[0]).toBe('No report run');
+      expect(options()[1]).toMatch(/^Patch compliance — .*2026/);
+      expect(fetcher).toHaveBeenCalledWith('/reports/runs?orgId=org-1&status=completed&limit=100&page=1', expect.objectContaining({ orgIdOverride: 'org-1' }));
+      expect(screen.queryByTestId('occurrence-report-runs-older')).toBeNull();
+    });
+
+    it('reads older runs on request and keeps the chosen one', async () => {
+      await openDelivery((path) => jsonResp(200, {
+        data: [run(path.endsWith('page=2') ? 'run-1' : 'run-9')], pagination: { page: 1, limit: 100, total: 101 },
+      }));
+      await waitFor(() => expect(options()).toHaveLength(2));
+      fireEvent.change(screen.getByLabelText('Report run'), { target: { value: 'run-9' } });
+      fireEvent.click(screen.getByTestId('occurrence-report-runs-older'));
+      await waitFor(() => expect(options()).toHaveLength(3));
+      expect(screen.getByLabelText('Report run')).toHaveValue('run-9');
+      expect(screen.queryByTestId('occurrence-report-runs-older')).toBeNull();
+    });
+
+    it('says that there is none', async () => {
+      await openDelivery(() => jsonResp(200, { data: [], pagination: { page: 1, limit: 100, total: 0 } }));
+      expect(await screen.findByText('This organization has no finished report run that can be evidence.')).toBeInTheDocument();
+    });
+
+    it('tells a failed read from none, and reads again', async () => {
+      let fail = true;
+      await openDelivery(() => (fail ? jsonResp(500, { error: 'x' }) : jsonResp(200, { data: [run('run-9')], pagination: { total: 1 } })));
+      expect(await screen.findByText('Could not load the report runs.')).toBeInTheDocument();
+      expect(screen.queryByText(/has no finished report run/)).toBeNull();
+      fail = false;
+      fireEvent.click(screen.getByTestId('occurrence-report-runs-retry'));
+      await waitFor(() => expect(options()).toHaveLength(2));
+    });
+
+    it('offers no retry after a refusal', async () => {
+      await openDelivery(() => jsonResp(403, { error: 'x' }));
+      expect(await screen.findByText('You do not have permission to view report runs.')).toBeInTheDocument();
+      expect(screen.queryByTestId('occurrence-report-runs-retry')).toBeNull();
+    });
+
+    it('asks nothing of a person who may not read reports: the delivery works without', async () => {
+      signIn('contracts:read', 'contracts:write');
+      const fetcher = await openDelivery(() => jsonResp(403, {}));
+      expect(screen.getByLabelText('Delivery note')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Report run')).toBeNull();
+      expect(fetcher.mock.calls.some(([path]) => path.startsWith('/reports/runs'))).toBe(false);
+    });
+  });
+
+  it('sends report-run evidence with Deliver only when a run was chosen', async () => {
     const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path.startsWith('/reports/runs')) {
+        return jsonResp(200, { data: [{ id: 'run-9', reportName: 'Patch compliance', reportType: 'patch_compliance', completedAt: '2026-09-30T08:15:00Z' }], pagination: { total: 1 } });
+      }
       if ((init?.method ?? 'GET') === 'GET') return jsonResp(200, { data: [occurrence] });
       if (path.endsWith('/deliver')) return jsonResp(200, { data: { ...occurrence, status: 'delivered' } });
       throw new Error(`unexpected ${init?.method} ${path}`);
@@ -329,7 +406,8 @@ describe('OccurrenceDrawer', () => {
     );
     fireEvent.click(await screen.findByTestId('occurrence-deliver-oc-1'));
     fireEvent.change(screen.getByLabelText('Delivery note'), { target: { value: 'Sent by email' } });
-    fireEvent.change(screen.getByLabelText('Report run ID'), { target: { value: 'run-9' } });
+    await waitFor(() => expect(screen.getByLabelText('Report run')).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Report run'), { target: { value: 'run-9' } });
     fireEvent.click(screen.getByTestId('occurrence-action-save'));
 
     await waitFor(() =>
@@ -758,5 +836,106 @@ describe('OccurrenceDrawer link existing document + badges (#9311)', () => {
     render(<OccurrenceDrawer fetcher={fetcher} orgId="org-1" deliverable={deliverable} onClose={vi.fn()} />);
     await screen.findByTestId('occurrence-status-oc-1');
     expect(screen.getByText('Late')).toBeTruthy();
+  });
+});
+
+describe('OccurrenceDrawer: where the keyboard goes on', () => {
+  const second = { ...occurrence, id: 'oc-2' };
+  const open = async (rows: Occurrence[], answer: () => Response | Promise<Response> = () => jsonResp(200, { data: null })) => {
+    const fetcher = vi.fn(async (_path: string, init?: RequestInit) => ((init?.method ?? 'GET') === 'GET' ? jsonResp(200, { data: rows }) : answer()));
+    render(<OccurrenceDrawer fetcher={fetcher} orgId="org-1" deliverable={deliverable} onClose={vi.fn()} />);
+    await screen.findByTestId('occurrence-row-oc-2');
+  };
+  const scrolled = () => vi.mocked(scrollWithinNearest).mock.calls.map(([el]) => el);
+  const standsAt = (bottom: number) => vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ bottom } as DOMRect);
+  beforeEach(() => {
+    vi.mocked(scrollWithinNearest).mockClear();
+    standsAt(window.innerHeight + 1);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('moves nothing when the form is in view', async () => {
+    standsAt(window.innerHeight);
+    await open([second]);
+    fireEvent.click(screen.getByTestId('occurrence-deliver-oc-2'));
+    expect(screen.getByLabelText('Delivery note')).toHaveFocus();
+    expect(scrolled()).toEqual([]);
+  });
+
+  it.each([['deliver', 'Delivery note'], ['waive', 'Reason'], ['reschedule', 'New due date']])('%s puts the focus in its field and brings the form into view', async (kind, label) => {
+    await open([occurrence, second]);
+    fireEvent.click(screen.getByTestId(`occurrence-${kind}-oc-2`));
+    expect(screen.getByLabelText(new RegExp(label, 'i'))).toHaveFocus();
+    expect(scrolled()).toEqual([screen.getByTestId('occurrence-action-oc-2')]);
+  });
+
+  it('typing leaves the focus where it is', async () => {
+    await open([second]);
+    fireEvent.click(screen.getByTestId('occurrence-deliver-oc-2'));
+    screen.getByTestId('occurrence-action-cancel').focus();
+    fireEvent.change(screen.getByLabelText('Delivery note'), { target: { value: 'sent' } });
+    expect(screen.getByTestId('occurrence-action-cancel')).toHaveFocus();
+    expect(scrolled()).toHaveLength(1);
+  });
+
+  // Save is switched off while it runs, and a browser takes the focus away then: to the drawer, or to nothing.
+  it.each([
+    ['the drawer', () => screen.getByTestId('occurrence-drawer').focus()],
+    ['nothing', () => (document.activeElement as HTMLElement).blur()],
+    ['Save, where the browser left it', () => {}],
+  ])('a refused save goes on in the first field of the form, from %s', async (_from, lose) => {
+    let arrive!: (r: Response) => void;
+    await open([occurrence, second], () => new Promise<Response>((resolve) => { arrive = resolve; }));
+    fireEvent.click(screen.getByTestId('occurrence-deliver-oc-2'));
+    fireEvent.change(screen.getByLabelText('Delivery note'), { target: { value: 'sent' } });
+    screen.getByTestId('occurrence-action-save').focus();
+    fireEvent.click(screen.getByTestId('occurrence-action-save'));
+    await waitFor(() => expect(arrive).toBeTypeOf('function'));
+    lose();
+    await act(async () => arrive(jsonResp(400, { error: 'no', code: 'EVIDENCE_REQUIRED' })));
+    expect(screen.getByTestId('occurrence-action-error')).toBeInTheDocument();
+    expect(screen.getByLabelText('Delivery note')).toHaveFocus();
+    expect(screen.getByLabelText('Delivery note')).toHaveValue('sent');
+    expect(scrolled()).toEqual(Array(2).fill(screen.getByTestId('occurrence-action-oc-2')));
+  });
+
+  it('a late refusal does not take the focus from where the person went meanwhile', async () => {
+    let arrive!: (r: Response) => void;
+    await open([second], () => new Promise<Response>((resolve) => { arrive = resolve; }));
+    fireEvent.click(screen.getByTestId('occurrence-deliver-oc-2'));
+    fireEvent.click(screen.getByTestId('occurrence-action-save'));
+    await waitFor(() => expect(arrive).toBeTypeOf('function'));
+    const close = screen.getByTestId('occurrence-drawer-close');
+    close.focus();
+    await act(async () => arrive(jsonResp(400, { error: 'no', code: 'EVIDENCE_REQUIRED' })));
+    expect(screen.getByTestId('occurrence-action-error')).toBeInTheDocument();
+    expect(close).toHaveFocus();
+  });
+
+  it('Reopen goes on at the first action that the reopened occurrence offers', async () => {
+    await open([{ ...second, status: 'delivered' }], () => jsonResp(200, { data: { ...second, status: 'open' } }));
+    const reopen = screen.getByTestId('occurrence-reopen-oc-2');
+    reopen.focus();
+    fireEvent.click(reopen);
+    await waitFor(() => expect(screen.getByTestId('occurrence-deliver-oc-2')).toHaveFocus());
+    expect(scrolled()).toEqual([screen.getByTestId('occurrence-deliver-oc-2').parentElement]);
+  });
+
+  it('a late answer to Reopen does not take the focus from where the person went meanwhile', async () => {
+    let arrive!: (r: Response) => void;
+    await open([{ ...second, status: 'delivered' }], () => new Promise<Response>((resolve) => { arrive = resolve; }));
+    fireEvent.click(screen.getByTestId('occurrence-reopen-oc-2'));
+    await waitFor(() => expect(arrive).toBeTypeOf('function'));
+    const close = screen.getByTestId('occurrence-drawer-close');
+    close.focus();
+    await act(async () => arrive(jsonResp(200, { data: { ...second, status: 'open' } })));
+    await screen.findByTestId('occurrence-deliver-oc-2');
+    expect(close).toHaveFocus();
+  });
+
+  it('says "Due" of each occurrence, not "Next due"', async () => {
+    await open([{ ...second, status: 'delivered' }]);
+    expect(screen.getByTestId('occurrence-row-oc-2')).toHaveTextContent(/Due: /);
+    expect(screen.getByTestId('occurrence-row-oc-2')).not.toHaveTextContent('Next due');
   });
 });

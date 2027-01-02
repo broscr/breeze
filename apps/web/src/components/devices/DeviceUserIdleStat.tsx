@@ -3,6 +3,7 @@ import { Timer } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
+import { useDeviceTimezone } from './deviceTimezone';
 
 export type ActiveSession = {
   id: string;
@@ -17,12 +18,15 @@ export type ActiveSession = {
 };
 
 // The session that best represents "the user at this device": the console
-// session when present, otherwise the least-idle active session.
+// session when present, otherwise the least-idle active session. A
+// disconnected session counts only when there is no other: a console session
+// stays behind, disconnected, while its user or another one works over RDP.
 export function selectIdleSession(sessions: ActiveSession[]): ActiveSession | null {
   if (sessions.length === 0) return null;
-  const consoleSession = sessions.find((s) => s.sessionType === 'console');
+  const connected = sessions.filter((s) => s.activityState !== 'disconnected');
+  const consoleSession = connected.find((s) => s.sessionType === 'console');
   if (consoleSession) return consoleSession;
-  return [...sessions].sort(
+  return [...(connected.length > 0 ? connected : sessions)].sort(
     (a, b) => (a.idleMinutes ?? Number.POSITIVE_INFINITY) - (b.idleMinutes ?? Number.POSITIVE_INFINITY)
   )[0];
 }
@@ -38,7 +42,7 @@ export function formatIdle(session: ActiveSession | null, t?: (key: string) => s
   return `${minutes}m`;
 }
 
-function tooltip(sessions: ActiveSession[], t: (key: string, options?: Record<string, unknown>) => string): string | undefined {
+function tooltip(sessions: ActiveSession[], t: (key: string, options?: Record<string, unknown>) => string, timeZone: string | undefined): string | undefined {
   if (sessions.length === 0) return undefined;
   const lines = sessions.map(
     (s) => `${s.username} (${s.sessionType ?? t('deviceUserIdleStat.unknown')}): ${formatIdle(s, t)}`
@@ -51,7 +55,7 @@ function tooltip(sessions: ActiveSession[], t: (key: string, options?: Record<st
   if (updatedAt) {
     const d = new Date(updatedAt);
     if (!isNaN(d.getTime())) {
-      lines.push(t('deviceUserIdleStat.asOf', { time: formatTime(d, { hour: '2-digit', minute: '2-digit' }) }));
+      lines.push(t('deviceUserIdleStat.asOf', { time: formatTime(d, { timeZone, hour: '2-digit', minute: '2-digit' }) }));
     }
   }
   return lines.join('\n');
@@ -63,6 +67,7 @@ type DeviceUserIdleStatProps = {
 
 export default function DeviceUserIdleStat({ deviceId }: DeviceUserIdleStatProps) {
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
   const [sessions, setSessions] = useState<ActiveSession[]>([]);
   const [error, setError] = useState(false);
 
@@ -93,10 +98,10 @@ export default function DeviceUserIdleStat({ deviceId }: DeviceUserIdleStatProps
   const selected = selectIdleSession(sessions);
 
   return (
-    <div>
-      <div className="flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-muted-foreground">
-        <Timer className="h-3.5 w-3.5" />
-        {t('deviceUserIdleStat.label')}
+    <div className="flex h-full flex-col">
+      <div className="flex items-start gap-1.5 text-xs font-medium text-muted-foreground">
+        <Timer className="mt-px h-3.5 w-3.5 shrink-0" />
+        <span className="min-w-0">{t('deviceUserIdleStat.label')}</span>
       </div>
       {error ? (
         // Distinct from the legitimate "—" empty state: a fetch failure is
@@ -107,16 +112,16 @@ export default function DeviceUserIdleStat({ deviceId }: DeviceUserIdleStatProps
           onClick={() => { setError(false); void fetchSessions(); }}
           title={t('deviceUserIdleStat.retryTitle')}
           aria-label={t('deviceUserIdleStat.retryAria')}
-          className="mt-1 text-lg font-semibold text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground"
+          className="mt-auto self-start pt-1 text-lg font-semibold text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground"
         >
           —
         </button>
       ) : (
         <p
-          className={`mt-1 text-lg font-semibold ${
+          className={`mt-auto pt-1 text-lg font-semibold ${
             formatIdle(selected, t) === '—' ? 'text-muted-foreground/60' : ''
           }`}
-          title={tooltip(sessions, t)}
+          title={tooltip(sessions, t, timezone)}
         >
           {formatIdle(selected, t)}
         </p>

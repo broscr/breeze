@@ -3,9 +3,12 @@
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: [{ resource: 'alerts', action: 'write' }] } }), fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
-vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: 'org-1' }) }));
+vi.mock('../../stores/orgStore', () => {
+  const state = { currentOrgId: 'org-1' };
+  return { useOrgStore: Object.assign((select?: (s: typeof state) => unknown) => (select ? select(state) : state), { getState: () => state }) };
+});
 vi.mock('@/hooks/useDefaultOwnerScope', () => ({ useDefaultOwnerScope: () => ({ isPartnerScope: false, defaultOwnerScope: 'organization' }) }));
 vi.mock('./AlertsTabStrip', () => ({ default: () => null }));
 import { fetchWithAuth } from '../../stores/auth';
@@ -54,7 +57,7 @@ describe('a test of a channel reads the lists again', () => {
     let answer!: (res: Response) => void;
     rails.channels = () => new Promise<Response>((resolve) => { answer = resolve; });
     const before = fetchMock.mock.calls.length;
-    fireEvent.click(screen.getByRole('button', { name: 'Test' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Test: / }));
     await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(before + 3));
     expect(screen.queryByText('Loading delivery settings…')).toBeNull();
     expect(search().value).toBe('chat');
@@ -67,7 +70,7 @@ describe('a test of a channel reads the lists again', () => {
     render(<DeliveryPage />);
     await screen.findByTestId('routing-row-r-1');
     rails.routing = () => json({}, 500);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Test' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Test: / })[0]!);
     expect(await screen.findByTestId('delivery-refresh-failed')).toHaveTextContent('may be out of date');
     expect(screen.getByTestId('routing-row-r-1')).toBeInTheDocument();
     rails.routing = () => json({ data: [{ ...rule, name: 'Day shift' }] });

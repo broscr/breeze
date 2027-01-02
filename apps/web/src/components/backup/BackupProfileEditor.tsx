@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, ArrowLeft } from "lucide-react";
 import type { HypervBackupMethod } from "@breeze/shared";
@@ -38,7 +38,7 @@ function SourceSection({
 }) {
   return (
     <div className="rounded-md border">
-      <div className="flex items-center justify-between px-4 py-3">
+      <div className="flex items-center justify-between gap-4 px-4 py-3">
         <div>
           <p className="text-sm font-medium">{title}</p>
           <p className="text-xs text-muted-foreground">{description}</p>
@@ -49,7 +49,7 @@ function SourceSection({
           aria-checked={enabled}
           aria-label={title}
           onClick={() => onToggle(!enabled)}
-          className={`relative inline-flex h-6 w-11 items-center rounded-full border transition focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${enabled ? "bg-emerald-500/80" : "bg-muted"}`}
+          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${enabled ? "bg-emerald-500/80" : "bg-muted"}`}
         >
           <span
             className={`inline-block h-5 w-5 rounded-full bg-white transition ${enabled ? "translate-x-5" : "translate-x-1"}`}
@@ -59,6 +59,19 @@ function SourceSection({
       {enabled && children && (
         <div className="space-y-4 border-t px-4 py-4">{children}</div>
       )}
+    </div>
+  );
+}
+
+/** A list with the field that adds to it, under the name they share. */
+function NamedList({ label, children }: { label: string; children: React.ReactNode }) {
+  const id = useId();
+  return (
+    <div role="group" aria-labelledby={id}>
+      <span id={id} className="text-xs font-medium text-muted-foreground">
+        {label}
+      </span>
+      <div className="mt-2">{children}</div>
     </div>
   );
 }
@@ -188,7 +201,7 @@ export function BackupProfileEditor({
   onClose,
   onSaved,
 }: BackupProfileEditorProps) {
-  useTranslation("backup");
+  const { t } = useTranslation(["backup", "settings"]);
   const editingId = profile?.id ?? null;
   const [stored] = useState<Draft>(() => profile
     ? {
@@ -220,7 +233,17 @@ export function BackupProfileEditor({
   }, []);
   const dirty = JSON.stringify(draft) !== JSON.stringify(stored);
   useUnsavedForm(dirty);
-  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving, onClose });
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty,
+    busy: saving,
+    onClose,
+    // This form is a page, not a window.
+    question: {
+      title: t("settings:discardChanges.title"),
+      message: t("settings:partnerSettingsPage.unsavedConfirm"),
+      confirmLabel: t("settings:discardChanges.confirm"),
+    },
+  });
 
   const updateSelections = <K extends keyof DraftSelections>(
     source: K,
@@ -262,7 +285,7 @@ export function BackupProfileEditor({
   };
 
   const handleSave = async () => {
-    if (!validate()) return;
+    if (saving || !validate()) return;
     setSaving(true);
     try {
       const body = editingId
@@ -361,10 +384,10 @@ export function BackupProfileEditor({
         {/* Ownership axis is create-only (immutable after, like every dual-axis table) */}
         {!editingId && (
           <div>
-            <label className="text-xs font-medium text-muted-foreground">
+            <span id="backup-profile-scope-label" className="text-xs font-medium text-muted-foreground">
               {i18n.t("backup:profiles.scopeLabel")}
-            </label>
-            <div className="mt-2 grid gap-3 sm:grid-cols-2">
+            </span>
+            <div role="radiogroup" aria-labelledby="backup-profile-scope-label" className="mt-2 grid gap-3 sm:grid-cols-2">
               {(
                 [
                   {
@@ -433,10 +456,7 @@ export function BackupProfileEditor({
           onToggle={(v) => updateSelections("file", { enabled: v })}
         >
           <div ref={(el) => { fieldErrorRefs.current.filePaths = el; }}>
-            <label className="text-xs font-medium text-muted-foreground">
-              {i18n.t("backup:profiles.pathsLabel")}
-            </label>
-            <div className="mt-2">
+            <NamedList label={i18n.t("backup:profiles.pathsLabel")}>
               <PathList
                 items={draft.selections.file.paths}
                 backupFolders
@@ -450,34 +470,31 @@ export function BackupProfileEditor({
                     paths: draft.selections.file.paths.filter((p) => p !== value),
                   })
                 }
+                inputLabel={i18n.t("backup:profiles.pathsLabel")}
                 placeholder={i18n.t("backup:profiles.pathsPlaceholder")}
                 emptyLabel={i18n.t("backup:profiles.noPaths")}
               />
-            </div>
+            </NamedList>
             <FieldError message={fieldErrors.filePaths} />
           </div>
-          <div>
-            <label className="text-xs font-medium text-muted-foreground">
-              {i18n.t("backup:profiles.excludesLabel")}
-            </label>
-            <div className="mt-2">
-              <PathList
-                items={draft.selections.file.excludes}
-                onAdd={(value) =>
-                  updateSelections("file", {
-                    excludes: [...draft.selections.file.excludes, value],
-                  })
-                }
-                onRemove={(value) =>
-                  updateSelections("file", {
-                    excludes: draft.selections.file.excludes.filter((p) => p !== value),
-                  })
-                }
-                placeholder={i18n.t("backup:profiles.excludesPlaceholder")}
-                emptyLabel={i18n.t("backup:profiles.noExcludes")}
-              />
-            </div>
-          </div>
+          <NamedList label={i18n.t("backup:profiles.excludesLabel")}>
+            <PathList
+              items={draft.selections.file.excludes}
+              onAdd={(value) =>
+                updateSelections("file", {
+                  excludes: [...draft.selections.file.excludes, value],
+                })
+              }
+              onRemove={(value) =>
+                updateSelections("file", {
+                  excludes: draft.selections.file.excludes.filter((p) => p !== value),
+                })
+              }
+              inputLabel={i18n.t("backup:profiles.excludesLabel")}
+              placeholder={i18n.t("backup:profiles.excludesPlaceholder")}
+              emptyLabel={i18n.t("backup:profiles.noExcludes")}
+            />
+          </NamedList>
         </SourceSection>
 
         <SourceSection
@@ -503,10 +520,11 @@ export function BackupProfileEditor({
           onToggle={(v) => updateSelections("mssql", { enabled: v })}
         >
           <div>
-            <label className="text-xs font-medium text-muted-foreground">
+            <label htmlFor="backup-profile-sql-type" className="text-xs font-medium text-muted-foreground">
               {i18n.t("backup:profiles.sqlBackupTypeLabel")}
             </label>
             <select
+              id="backup-profile-sql-type"
               value={draft.selections.mssql.backupType}
               onChange={(e) =>
                 updateSelections("mssql", { backupType: e.target.value })
@@ -520,33 +538,29 @@ export function BackupProfileEditor({
               <option value="log">{i18n.t("backup:profiles.sqlLog")}</option>
             </select>
           </div>
-          <div>
-            <label className="text-xs font-medium text-muted-foreground">
-              {i18n.t("backup:profiles.sqlExcludeDbLabel")}
-            </label>
-            <div className="mt-2">
-              <PathList
-                items={draft.selections.mssql.excludeDatabases}
-                onAdd={(value) =>
-                  updateSelections("mssql", {
-                    excludeDatabases: [
-                      ...draft.selections.mssql.excludeDatabases,
-                      value,
-                    ],
-                  })
-                }
-                onRemove={(value) =>
-                  updateSelections("mssql", {
-                    excludeDatabases: draft.selections.mssql.excludeDatabases.filter(
-                      (name) => name !== value,
-                    ),
-                  })
-                }
-                placeholder={i18n.t("backup:profiles.sqlExcludeDbPlaceholder")}
-                emptyLabel={i18n.t("backup:profiles.noExcludedDbs")}
-              />
-            </div>
-          </div>
+          <NamedList label={i18n.t("backup:profiles.sqlExcludeDbLabel")}>
+            <PathList
+              items={draft.selections.mssql.excludeDatabases}
+              onAdd={(value) =>
+                updateSelections("mssql", {
+                  excludeDatabases: [
+                    ...draft.selections.mssql.excludeDatabases,
+                    value,
+                  ],
+                })
+              }
+              onRemove={(value) =>
+                updateSelections("mssql", {
+                  excludeDatabases: draft.selections.mssql.excludeDatabases.filter(
+                    (name) => name !== value,
+                  ),
+                })
+              }
+              inputLabel={i18n.t("backup:profiles.sqlExcludeDbLabel")}
+              placeholder={i18n.t("backup:profiles.sqlExcludeDbPlaceholder")}
+              emptyLabel={i18n.t("backup:profiles.noExcludedDbs")}
+            />
+          </NamedList>
         </SourceSection>
 
         <SourceSection
@@ -561,30 +575,26 @@ export function BackupProfileEditor({
             consistencyType={draft.selections.hyperv.consistencyType}
             onChange={(patch) => updateSelections("hyperv", patch)}
           />
-          <div>
-            <label className="text-xs font-medium text-muted-foreground">
-              {i18n.t("backup:profiles.hypervExcludeVmsLabel")}
-            </label>
-            <div className="mt-2">
-              <PathList
-                items={draft.selections.hyperv.excludeVms}
-                onAdd={(value) =>
-                  updateSelections("hyperv", {
-                    excludeVms: [...draft.selections.hyperv.excludeVms, value],
-                  })
-                }
-                onRemove={(value) =>
-                  updateSelections("hyperv", {
-                    excludeVms: draft.selections.hyperv.excludeVms.filter(
-                      (name) => name !== value,
-                    ),
-                  })
-                }
-                placeholder={i18n.t("backup:profiles.hypervExcludeVmsPlaceholder")}
-                emptyLabel={i18n.t("backup:profiles.noExcludedVms")}
-              />
-            </div>
-          </div>
+          <NamedList label={i18n.t("backup:profiles.hypervExcludeVmsLabel")}>
+            <PathList
+              items={draft.selections.hyperv.excludeVms}
+              onAdd={(value) =>
+                updateSelections("hyperv", {
+                  excludeVms: [...draft.selections.hyperv.excludeVms, value],
+                })
+              }
+              onRemove={(value) =>
+                updateSelections("hyperv", {
+                  excludeVms: draft.selections.hyperv.excludeVms.filter(
+                    (name) => name !== value,
+                  ),
+                })
+              }
+              inputLabel={i18n.t("backup:profiles.hypervExcludeVmsLabel")}
+              placeholder={i18n.t("backup:profiles.hypervExcludeVmsPlaceholder")}
+              emptyLabel={i18n.t("backup:profiles.noExcludedVms")}
+            />
+          </NamedList>
         </SourceSection>
       </div>
 
@@ -599,8 +609,8 @@ export function BackupProfileEditor({
         <button
           type="button"
           onClick={() => void handleSave()}
-          disabled={saving}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:opacity-50"
+          aria-disabled={saving || undefined}
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           {saving && <Loader2 className="h-4 w-4 animate-spin" />}
           {i18n.t("common:actions.save")}

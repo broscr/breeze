@@ -5,6 +5,7 @@ import type { SendingDomainDnsRecordDto } from '@breeze/shared';
 
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 import { showToast } from '../../shared/Toast';
+import { expectReadable, PANE_BASES } from '../../../testUtils/themeContrast';
 import DnsRecordsTable from './DnsRecordsTable';
 
 const showToastMock = vi.mocked(showToast);
@@ -40,6 +41,14 @@ describe('DnsRecordsTable', () => {
     expect(screen.getByTestId('sending-domain-record-0-status').textContent).toBe('Verified');
     expect(screen.getByTestId('sending-domain-record-1-status').textContent).toBe('Pending');
     expect(screen.getByTestId('sending-domain-record-2-status').textContent).toBe('Failed');
+  });
+
+  it('shows each status in a colour that can be read in both themes', () => {
+    render(<DnsRecordsTable records={RECORDS} showPendingNote />);
+    RECORDS.forEach(({ status }, index) => {
+      expectReadable(status, screen.getByTestId(`sending-domain-record-${index}-status`).className, [], PANE_BASES);
+    });
+    expectReadable('headings', screen.getByTestId('sending-domains-records').querySelector('thead')!.className, [], PANE_BASES);
   });
 
   it('copies a record value and says so', async () => {
@@ -86,4 +95,13 @@ describe('DnsRecordsTable', () => {
     render(<DnsRecordsTable records={RECORDS} showPendingNote={false} />);
     expect(screen.queryByTestId('sending-domains-records-note')).toBeNull();
   });
+});
+
+it('names in each Copy button the record it copies', () => {
+  render(<DnsRecordsTable records={RECORDS} showPendingNote />);
+  expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
+    'Copy: CNAME resend._domainkey.mail.acme.test',
+    'Copy: TXT send.mail.acme.test',
+    'Copy: MX send.mail.acme.test',
+  ]);
 });

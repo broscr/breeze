@@ -1,8 +1,8 @@
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import '@/lib/i18n';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { AlertTriangle, Bot, Check, CheckCheck, Layers, Loader2, Search, ShieldCheck, X } from 'lucide-react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import {
   AI_AGENT_ACTING_KINDS,
   APPROVAL_BATCH_MAX,
@@ -36,17 +36,22 @@ import {
 import { loginPathWithNext } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
+import { markHistoryEntry } from '@/lib/replaceUrl';
+import { setHashParams, useHashParam } from '@/lib/useHashParam';
 import { useHashState } from '@/lib/useHashState';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { ActionError, runAction } from '@/lib/runAction';
 import { formatDateTime, formatRelativeTime as formatAge } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatRelativeTime } from '@/lib/utils';
 import { fetchAndApplyPreferences, fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useAiAgentsPolicyDecideGate } from '../../stores/featuresStore';
+import { useOrgStore } from '../../stores/orgStore';
 import ApprovalParameters from '../ai/ApprovalParameters';
 import ScriptProposalApprovalCard from '../ai/ScriptProposalApprovalCard';
 import RecentApprovals from './RecentApprovals';
 import { ApproverAssuranceNotice } from './ApproverAssuranceNotice';
+import { useApproverDeviceState } from './useApproverDeviceState';
 import { ApprovalMfaCodeField } from './ApprovalMfaCodeField';
 import { ApprovalReauthEntry, type ApprovalReauthMode } from './ApprovalReauthField';
 import {
@@ -70,6 +75,7 @@ import {
   buildSections,
   clusterByOrg,
   groupHostnameSummary,
+  groupIdentity,
   isExpired,
   isGroupable,
   matchesSearch,
@@ -79,12 +85,25 @@ import {
   type SortOrder,
 } from './approvalGrouping';
 import { approvalWispHandled } from './WispHandledLine';
+import { DeviceName, OrganizationName, TicketName } from './ApprovalNames';
+import { approvalToolName } from './approvalToolName';
+import {
+  dropRequestFromAddress,
+  loadedBefore,
+  loadedMark,
+  NO_ORGANIZATION,
+  orderFromParam,
+  orderInAddress,
+  orderToParam,
+  requestInAddress,
+} from './approvalsAddress';
 import CrossOrgBatchPanel from './CrossOrgBatchPanel';
 import DiagnosticAccessApprovalDetails, { isDiagnosticAccessApproval } from './DiagnosticAccessApprovalDetails';
 import OperatorPlanApprovalCard, { isOperatorPlanApproval, isOperatorPlanReadable } from './OperatorPlanApprovalCard';
 import ApprovalDeviceList from './ApprovalDeviceList';
 import { riskClass } from './riskClass';
 import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
+import { useListFocus } from '../shared/list/useListFocus';
 
 const LIVE_REFETCH_DEBOUNCE_MS = 750;
 /** WS is only a nudge; polling is the guarantee. useEventStream gives up
@@ -338,36 +357,12 @@ function rowErrorKind(result: BatchRowResult): DecisionErrorKind {
   return 'decisionFailed';
 }
 
-/**
- * W03 (#5612): `/approvals#proposal-<uuid>` deep-links to one AI script
- * proposal — the target of the script provenance panel's link and of
- * proposal notifications. Hash, not a query param (CLAUDE.md URL-state rule).
- * Returns null for any other hash.
- */
-function proposalIdFromHash(hash: string): string | undefined {
-  const m = /^#?proposal-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(hash);
-  return m ? m[1]! : undefined;
-}
-
-/**
- * Sweep G2-4 (#4192 follow-up): the AI run trace (`RunDetailPage`) links to
- * `/approvals#intent-<uuid>` for its "View approval" affordance. Same
- * hash-not-query-param convention as `proposalIdFromHash` above.
- */
-function intentIdFromHash(hash: string): string | undefined {
-  const m = /^#?intent-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(hash);
-  return m ? m[1]! : undefined;
-}
-
-/**
- * `/approvals#approval-<uuid>`: one approval request by its own id, for a row
- * with no intent (a chat tool approval the policy sent here). Same
- * hash-not-query-param convention as the two above.
- */
-function approvalIdFromHash(hash: string): string | undefined {
-  const m = /^#?approval-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(hash);
-  return m ? m[1]! : undefined;
-}
+// One request named by the address (see approvalsAddress.ts): a script proposal
+// (W03, #5612), an action intent (Sweep G2-4, #4192 follow-up), or an approval
+// request by its own id, for a row with no intent.
+const proposalIdFromHash = requestInAddress('proposal');
+const intentIdFromHash = requestInAddress('intent');
+const approvalIdFromHash = requestInAddress('approval');
 
 /** `GET /action-intents/:id/status` body (requester/approver-visible). */
 type IntentStatusView = {
@@ -401,6 +396,7 @@ async function readLinkedRequest(link: LinkedRequest): Promise<PendingApproval |
 const INTENT_HIGHLIGHT_DURATION_MS = 3000;
 
 export default function ApprovalsInbox() {
+  usePageHistory();
   // SSR-safe (#2421): starts null, adopts the hash post-mount, follows
   // hashchange — never read in a useState initializer.
   const [hashProposalId, setHashProposalId] = useHashState<string | null>(null, proposalIdFromHash);
@@ -426,9 +422,6 @@ export default function ApprovalsInbox() {
   hashIntentLatestRef.current = hashIntentId;
   const hashApprovalLatestRef = useRef<string | null>(null);
   hashApprovalLatestRef.current = hashApprovalId;
-  // Dismissing a deep-link notice also drops the hash (without a history
-  // entry), so a reload does not bring it back and the same link can be
-  // followed again. Both deep-link kinds share it.
   // The one waiting request a link named that is not among the rows read by
   // page: read by itself, kept in the list, and re-read with every refresh.
   const linkedRef = useRef<LinkedRequest | null>(null);
@@ -444,11 +437,14 @@ export default function ApprovalsInbox() {
     setLinkError(false);
     setLinkAttempt((n) => n + 1);
   };
+  // Dismissing a deep-link notice also takes the request out of the address
+  // (without a history entry), so a reload does not bring it back and the same
+  // link can be followed again. Every deep-link kind shares it.
   const clearDeepLinkHash = () => {
     linkedRef.current = null;
     setLinkError(false);
     hashApprovalHandledRef.current = null;
-    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+    dropRequestFromAddress();
     setHashProposalId(null);
     setHashIntentId(null);
     setHashApprovalId(null);
@@ -457,7 +453,7 @@ export default function ApprovalsInbox() {
   // Requester-visible status for a hashed intent that is not in the loaded
   // rows (e.g. an MCP-originated intent the requester cannot decide).
   const [intentStatus, setIntentStatus] = useState<IntentStatusView | null>(null);
-  const { t } = useTranslation('approvals');
+  const { t, i18n } = useTranslation('approvals');
   // A code field is offered only to an account the server takes an
   // authenticator-app code from (`totpEnrolled`, from GET /users/me). Others,
   // and an account not yet known, get copy that says how to get a second
@@ -485,6 +481,8 @@ export default function ApprovalsInbox() {
   // A SET, not a scalar: one batch decision holds every card in the group, and
   // each of those rows must render (and disable) as busy.
   const [decidingIds, setDecidingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const decidingRef = useRef(decidingIds);
+  decidingRef.current = decidingIds;
   /** The batch (per-org group or cross-org panel) currently in flight, by
    *  identity. A cross-org batch's ids cover whole per-org groups, so an
    *  "are all my members deciding?" test would light up those groups too. */
@@ -522,6 +520,18 @@ export default function ApprovalsInbox() {
   const [reauthIds, setReauthIds] = useState<ReadonlySet<string>>(() => new Set());
   // The re-auth mode a card's approver picked, when not the account default.
   const [reauthModes, setReauthModes] = useState<Record<string, ApprovalReauthMode>>({});
+  // What a screen reader is to hear of a decision, in a region that stays in the
+  // page. Only what no toast has said: those read themselves.
+  // `turn` draws the text anew, so that the same words are read a second time.
+  const [announced, setAnnounced] = useState<{ turn: number; kinds: readonly (DecisionErrorKind | GroupErrorKind)[] }>({ turn: 0, kinds: [] });
+  const announce = (...kinds: (DecisionErrorKind | GroupErrorKind)[]) =>
+    setAnnounced(({ turn }) => ({ turn: turn + 1, kinds }));
+  // Counts the decided batches of a group. Others can have come into the group
+  // meanwhile: its header is then drawn anew, so that the
+  // focus does not stay on an "Approve all" for requests nobody has read.
+  const [groupRounds, setGroupRounds] = useState<Record<string, number>>({});
+  const listRef = useRef<HTMLDivElement>(null);
+  useListFocus(listRef, t('title'));
   const [denyingId, setDenyingId] = useState<string | null>(null);
   const [denyReason, setDenyReason] = useState('');
   // W03 (#5612): which row's script-review disclosure is open, if any. The
@@ -561,12 +571,15 @@ export default function ApprovalsInbox() {
   const { can } = usePermissions();
   const graduationReadable =
     policyDecideGate.loaded && policyDecideGate.enabled && can('ai_agents', 'read');
+  const rowErrorsRef = useRef(rowErrors);
+  rowErrorsRef.current = rowErrors;
   const [alwaysAllowTarget, setAlwaysAllowTarget] = useState<{
     approval: PendingApproval;
     opKey: string;
     kind: AiAgentKind;
   } | null>(null);
   const [alwaysAllowBusy, setAlwaysAllowBusy] = useState(false);
+  const askedHeadingRef = useRef<HTMLElement | null>(null);
   // Ticking clock for live expiry countdowns (critique #3): `expiryLabel`
   // reads THIS instead of a fresh `Date.now()` so a card's remaining time —
   // and whether it has flipped to expired — updates every EXPIRY_TICK_MS
@@ -603,14 +616,23 @@ export default function ApprovalsInbox() {
   // currently loaded (`approvals`) — the server has no query params for
   // either today, and adding a per-keystroke round
   // trip for a filter this cheap would be worse than the honesty cost of
-  // "of N loaded" below. `orgFilter` stores `orgId ?? ''` (see
-  // `buildOrgOptions`); '' means "All organizations".
-  const [orgFilter, setOrgFilter] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
+  // "of N loaded" below. Both, and the order, are held by the address, so a
+  // reload, a copied link and Back from a record show the same list. `orgFilter`
+  // is an organization's id or NO_ORGANIZATION; '' means "All organizations".
+  const [orgFilter, setOrgParam] = useHashParam('org');
+  const [searchQuery, setSearchParam] = useHashParam('q');
   // The order is the server's (`sort=` on `/approvals/pending`): the first
   // page of "Expiring soonest" holds what expires first of everything waiting.
-  const [sortOrder, setSortOrder] = useState<SortOrder>('expiringSoonest');
-  const sortOrderRef = useRef<SortOrder>(sortOrder);
+  const [sortParam, setSortParam] = useHashParam('sort');
+  const sortOrder = orderFromParam(sortParam);
+  // The order that the list was last read in. Set from the address when the
+  // page mounts: the first render after the server's does not know it yet.
+  const sortOrderRef = useRef<SortOrder>('expiringSoonest');
+  // The order of the rows on screen, null until the list is there. A named
+  // request is looked for only in a list of the order that the address names.
+  const shownOrderRef = useRef<SortOrder | null>(null);
+  const organizations = useOrgStore((state) => state.organizations);
+  const ownPathRef = useRef<string | null>(null);
   // True while the list is read again in another order: the filter bar, and
   // the focus in it, stays.
   const [reordering, setReordering] = useState(false);
@@ -640,6 +662,16 @@ export default function ApprovalsInbox() {
     }
   }, []);
 
+  /** Says so when a read takes away the request that the focus is in. With
+   *  `moreWaiting` it can also have moved to a later page: then it is asked for. */
+  const tellWhenTaken = (rows: readonly PendingApproval[], moreWaiting: boolean) => {
+    const id = document.activeElement?.closest<HTMLElement>('article[data-focus-row]')?.dataset.focusRow;
+    // The person's own decision is told by its own answer.
+    if (!id || decidingRef.current.has(id) || rows.some((row) => row.id === id)) return;
+    if (!moreWaiting) announce('notWaiting');
+    else readLinkedRequest({ approvalId: id }).then((row) => { if (!row) announce('notWaiting'); }, () => {});
+  };
+
   const loadApprovals = useCallback(async (options?: { silent?: boolean; withCount?: boolean }) => {
     const version = ++listVersionRef.current;
     // Silent reloads (WS nudge, poll, reconnect, post-decision refresh) must
@@ -653,6 +685,9 @@ export default function ApprovalsInbox() {
     // reload (a decision was just made; the total just changed) pass
     // `withCount: true` explicitly. The poll/WS-nudge/reconnect paths do not.
     const withCount = options?.withCount ?? !silent;
+    // Nothing on screen yet: bring back what "Load more" had loaded in this
+    // history entry, also when a refresh is the first read that works.
+    const wanted = approvalsRef.current.length === 0 ? loadedBefore() : 0;
     if (!silent) {
       setLoading(true);
       setLoadError(false);
@@ -666,7 +701,7 @@ export default function ApprovalsInbox() {
       // clamped there too.
       const inPages = () => approvalsRef.current.filter((row) => row.id !== linkedExtraIdRef.current);
       const refreshLimit = Math.min(
-        Math.max(PAGE_SIZE, inPages().length),
+        Math.max(PAGE_SIZE, inPages().length, wanted),
         SERVER_PAGE_LIMIT_MAX,
       );
       const response = await fetchWithAuth(`/approvals/pending?limit=${refreshLimit}&sort=${sortOrderRef.current}`);
@@ -681,6 +716,18 @@ export default function ApprovalsInbox() {
         nextCursor?: string | null;
       };
       let rows = Array.isArray(body.approvals) ? body.approvals : [];
+      let cursor = typeof body.nextCursor === 'string' ? body.nextCursor : null;
+      while (cursor !== null && rows.length < wanted) {
+        const next = await fetchWithAuth(
+          `/approvals/pending?limit=${Math.min(wanted - rows.length, SERVER_PAGE_LIMIT_MAX)}&sort=${sortOrderRef.current}&cursor=${encodeURIComponent(cursor)}`,
+        ).then(async (res) => (res.ok ? ((await res.json()) as typeof body) : null)).catch(() => null);
+        if (version !== listVersionRef.current) return;
+        // The first page is there; the rest is still a "Load more" away.
+        if (!next) break;
+        const known = new Set(rows.map((row) => row.id));
+        rows = [...rows, ...(Array.isArray(next.approvals) ? next.approvals : []).filter((row) => !known.has(row.id))];
+        cursor = typeof next.nextCursor === 'string' ? next.nextCursor : null;
+      }
       let extraId: string | null = null;
       const link = linkedRef.current;
       if (link && !rows.some((row) => isLinkedRequest(row, link))) {
@@ -709,10 +756,12 @@ export default function ApprovalsInbox() {
         approvalsRef.current = merged;
         setApprovals(merged);
       } else {
+        tellWhenTaken(rows, cursor !== null);
         approvalsRef.current = rows;
         setApprovals(rows);
-        setNextCursor(typeof body.nextCursor === 'string' ? body.nextCursor : null);
+        setNextCursor(cursor);
       }
+      shownOrderRef.current = sortOrderRef.current;
       setLoadMoreError(false);
       setLoadError(false);
       setRefreshFailed(false);
@@ -738,17 +787,23 @@ export default function ApprovalsInbox() {
     await refreshCount();
   }, [refreshCount]);
 
-  const changeSortOrder = (next: SortOrder) => {
-    if (next === sortOrder) return;
+  const readInOrder = useCallback((next: SortOrder) => {
+    if (next === sortOrderRef.current) return;
     // The loaded pages belong to the old order: start again at the first
     // page of the new one.
     approvalsRef.current = [];
     setApprovals([]);
     setNextCursor(null);
+    shownOrderRef.current = null;
     sortOrderRef.current = next;
-    setSortOrder(next);
     setReordering(true);
     void loadApprovals();
+  }, [loadApprovals]);
+
+  const changeSortOrder = (next: SortOrder) => {
+    setSortParam(orderToParam(next));
+    markHistoryEntry(loadedMark(0));
+    readInOrder(next);
   };
 
   /** Fetches the next PAGE_SIZE rows after the last-loaded row and appends
@@ -780,6 +835,10 @@ export default function ApprovalsInbox() {
       approvalsRef.current = merged;
       setApprovals(merged);
       setNextCursor(typeof body.nextCursor === 'string' ? body.nextCursor : null);
+      // An answer that arrives after the person left must not mark the next page's entry.
+      if (window.location.pathname === ownPathRef.current) {
+        markHistoryEntry(loadedMark(merged.filter((row) => row.id !== linkedExtraIdRef.current).length));
+      }
     } catch {
       if (sortOrderRef.current === order) setLoadMoreError(true);
     } finally {
@@ -814,8 +873,47 @@ export default function ApprovalsInbox() {
   });
 
   useEffect(() => {
+    ownPathRef.current = window.location.pathname;
+    sortOrderRef.current = orderInAddress();
     void loadApprovals();
   }, [loadApprovals]);
+
+  // A followed link or Back: the request that the address names is shown again,
+  // also when it is the one from before. Ahead of everything that reads the
+  // address, hence `capture`. A link adds a history entry, which takes over how
+  // much is loaded.
+  useEffect(() => {
+    const onAddressChange = () => {
+      hashIntentHandledRef.current = null;
+      hashApprovalHandledRef.current = null;
+      const loaded = approvalsRef.current.filter((row) => row.id !== linkedExtraIdRef.current).length;
+      if (loaded > PAGE_SIZE && loadedBefore() === 0 && orderInAddress() === sortOrderRef.current) {
+        markHistoryEntry(loadedMark(loaded));
+      }
+    };
+    window.addEventListener('hashchange', onAddressChange, { capture: true });
+    return () => window.removeEventListener('hashchange', onAddressChange, { capture: true });
+  }, []);
+
+  // The address got another order by itself (a followed link, Back). On the way
+  // to another page it is no longer ours.
+  useEffect(() => {
+    if (window.location.pathname === ownPathRef.current) readInOrder(orderInAddress());
+  }, [sortOrder, readInOrder]);
+
+  /** Whether the filter and the search show this request. */
+  const isShown = (approval: PendingApproval, org = orgFilter, query = searchQuery): boolean =>
+    (org === '' || (approval.orgId ?? NO_ORGANIZATION) === org) && matchesSearch(approval, query.trim());
+
+  /** The person chose another filter or search. A request that the address names
+   *  and that it hides leaves the address: the list shown is what Back returns to. */
+  const chooseFilter = (next: { org?: string; query?: string }) => {
+    if (next.org !== undefined) setOrgParam(next.org);
+    if (next.query !== undefined) setSearchParam(next.query);
+    if ((!hashIntentId && !hashApprovalId) || intentGoneNotice || intentStatus) return;
+    const named = approvals.find((row) => (hashIntentId ? row.intentId === hashIntentId : row.id === hashApprovalId));
+    if (!named || !isShown(named, next.org, next.query)) clearDeepLinkHash();
+  };
 
   // Live expiry countdown (critique #3): ticks `now` so "Expires in N min"
   // and the expired/disabled card state stay honest between polls, instead
@@ -832,7 +930,7 @@ export default function ApprovalsInbox() {
   // confusing no-op deep link.
   useEffect(() => {
     // A failed load lists nothing: wait for a load that succeeds (Retry).
-    if (loading || loadError || !hashIntentId) return;
+    if (loading || loadError || !hashIntentId || shownOrderRef.current !== sortOrderRef.current) return;
     // A row that a refresh brings settles a link that could not be read.
     const arrived = linkError && approvals.some((approval) => approval.intentId === hashIntentId);
     if (hashIntentHandledRef.current === hashIntentId && !arrived) return;
@@ -869,12 +967,17 @@ export default function ApprovalsInbox() {
       return;
     }
     linkedRef.current = { intentId: hashIntentId };
+    if (!isShown(match)) {
+      // The request that a link names is shown, whatever else the address says.
+      hashIntentHandledRef.current = null;
+      setHashParams({ org: '', q: '' });
+      return;
+    }
     setHighlightedIntentId(hashIntentId);
     const intent = document.getElementById(`intent-${hashIntentId}`);
     if (intent) scrollWithinNearest(intent, { block: 'center', behavior: 'smooth' });
-    const timer = setTimeout(() => setHighlightedIntentId(null), INTENT_HIGHLIGHT_DURATION_MS);
-    return () => clearTimeout(timer);
-  }, [loading, loadError, hashIntentId, approvals, linkAttempt, linkError, showLinkedRequest]);
+    // isShown reads only orgFilter and searchQuery
+  }, [loading, loadError, hashIntentId, approvals, linkAttempt, linkError, showLinkedRequest, orgFilter, searchQuery]);
 
   // `#approval-<uuid>`: once the first load lands, scroll to and highlight
   // that request; a request no longer in the pending list gets the same
@@ -882,13 +985,14 @@ export default function ApprovalsInbox() {
   useEffect(() => {
     // A failed load lists nothing: wait for a load that succeeds (Retry)
     // rather than calling the request gone.
-    if (loading || loadError || !hashApprovalId) return;
+    if (loading || loadError || !hashApprovalId || shownOrderRef.current !== sortOrderRef.current) return;
     const arrived = linkError && approvals.some((approval) => approval.id === hashApprovalId);
     if (hashApprovalHandledRef.current === hashApprovalId && !arrived) return;
     hashApprovalHandledRef.current = hashApprovalId;
     setIntentGoneNotice(false);
     setLinkError(false);
-    if (!approvals.some((approval) => approval.id === hashApprovalId)) {
+    const match = approvals.find((approval) => approval.id === hashApprovalId);
+    if (!match) {
       const requestedId = hashApprovalId;
       const isLatest = () => hashApprovalLatestRef.current === requestedId;
       showLinkedRequest({ approvalId: requestedId }, isLatest).then(
@@ -903,13 +1007,28 @@ export default function ApprovalsInbox() {
       return;
     }
     linkedRef.current = { approvalId: hashApprovalId };
+    if (!isShown(match)) {
+      hashApprovalHandledRef.current = null;
+      setHashParams({ org: '', q: '' });
+      return;
+    }
     setHighlightedApprovalId(hashApprovalId);
     // The id is a validated uuid, so it is safe inside the selector.
     const row = document.querySelector<HTMLElement>(`[data-testid="approval-row-${hashApprovalId}"]`);
     if (row) scrollWithinNearest(row, { block: 'center', behavior: 'smooth' });
-    const timer = setTimeout(() => setHighlightedApprovalId(null), INTENT_HIGHLIGHT_DURATION_MS);
+    // isShown reads only orgFilter and searchQuery
+  }, [loading, loadError, hashApprovalId, approvals, linkAttempt, linkError, showLinkedRequest, orgFilter, searchQuery]);
+
+  // The mark around a named request goes after a moment. On its own, so that a
+  // refresh or a keystroke meanwhile does not stop the clock.
+  useEffect(() => {
+    if (!highlightedIntentId && !highlightedApprovalId) return undefined;
+    const timer = setTimeout(() => {
+      setHighlightedIntentId(null);
+      setHighlightedApprovalId(null);
+    }, INTENT_HIGHLIGHT_DURATION_MS);
     return () => clearTimeout(timer);
-  }, [loading, loadError, hashApprovalId, approvals, linkAttempt, linkError, showLinkedRequest]);
+  }, [highlightedIntentId, highlightedApprovalId]);
 
   // Drains `graduationQueueRef` ALWAYS_ALLOW_ORG_BATCH_SIZE orgs at a time.
   // Deliberately NOT scoped to any one effect's cleanup: a poll refresh, a WS
@@ -1013,8 +1132,10 @@ export default function ApprovalsInbox() {
   const groupIsDeciding = (group: Pick<ApprovalGroup, 'identity'>): boolean =>
     busy && decidingGroupIdentity === group.identity;
 
-  const setDecisionError = (id: string, kind: DecisionErrorKind) => {
+  /** `toasted`: a toast has read the reason out already. */
+  const setDecisionError = (id: string, kind: DecisionErrorKind, toasted = false) => {
     setRowErrors((current) => ({ ...current, [id]: kind }));
+    if (!toasted) announce(kind);
   };
 
   /**
@@ -1030,6 +1151,11 @@ export default function ApprovalsInbox() {
     if (reauthIds.has(approval.id)) return true;
     return approval.riskTier === 'critical' && knownApprovalScope(approval.approvalScope) !== 'supervised';
   };
+
+  /** An approve that stops without an approver device, after the password was typed for it. */
+  const needsDeviceFirst = (approval: PendingApproval): boolean =>
+    takesReauth(approval) && knownApprovalScope(approval.approvalScope) !== 'supervised';
+  const approverDevice = useApproverDeviceState(approvals.some(needsDeviceFirst));
 
   const reauthModeFor = (id: string): ApprovalReauthMode => {
     const picked = reauthModes[id];
@@ -1154,15 +1280,18 @@ export default function ApprovalsInbox() {
     void fetchAndApplyPreferences().then(() => {
       if (authenticatorCodeUsable(useAuthStore.getState().user) !== true) return;
       setCodeEntryIds((current) => withId(current, id));
+      if (rowErrorsRef.current[id] === 'mfaNoAuthenticator') announce('mfaRequired');
       setRowErrors((current) => (current[id] === 'mfaNoAuthenticator' ? { ...current, [id]: 'mfaRequired' } : current));
     });
   };
 
-  const setGroupError = (identity: string, kind: GroupErrorKind) => {
+  const setGroupError = (identity: string, kind: GroupErrorKind, toasted = false) => {
     setGroupErrors((current) => ({ ...current, [identity]: kind }));
+    if (!toasted) announce(kind);
   };
 
   const clearRowErrors = (ids: string[]) => {
+    announce();
     setRowErrors((current) => {
       const next = { ...current };
       for (const id of ids) delete next[id];
@@ -1179,9 +1308,9 @@ export default function ApprovalsInbox() {
     });
   };
 
-  /** Drops the rows the server actually decided. The per-row results ARE the
-   *  authority here, so a refetch (what the single-card path does) would be
-   *  both slower and less precise; the 30s poll reconciles anything else. */
+  /** Drops the rows the server actually decided: its answer IS the authority
+   *  here. A single decision reads the list again behind it; for a batch the
+   *  30s poll reconciles anything else. */
   const removeApprovals = (ids: ReadonlySet<string>) => {
     const next = approvalsRef.current.filter((approval) => !ids.has(approval.id));
     approvalsRef.current = next;
@@ -1221,8 +1350,9 @@ export default function ApprovalsInbox() {
     setDenyingGroupIdentity((current) => (current === identity ? null : identity));
   };
 
-  const openAlwaysAllow = (approval: PendingApproval, opKey: string, kind: AiAgentKind) => {
+  const openAlwaysAllow = (approval: PendingApproval, opKey: string, kind: AiAgentKind, heading: HTMLElement | null) => {
     if (busy) return;
+    askedHeadingRef.current = heading;
     setAlwaysAllowTarget({ approval, opKey, kind });
   };
 
@@ -1235,7 +1365,7 @@ export default function ApprovalsInbox() {
     opts?: { acknowledgedPatterns?: string[] },
   ) => {
     if (busy) return;
-    // The button's own `disabled` attribute is driven by the ticking `now`
+    // The button's own `aria-disabled` state is driven by the ticking `now`
     // state, which can lag reality by up to EXPIRY_TICK_MS (10s) — a card
     // can still read enabled, or even "Expires in 1 min", for a few seconds
     // after it has actually expired. Re-checking against a FRESH
@@ -1243,6 +1373,12 @@ export default function ApprovalsInbox() {
     // race instead of letting it round-trip to the server only to 410.
     if (isExpired(approval.expiresAt, Date.now())) {
       setDecisionError(approval.id, 'expired');
+      return;
+    }
+
+    // Also for the Approve of the open script proposal, which does not know of the device.
+    if (decision === 'approve' && needsDeviceFirst(approval) && approverDevice !== 'present') {
+      if (approverDevice === 'missing') setDecisionError(approval.id, 'noApproverDevice');
       return;
     }
 
@@ -1285,7 +1421,7 @@ export default function ApprovalsInbox() {
         if (codeSent) {
           if (secret?.kind === 'totp') markCodeSpent(approval.id);
         } else if (secret) restoreCode(approval.id, secret.value);
-        setDecisionError(approval.id, outcome === 'needs_device' ? 'noApproverDevice' : 'notSoleApprover');
+        setDecisionError(approval.id, outcome === 'needs_device' ? 'noApproverDevice' : 'notSoleApprover', outcome === 'not_sole_approver');
         return;
       }
       setDenyingId(null);
@@ -1306,6 +1442,9 @@ export default function ApprovalsInbox() {
           }),
         });
       }
+      // At once, so that the focus goes on and a read that fails does not leave
+      // a decided request with its buttons; the list is read behind it.
+      removeApprovals(new Set([approval.id]));
       await loadApprovals({ silent: true, withCount: true });
     } catch (err) {
       if (secret && !codeSent) restoreCode(approval.id, secret.value);
@@ -1316,7 +1455,7 @@ export default function ApprovalsInbox() {
       // Genuine session expiry — send the user to login the same way
       // loadApprovals does.
       if (kind === null) UNAUTHORIZED();
-      else setDecisionError(approval.id, kind);
+      else setDecisionError(approval.id, kind, err instanceof ActionError && kind !== 'reauthRequired');
       if (kind !== null && STALE_LIST_KINDS.has(kind)) await loadApprovals({ silent: true, withCount: true });
     } finally {
       setDecidingIds(new Set());
@@ -1333,7 +1472,9 @@ export default function ApprovalsInbox() {
    * promote after a successful approve must say so explicitly (the card is
    * already decided) rather than read as "the whole action failed".
    */
-  const notePressed = useDialogReturnFocus(alwaysAllowTarget !== null, alwaysAllowTarget !== null);
+  // Back to the button when the question closes. When the card is gone so is this
+  // heading, and `useListFocus` takes the focus to the next request.
+  const notePressed = useDialogReturnFocus(alwaysAllowTarget !== null, alwaysAllowTarget !== null, askedHeadingRef);
   const confirmAlwaysAllow = async () => {
     const target = alwaysAllowTarget;
     if (!target || alwaysAllowBusy) return;
@@ -1371,7 +1512,7 @@ export default function ApprovalsInbox() {
         if (codeSent) {
           if (secret?.kind === 'totp') markCodeSpent(target.approval.id);
         } else if (secret) restoreCode(target.approval.id, secret.value);
-        setDecisionError(target.approval.id, outcome === 'needs_device' ? 'noApproverDevice' : 'notSoleApprover');
+        setDecisionError(target.approval.id, outcome === 'needs_device' ? 'noApproverDevice' : 'notSoleApprover', outcome === 'not_sole_approver');
         return;
       }
 
@@ -1421,7 +1562,7 @@ export default function ApprovalsInbox() {
       if (secret && !codeSent) restoreCode(target.approval.id, secret.value);
       const kind = approveErrorKind(target.approval.id, err, codeSent, secret?.kind);
       if (kind === null) UNAUTHORIZED();
-      else setDecisionError(target.approval.id, kind);
+      else setDecisionError(target.approval.id, kind, err instanceof ActionError && kind !== 'reauthRequired');
       if (kind !== null && STALE_LIST_KINDS.has(kind)) {
         // The card says what happened, and its buttons wait for the read; the question does not.
         setAlwaysAllowBusy(false);
@@ -1491,12 +1632,16 @@ export default function ApprovalsInbox() {
         scope === 'cross_org'
           ? await decideIntentApprovalBatch(ids, decision, trimmedReason, 'cross_org')
           : await decideIntentApprovalBatch(ids, decision, trimmedReason);
+      // A denial has no ceremony: its refusal came from the server, in a toast. For
+      // an approval the answer does not tell which of the two refused; better
+      // twice than never.
+      const toasted = decision === 'deny';
       if (outcome.outcome === 'needs_device') {
-        setGroupError(group.identity, 'noApproverDevice');
+        setGroupError(group.identity, 'noApproverDevice', toasted);
         return;
       }
       if (outcome.outcome === 'batch_step_up') {
-        setGroupError(group.identity, 'batchStepUp');
+        setGroupError(group.identity, 'batchStepUp', toasted);
         return;
       }
       if (outcome.outcome === 'batch_not_homogeneous') {
@@ -1517,19 +1662,21 @@ export default function ApprovalsInbox() {
             for (const id of outcome.offending) next.add(id);
             return next;
           });
+          if (!toasted) announce('batchNotHomogeneous');
         } else if (outcome.offending.length > 0) {
           setRowErrors((current) => {
             const next = { ...current };
             for (const id of outcome.offending) next[id] = 'driftedFromBatch';
             return next;
           });
+          if (!toasted) announce('driftedFromBatch');
           setDriftedIds((current) => {
             const next = new Set(current);
             for (const id of outcome.offending) next.add(id);
             return next;
           });
         } else {
-          setGroupError(group.identity, 'batchNotHomogeneous');
+          setGroupError(group.identity, 'batchNotHomogeneous', toasted);
         }
         return;
       }
@@ -1538,15 +1685,15 @@ export default function ApprovalsInbox() {
       // server only answers `batch_too_large` on a stale bundle or a group
       // that grew between render and submit.
       if (outcome.outcome === 'batch_too_large') {
-        setGroupError(group.identity, 'batchTooLarge');
+        setGroupError(group.identity, 'batchTooLarge', toasted);
         return;
       }
       if (outcome.outcome === 'batch_scope_not_permitted') {
-        setGroupError(group.identity, 'batchScopeNotPermitted');
+        setGroupError(group.identity, 'batchScopeNotPermitted', toasted);
         return;
       }
       if (outcome.outcome === 'batch_mfa_required') {
-        setGroupError(group.identity, 'batchMfaRequired');
+        setGroupError(group.identity, 'batchMfaRequired', toasted);
         return;
       }
 
@@ -1576,8 +1723,13 @@ export default function ApprovalsInbox() {
           for (const id of needCode) failures[id] = 'mfaNoAuthenticator';
         }
         setRowErrors((current) => ({ ...current, ...failures }));
+        announce(...new Set(Object.values(failures)));
       }
       if (decided.size > 0) {
+        const unread = approvalsRef.current.some((row) => !ids.includes(row.id) && groupIdentity(row) === group.identity);
+        if (unread || Object.keys(failures).length === 0) {
+          setGroupRounds((current) => ({ ...current, [group.identity]: (current[group.identity] ?? 0) + 1 }));
+        }
         removeApprovals(decided);
         // Paper cut: `removeApprovals` above only shrinks the VISIBLE list.
         // Unlike the single-card `decide()` path (which refreshes via
@@ -1608,19 +1760,28 @@ export default function ApprovalsInbox() {
     } catch (err) {
       const kind = classifyDecideError(err);
       if (kind === null) UNAUTHORIZED();
-      else setGroupError(group.identity, kind);
+      else setGroupError(group.identity, kind, err instanceof ActionError);
     } finally {
       setDecidingIds(new Set());
       setDecidingGroupIdentity(null);
     }
   };
 
+  /** What a button of a card is about. Two cards can ask for the same action, so
+   *  the device and the organization are in it. */
+  const requestTitle = (approval: PendingApproval) =>
+    [approval.actionLabel, approval.targetDevice?.hostname, approval.orgName ?? t('unknownOrganization')]
+      .filter(Boolean)
+      .join(', ');
+
   /** One approval card. Extracted so a grouped section and a standalone row
    *  render the exact same card — a group must never quietly get a different
    *  affordance from the card it collects. */
   const renderRow = (approval: PendingApproval) => {
+    const title = requestTitle(approval);
     const isDeciding = decidingIds.has(approval.id);
     const rowError = rowErrors[approval.id];
+    const rowErrorId = rowError ? `approval-error-${approval.id}` : undefined;
     const alwaysAllow = alwaysAllowTargetFor(
       approval,
       approval.orgId !== null ? orgGraduation.get(approval.orgId) : undefined,
@@ -1637,8 +1798,13 @@ export default function ApprovalsInbox() {
     // #13133: the critical re-auth field (or, for an account with nothing to
     // re-authenticate with, the notice that says how to get a factor).
     const reauthEntry = takesReauth(approval);
+    // A person without an approver device is told so before a password is asked for.
+    const deviceState = needsDeviceFirst(approval) ? approverDevice : 'present';
+    // After a press the same sentence stands there as the error, once.
+    const deviceMissingId = deviceState === 'missing' && rowError !== 'noApproverDevice' ? `approval-device-missing-${approval.id}` : undefined;
     const approveDisabled =
       actionsDisabled ||
+      deviceState !== 'present' ||
       ((takesCode || reauthEntry) && !codeValues[approval.id]?.trim()) ||
       (isOperatorPlanApproval(approval.actionToolName) && !isOperatorPlanReadable(approval.actionArguments));
     // W03 (#5612): only a run_script row fanned out from a proposal carries
@@ -1647,6 +1813,14 @@ export default function ApprovalsInbox() {
       approval.actionToolName === 'run_script' && typeof approval.actionArguments?.proposalId === 'string'
         ? (approval.actionArguments.proposalId as string)
         : null;
+    // Enter in the password or code field is the row's Approve: not where that one is
+    // left out for the ticks of the open proposal, and not again for a key held down.
+    const approveOnEnter = (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.key !== 'Enter' || event.repeat || !(event.target instanceof HTMLInputElement)) return;
+      // The Enter that confirms a text being composed (Safari: key code 229 only).
+      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+      if (!approveDisabled && reviewOpenId !== approval.id) void decide(approval, 'approve');
+    };
     // Sweep G2-4: the anchor a `#intent-<uuid>` deep link (RunDetailPage's
     // "View approval" trace link) targets, and the transient ring-highlight
     // once it's scrolled into view.
@@ -1661,28 +1835,41 @@ export default function ApprovalsInbox() {
           isHighlighted ? 'ring-2 ring-primary ring-inset' : ''
         }`}
         data-testid={`approval-row-${approval.id}`}
+        data-focus-row={approval.id}
       >
         <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div className="min-w-0 flex-1">
             {/* Critique #1: the org name is the first line of every card —
                 two orgs' identically-named actions must never look alike. */}
             <p
+              id={`approval-org-${approval.id}`}
               className="text-xs font-medium text-muted-foreground"
               data-testid={`approval-org-${approval.id}`}
             >
-              {approval.orgName ?? t('unknownOrganization')}
+              <OrganizationName
+                id={approval.orgName ? approval.orgId : null}
+                name={approval.orgName ?? t('unknownOrganization')}
+              />
             </p>
             {approval.ticket && (
-              <a
-                href={`/tickets/${encodeURIComponent(approval.ticket.id)}`}
-                className="text-xs font-medium text-primary underline"
-                data-testid="approval-ticket-link"
-              >
-                {t('ticketLink', { number: approval.ticket.number ?? approval.ticket.id.slice(0, 8) })}
-              </a>
+              <p className="text-xs font-medium">
+                <TicketName
+                  id={approval.ticket.id}
+                  name={t('ticketLink', { number: approval.ticket.number ?? approval.ticket.id.slice(0, 8) })}
+                  testId="approval-ticket-link"
+                />
+              </p>
             )}
             <div className="mt-0.5 flex flex-wrap items-center gap-2">
-              <h2 className="min-w-0 break-words text-base font-semibold text-foreground">
+              {/* Where the focus goes after a decision: never to a button, so
+                  that one more Enter decides nothing nobody has read. */}
+              <h2
+                id={`approval-title-${approval.id}`}
+                tabIndex={-1}
+                data-focus-first=""
+                aria-describedby={`approval-org-${approval.id}${approval.targetDevice ? ` approval-target-device-${approval.id}` : ''}`}
+                className="min-w-0 break-words text-base font-semibold text-foreground"
+              >
                 {approval.actionLabel}
               </h2>
               <span
@@ -1738,10 +1925,15 @@ export default function ApprovalsInbox() {
               // action, so the hostname is the ONLY thing that tells the
               // approver which machine each row is about.
               <p
+                id={`approval-target-device-${approval.id}`}
                 className="mt-1 text-sm text-muted-foreground"
                 data-testid={`approval-target-device-${approval.id}`}
               >
-                {t('targetDevice', { hostname: approval.targetDevice.hostname })}
+                <Trans
+                  t={t}
+                  i18nKey="targetDevice"
+                  components={{ device: <DeviceName id={approval.targetDevice.id} name={approval.targetDevice.hostname} /> }}
+                />
               </p>
             )}
             {isDiagnosticAccessApproval(approval.actionToolName) ? (
@@ -1784,6 +1976,8 @@ export default function ApprovalsInbox() {
               <div className="mt-3">
                 <button
                   type="button"
+                  id={`approval-script-review-${approval.id}`}
+                  aria-labelledby={`approval-script-review-${approval.id} approval-title-${approval.id}`}
                   data-testid={`approval-script-review-toggle-${approval.id}`}
                   aria-expanded={reviewOpenId === approval.id}
                   onClick={() => setReviewOpenId((cur) => (cur === approval.id ? null : approval.id))}
@@ -1797,6 +1991,7 @@ export default function ApprovalsInbox() {
                 {reviewOpenId === approval.id && (
                   <ScriptProposalApprovalCard
                     proposalId={proposalId}
+                    requestTitle={title}
                     onApprove={(acknowledgedPatterns) =>
                       void decide(approval, 'approve', undefined, { acknowledgedPatterns })
                     }
@@ -1855,9 +2050,16 @@ export default function ApprovalsInbox() {
                 <div className="mt-2 flex justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => setDenyingId(null)}
-                    disabled={isDeciding}
-                    className="inline-flex h-9 items-center rounded-lg border px-3 text-sm font-medium transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={() => {
+                      if (isDeciding) return;
+                      // This form goes; the button that opened it stays. With the script
+                      // proposal open that one is in the proposal, under its heading button.
+                      (document.getElementById(`approval-deny-button-${approval.id}`)
+                        ?? document.getElementById(`approval-script-review-${approval.id}`))?.focus();
+                      setDenyingId(null);
+                    }}
+                    aria-disabled={isDeciding}
+                    className="inline-flex h-9 items-center rounded-lg border px-3 text-sm font-medium transition-colors hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                     data-testid={`approval-deny-cancel-${approval.id}`}
                   >
                     {t('cancel')}
@@ -1865,8 +2067,11 @@ export default function ApprovalsInbox() {
                   <button
                     type="button"
                     onClick={() => void decide(approval, 'deny', denyReason)}
-                    disabled={isDeciding}
-                    className="inline-flex h-9 items-center gap-2 rounded-lg bg-destructive px-3 text-sm font-medium text-destructive-foreground transition-colors hover:bg-destructive/90 disabled:cursor-not-allowed disabled:opacity-50"
+                    aria-disabled={busy}
+                    aria-busy={isDeciding}
+                    aria-label={t('confirmDenyNamed', { title })}
+                    aria-describedby={rowErrorId}
+                    className="inline-flex h-9 items-center gap-2 rounded-lg bg-destructive px-3 text-sm font-medium text-destructive-foreground transition-colors hover:bg-destructive/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                     data-testid={`approval-deny-confirm-${approval.id}`}
                   >
                     {isDeciding && (
@@ -1880,8 +2085,8 @@ export default function ApprovalsInbox() {
             {rowError && (
               <div
                 className="mt-3 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                id={rowErrorId}
                 data-testid={`approval-error-${approval.id}`}
-                role="alert"
               >
                 {t(/* i18n-dynamic */ `errors.${rowError}`)}
                 {rowError === 'noApproverDevice' && (
@@ -1892,79 +2097,104 @@ export default function ApprovalsInbox() {
                 )}
               </div>
             )}
-            {takesCode && (
-              <ApprovalMfaCodeField
-                approvalId={approval.id}
-                value={codeValues[approval.id] ?? ''}
-                spent={codeSpentIds.has(approval.id)}
-                disabled={actionsDisabled}
-                onChange={(value) => setCodeValues((current) => ({ ...current, [approval.id]: value }))}
-              />
+            {deviceMissingId && (
+              <p id={deviceMissingId} className="mt-3 text-sm text-muted-foreground" data-testid={deviceMissingId}>
+                {t('errors.noApproverDevice')} <RegisterApproverDeviceLink />
+              </p>
             )}
-            {reauthEntry && (
-              <ApprovalReauthEntry
-                approvalId={approval.id}
-                mode={reauthModeFor(approval.id)}
-                modes={reauthModesAvailable}
-                value={codeValues[approval.id] ?? ''}
-                disabled={actionsDisabled}
-                onChange={(value) => setCodeValues((current) => ({ ...current, [approval.id]: value }))}
-                onModeChange={(mode) => {
-                  setReauthModes((current) => ({ ...current, [approval.id]: mode }));
-                  // A password must never land in the code field, or the reverse.
-                  setCodeValues((current) => {
-                    if (!(approval.id in current)) return current;
-                    const next = { ...current };
-                    delete next[approval.id];
-                    return next;
-                  });
-                }}
-              />
-            )}
+            <div onKeyDown={approveOnEnter}>
+              {takesCode && (
+                <ApprovalMfaCodeField
+                  approvalId={approval.id}
+                  value={codeValues[approval.id] ?? ''}
+                  spent={codeSpentIds.has(approval.id)}
+                  disabled={actionsDisabled}
+                  onChange={(value) => setCodeValues((current) => ({ ...current, [approval.id]: value }))}
+                />
+              )}
+              {reauthEntry && (deviceState === 'present' || reauthUnavailable) && (
+                <ApprovalReauthEntry
+                  approvalId={approval.id}
+                  mode={reauthModeFor(approval.id)}
+                  modes={reauthModesAvailable}
+                  value={codeValues[approval.id] ?? ''}
+                  disabled={actionsDisabled}
+                  onChange={(value) => setCodeValues((current) => ({ ...current, [approval.id]: value }))}
+                  onModeChange={(mode) => {
+                    setReauthModes((current) => ({ ...current, [approval.id]: mode }));
+                    // A password must never land in the code field, or the reverse.
+                    setCodeValues((current) => {
+                      if (!(approval.id in current)) return current;
+                      const next = { ...current };
+                      delete next[approval.id];
+                      return next;
+                    });
+                  }}
+                />
+              )}
+            </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 md:pt-0.5">
-            <button
-              type="button"
-              onClick={() => openDenyForm(approval.id)}
-              disabled={actionsDisabled}
-              aria-expanded={denyingId === approval.id}
-              className="inline-flex h-10 items-center gap-2 rounded-lg border px-4 text-sm font-medium transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-              data-testid={`approval-deny-${approval.id}`}
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-              {t('deny')}
-            </button>
-            <button
-              type="button"
-              onClick={() => void decide(approval, 'approve')}
-              disabled={approveDisabled}
-              // emerald-600 + white text is only ~3.8:1 (fails AA); emerald-700
-              // clears 4.5:1 in both themes (this button carries no dark:
-              // override — it is a solid fill, unaffected by page theme).
-              className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-medium text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
-              data-testid={`approval-approve-${approval.id}`}
-            >
-              {isDeciding ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Check className="h-4 w-4" aria-hidden="true" />
-              )}
-              {isDeciding ? t('deciding') : t('approve')}
-            </button>
-            {alwaysAllow && (
+          {/* While the script proposal is open its own buttons decide: they ask for the ticks. */}
+          {reviewOpenId !== approval.id && (
+            <div className="flex shrink-0 items-center gap-2 md:pt-0.5">
               <button
                 type="button"
-                onClick={() => openAlwaysAllow(approval, alwaysAllow.opKey, alwaysAllow.kind)}
-                disabled={approveDisabled}
-                className="inline-flex h-10 items-center gap-2 rounded-lg border border-emerald-600 px-3 text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
-                data-testid={`approval-always-allow-${approval.id}`}
+                id={`approval-deny-button-${approval.id}`}
+                onClick={() => {
+                  if (!actionsDisabled) openDenyForm(approval.id);
+                }}
+                aria-disabled={actionsDisabled}
+                aria-label={t('denyNamed', { title })}
+                aria-expanded={denyingId === approval.id}
+                className="inline-flex h-10 items-center gap-2 rounded-lg border px-4 text-sm font-medium transition-colors hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                data-testid={`approval-deny-${approval.id}`}
               >
-                <CheckCheck className="h-4 w-4" aria-hidden="true" />
-                {t('alwaysAllow.button')}
+                <X className="h-4 w-4" aria-hidden="true" />
+                {t('deny')}
               </button>
-            )}
-          </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!approveDisabled) void decide(approval, 'approve');
+                }}
+                // Not `disabled`: that would drop the focus while it decides, and
+                // after a refusal that asks for a code first.
+                aria-disabled={approveDisabled}
+                aria-busy={isDeciding}
+                aria-label={t('approveNamed', { title })}
+                aria-describedby={deviceMissingId ?? rowErrorId}
+                // emerald-600 + white text is only ~3.8:1 (fails AA); emerald-700
+                // clears 4.5:1 in both themes (this button carries no dark:
+                // override — it is a solid fill, unaffected by page theme).
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-medium text-white transition-colors hover:bg-emerald-800 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                data-testid={`approval-approve-${approval.id}`}
+              >
+                {isDeciding ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Check className="h-4 w-4" aria-hidden="true" />
+                )}
+                {isDeciding ? t('deciding') : t('approve')}
+              </button>
+              {alwaysAllow && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (approveDisabled) return;
+                    openAlwaysAllow(approval, alwaysAllow.opKey, alwaysAllow.kind, document.getElementById(`approval-title-${approval.id}`));
+                  }}
+                  aria-disabled={approveDisabled}
+                  aria-label={t('alwaysAllow.buttonNamed', { title })}
+                  className="inline-flex h-10 items-center gap-2 rounded-lg border border-emerald-600 px-3 text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
+                  data-testid={`approval-always-allow-${approval.id}`}
+                >
+                  <CheckCheck className="h-4 w-4" aria-hidden="true" />
+                  {t('alwaysAllow.button')}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </article>
     );
@@ -1976,11 +2206,18 @@ export default function ApprovalsInbox() {
   // loaded right now — never a fresh fetch, hence the honest "of N loaded"
   // copy on `filterSummary` below rather than reusing the server-authoritative
   // `pagination.showing` copy.
-  const orgOptions = buildOrgOptions(approvals, t('unknownOrganization'));
+  const orgOptions = buildOrgOptions(approvals, t('unknownOrganization'))
+    .map((option) => ({ ...option, key: option.key || NO_ORGANIZATION }));
+  // A filter in force is always named, also when none of its requests is loaded.
+  if (orgFilter !== '' && !orgOptions.some((option) => option.key === orgFilter)) {
+    orgOptions.push({
+      key: orgFilter,
+      name: organizations.find((organization) => organization.id === orgFilter)?.name ?? t('unknownOrganization'),
+      count: 0,
+    });
+  }
   const hasActiveFilters = orgFilter !== '' || searchQuery.trim() !== '';
-  const filteredApprovals = approvals
-    .filter((approval) => orgFilter === '' || (approval.orgId ?? '') === orgFilter)
-    .filter((approval) => matchesSearch(approval, searchQuery.trim()));
+  const filteredApprovals = approvals.filter((approval) => isShown(approval));
   // W03b (owner ruling): once policy has won, Pending lists no Wisp row (the
   // read-only entry lives in Recent). If a row carrying `wispHandled` ever
   // arrives, it is dropped here rather than offered for approval.
@@ -1996,10 +2233,18 @@ export default function ApprovalsInbox() {
   // Rows are searched and filtered here, so only the loaded ones are.
   const moreWaiting = nextCursor !== null;
   const loadedCount = formatNumber(approvals.length);
+  const groupTitle = (group: ApprovalGroup) =>
+    [approvalToolName(t, i18n, group), group.members[0]?.orgName ?? t('unknownOrganization')].join(', ');
+  const groupErrorId = (group: ApprovalGroup) =>
+    groupErrors[group.identity] ? `approval-group-error-${group.testKey}` : undefined;
   const headerOrg = orgScope.scope === 'org' ? orgScope.org : null;
+  /** Only the filters go: the request that the address names was not followed again. */
   const clearFilters = () => {
-    setOrgFilter('');
-    setSearchQuery('');
+    const intent = hashIntentHandledRef.current;
+    const approval = hashApprovalHandledRef.current;
+    setHashParams({ org: '', q: '' });
+    hashIntentHandledRef.current = intent;
+    hashApprovalHandledRef.current = approval;
   };
 
   return (
@@ -2010,6 +2255,14 @@ export default function ApprovalsInbox() {
         title={t('title')}
         description={t('description')}
       />
+
+      <p role="alert" className="sr-only" data-testid="approvals-announcement">
+        {announced.kinds.length > 0 && (
+          <span key={announced.turn}>
+            {announced.kinds.map((kind) => t(/* i18n-dynamic */ `errors.${kind}`)).join(' ')}
+          </span>
+        )}
+      </p>
 
       <ApproverAssuranceNotice />
 
@@ -2107,7 +2360,7 @@ export default function ApprovalsInbox() {
             <button
               type="button"
               onClick={() => {
-                setOrgFilter(headerOrg.id);
+                chooseFilter({ org: headerOrg.id });
                 // This line goes away; the filter that was set is the place to go on.
                 document.getElementById('approvals-filter-org')?.focus();
               }}
@@ -2119,389 +2372,423 @@ export default function ApprovalsInbox() {
         </p>
       )}
 
-      {!loadError && (reordering || (!loading && approvals.length > 0)) && (
-        <div
-          className="flex flex-col gap-3 rounded-xl border bg-card px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
-          data-testid="approvals-filters"
-        >
-          <div className="flex flex-1 flex-wrap items-center gap-2">
-            <label className="sr-only" htmlFor="approvals-filter-org">
-              {t('filters.orgLabel')}
-            </label>
-            <select
-              id="approvals-filter-org"
-              value={orgFilter}
-              onChange={(event) => setOrgFilter(event.target.value)}
-              className="h-9 max-w-full rounded-lg border bg-background px-2 text-sm"
-              data-testid="approvals-filter-org"
-            >
-              <option value="">{moreWaiting
-                ? t('filters.allOrganizationsLoaded', { formatted: loadedCount })
-                : t('filters.allOrganizations', { count: approvals.length })}</option>
-              {orgOptions.map((option) => (
-                <option key={option.key} value={option.key}>
-                  {moreWaiting
-                    ? t('filters.orgOptionLoaded', { name: option.name, formatted: formatNumber(option.count) })
-                    : t('filters.orgOption', { name: option.name, count: option.count })}
-                </option>
-              ))}
-            </select>
+      <div ref={listRef} className="space-y-6">
+        {!loadError && (reordering || (!loading && approvals.length > 0)) && (
+          <div
+            className="flex flex-col gap-3 rounded-xl border bg-card px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
+            data-testid="approvals-filters"
+          >
+            <div className="flex flex-1 flex-wrap items-center gap-2">
+              <label className="sr-only" htmlFor="approvals-filter-org">
+                {t('filters.orgLabel')}
+              </label>
+              <select
+                id="approvals-filter-org"
+                value={orgFilter}
+                onChange={(event) => chooseFilter({ org: event.target.value })}
+                className="h-9 max-w-full rounded-lg border bg-background px-2 text-sm"
+                data-testid="approvals-filter-org"
+              >
+                <option value="">{moreWaiting
+                  ? t('filters.allOrganizationsLoaded', { formatted: loadedCount })
+                  : t('filters.allOrganizations', { count: approvals.length })}</option>
+                {orgOptions.map((option) => (
+                  <option key={option.key} value={option.key}>
+                    {moreWaiting
+                      ? t('filters.orgOptionLoaded', { name: option.name, formatted: formatNumber(option.count) })
+                      : t('filters.orgOption', { name: option.name, count: option.count })}
+                  </option>
+                ))}
+              </select>
 
-            <label className="sr-only" htmlFor="approvals-filter-search">
-              {t('filters.searchLabel')}
-            </label>
-            <div className="relative w-full sm:w-auto sm:min-w-48 sm:max-w-xs sm:flex-1">
-              <Search
-                className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <input
-                id="approvals-filter-search"
-                type="search"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder={t('filters.searchPlaceholder')}
-                className="h-9 w-full rounded-lg border bg-background pl-8 pr-3 text-sm"
-                data-testid="approvals-filter-search"
-              />
+              <label className="sr-only" htmlFor="approvals-filter-search">
+                {t('filters.searchLabel')}
+              </label>
+              <div className="relative w-full sm:w-auto sm:min-w-48 sm:max-w-xs sm:flex-1">
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <input
+                  id="approvals-filter-search"
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => chooseFilter({ query: event.target.value })}
+                  placeholder={t('filters.searchPlaceholder')}
+                  className="h-9 w-full rounded-lg border bg-background pl-8 pr-3 text-sm"
+                  data-testid="approvals-filter-search"
+                />
+              </div>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="text-sm font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                  data-testid="approvals-clear-filters"
+                >
+                  {t('filters.clearFilters')}
+                </button>
+              )}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              <div
+                className="flex items-center gap-1 rounded-md border p-1"
+                role="group"
+                aria-label={t('filters.sortLabel')}
+              >
+                {(['expiringSoonest', 'newest'] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => changeSortOrder(value)}
+                    aria-pressed={sortOrder === value}
+                    className={`rounded px-2.5 py-1 text-sm ${
+                      sortOrder === value
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                    }`}
+                    data-testid={`approvals-sort-${value === 'expiringSoonest' ? 'expiring' : 'newest'}`}
+                  >
+                    {value === 'expiringSoonest' ? t('filters.sortExpiringSoonest') : t('filters.sortNewest')}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {hasActiveFilters && (
+              <p
+                className="w-full text-xs text-muted-foreground sm:w-auto"
+                data-testid="approvals-filter-summary"
+              >
+                {t('filters.showingLoaded', {
+                  shown: filteredApprovals.length,
+                  loaded: approvals.length,
+                })}
+                {moreWaiting && (
+                  <span className="block" data-testid="approvals-loaded-only">
+                    {t('filters.loadedOnly', { loaded: loadedCount })}
+                  </span>
+                )}
+              </p>
+            )}
+          </div>
+        )}
+
+        {loading ? (
+          <div
+            className="rounded-xl border bg-card px-5 py-10 text-center"
+            data-testid="approvals-loading"
+          >
+            <Loader2 className="mx-auto h-6 w-6 animate-spin text-muted-foreground" />
+            <p className="mt-3 text-sm text-muted-foreground">{t('loading')}</p>
+          </div>
+        ) : loadError ? (
+          <div
+            className="flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-5 py-4 text-destructive"
+            data-testid="approvals-error"
+            role="alert"
+          >
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+            <div className="space-y-2">
+              <p className="text-sm font-medium">{t('loadError')}</p>
+              <button
+                type="button"
+                className="text-sm font-medium underline underline-offset-4"
+                onClick={() => void loadApprovals()}
+              >
+                {t('retry')}
+              </button>
+            </div>
+          </div>
+        ) : approvals.length === 0 ? (
+          <EmptyState
+            testId="approvals-empty"
+            icon={<ShieldCheck className="h-7 w-7" />}
+            title={t('empty.title')}
+            description={t('empty.description')}
+            headingLevel={2}
+          />
+        ) : filteredApprovals.length === 0 ? (
+          // Every currently-loaded row was filtered out — distinct from the
+          // true empty inbox above, and it must not read as one: nothing
+          // vanished, the filters are just narrower than what's on screen.
+          <EmptyState
+            testId="approvals-filtered-empty"
+            icon={<Search className="h-7 w-7" />}
+            title={t('filters.noMatches.title')}
+            description={moreWaiting
+              ? t('filters.noMatches.descriptionLoaded', { loaded: loadedCount })
+              : t('filters.noMatches.description')}
+            action={
               <button
                 type="button"
                 onClick={clearFilters}
-                className="text-sm font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
-                data-testid="approvals-clear-filters"
+                className="inline-flex h-10 items-center rounded-lg border px-4 text-sm font-medium transition-colors hover:bg-muted"
+                data-testid="approvals-filtered-empty-clear"
               >
                 {t('filters.clearFilters')}
               </button>
+            }
+            headingLevel={2}
+          />
+        ) : (
+          // `data-focus-row` tells `useListFocus` the place of what has the focus.
+          // What stands over the requests carries the id of the first one under
+          // it: when it goes, the focus goes there, and the count stays right
+          // when a group falls apart.
+          <div className="space-y-6" data-focus-row={visibleRows[0]?.id}>
+            {/* Cross-org batches sit ABOVE the org-first list rather than inside it:
+                org stays the outermost grouping of the list itself. */}
+            {crossOrgGroups.length > 0 && (
+              <div className="space-y-3" data-testid="cross-org-batches">
+                {crossOrgGroups.map((group) => (
+                  <CrossOrgBatchPanel
+                    key={`${group.identity}-${groupRounds[group.identity] ?? 0}`}
+                    group={group}
+                    busy={busy}
+                    deciding={groupIsDeciding(group)}
+                    error={groupErrors[group.identity]}
+                    onDecide={(frozen, decision, reason) =>
+                      decideGroup(frozen, decision, reason, 'cross_org')
+                    }
+                  />
+                ))}
+              </div>
+            )}
+
+            <div className="overflow-hidden rounded-xl border bg-card">
+              {visibleSections.map((section) =>
+                section.kind === 'row' ? (
+                  renderRow(section.approval)
+                ) : (
+                  <section
+                    key={`group-${section.group.identity}-${groupRounds[section.group.identity] ?? 0}`}
+                    // Its header belongs to its first request: see `data-focus-row` above.
+                    data-focus-row={section.group.members[0]?.id}
+                    className="border-b last:border-b-0"
+                    data-testid={`approval-group-${section.group.testKey}`}
+                  >
+                    <div className="flex flex-col gap-3 border-b bg-muted/40 px-5 py-3 md:flex-row md:items-center md:justify-between">
+                      <div className="min-w-0">
+                        {/* Critique #1: same disambiguation as the card — a group
+                            header is the ONE place two different orgs' identical
+                            (tool, action) pairs could otherwise look alike. */}
+                        <p
+                          className="text-xs font-medium text-muted-foreground"
+                          data-testid={`approval-group-org-${section.group.testKey}`}
+                        >
+                          <OrganizationName
+                            id={section.group.members[0]?.orgName ? section.group.members[0].orgId : null}
+                            name={section.group.members[0]?.orgName ?? t('unknownOrganization')}
+                          />
+                        </p>
+                        <p className="mt-0.5 flex min-w-0 items-center gap-2 text-sm font-semibold">
+                          <Layers className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                          <span className="truncate">
+                            {t('batch.groupTitle', {
+                              count: section.group.members.length,
+                              tool: approvalToolName(t, i18n, section.group),
+                            })}
+                          </span>
+                        </p>
+                        {(() => {
+                          // Finding #2: "Approve all (N)" never named the
+                          // machines it covers — the approver had to open every
+                          // card to find out. This lists them right on the
+                          // header instead.
+                          const hostnameSummary = groupHostnameSummary(section.group.members);
+                          if (!hostnameSummary) return null;
+                          return (
+                            <p
+                              className="mt-1 line-clamp-2 text-xs text-muted-foreground"
+                              data-testid={`approval-group-hostnames-${section.group.testKey}`}
+                            >
+                              {section.group.members
+                                .flatMap((member) => (member.targetDevice?.hostname ? [{ row: member.id, device: member.targetDevice }] : []))
+                                .slice(0, hostnameSummary.shown.length)
+                                .map(({ row, device }, index) => (
+                                  <Fragment key={row}>
+                                    {index > 0 && ', '}
+                                    <DeviceName id={device.id} name={device.hostname} tone="muted" />
+                                  </Fragment>
+                                ))}
+                              {hostnameSummary.more > 0 &&
+                                ` ${t('batch.moreHostnames', { count: hostnameSummary.more })}`}
+                            </p>
+                          );
+                        })()}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          id={`approval-group-decline-button-${section.group.testKey}`}
+                          onClick={() => openGroupDenyForm(section.group.identity)}
+                          aria-disabled={busy}
+                          aria-label={t('batch.declineAllNamed', { count: section.group.members.length, title: groupTitle(section.group) })}
+                          aria-expanded={denyingGroupIdentity === section.group.identity}
+                          className="inline-flex h-9 items-center gap-2 rounded-lg border bg-background px-3 text-sm font-medium transition-colors hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                          data-testid={`approval-group-decline-${section.group.testKey}`}
+                        >
+                          <X className="h-4 w-4" aria-hidden="true" />
+                          {t('batch.declineAll', { count: section.group.members.length })}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void decideGroup(section.group, 'approve')}
+                          aria-disabled={busy}
+                          aria-busy={groupIsDeciding(section.group)}
+                          aria-label={t('batch.approveAllNamed', { count: section.group.members.length, title: groupTitle(section.group) })}
+                          aria-describedby={groupErrorId(section.group)}
+                          // See the single-card Approve button above: emerald-600 +
+                          // white fails AA (~3.8:1); emerald-700 clears 4.5:1.
+                          className="inline-flex h-9 items-center gap-2 rounded-lg bg-emerald-700 px-3 text-sm font-medium text-white transition-colors hover:bg-emerald-800 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                          data-testid={`approval-group-approve-${section.group.testKey}`}
+                        >
+                          {groupIsDeciding(section.group) ? (
+                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Check className="h-4 w-4" aria-hidden="true" />
+                          )}
+                          {t('batch.approveAll', { count: section.group.members.length })}
+                        </button>
+                      </div>
+                    </div>
+
+                    {denyingGroupIdentity === section.group.identity && (
+                      <div
+                        className="border-b bg-muted/20 px-5 py-3"
+                        data-testid={`approval-group-deny-form-${section.group.testKey}`}
+                      >
+                        {/* The batch's own confirm step: restates the count and
+                            the org involved (a group is always one org — that's
+                            part of its own batchability key) so the confirm
+                            button isn't the first place scope is named. */}
+                        <p
+                          className="text-sm text-muted-foreground"
+                          data-testid={`approval-group-deny-summary-${section.group.testKey}`}
+                        >
+                          {t('batch.denyConfirmSummary', {
+                            count: section.group.members.length,
+                            org: section.group.members[0]?.orgName ?? t('unknownOrganization'),
+                          })}
+                        </p>
+                        <label
+                          className="mt-2 block text-sm font-medium"
+                          htmlFor={`approval-group-deny-reason-${section.group.testKey}`}
+                        >
+                          {t('denyPrompt')}
+                        </label>
+                        <textarea
+                          id={`approval-group-deny-reason-${section.group.testKey}`}
+                          className="mt-2 w-full rounded-md border bg-background px-3 py-2 text-sm"
+                          rows={2}
+                          maxLength={500}
+                          value={groupDenyReason}
+                          placeholder={t('denyReasonPlaceholder')}
+                          onChange={(event) => setGroupDenyReason(event.target.value)}
+                          data-testid={`approval-group-deny-reason-${section.group.testKey}`}
+                        />
+                        <p
+                          className="mt-1 text-right text-xs text-muted-foreground"
+                          data-testid={`approval-group-deny-reason-count-${section.group.testKey}`}
+                        >
+                          {t('charCount', { count: groupDenyReason.length, max: 500 })}
+                        </p>
+                        <div className="mt-2 flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (busy) return;
+                              document.getElementById(`approval-group-decline-button-${section.group.testKey}`)?.focus();
+                              setDenyingGroupIdentity(null);
+                            }}
+                            aria-disabled={busy}
+                            className="inline-flex h-9 items-center rounded-lg border px-3 text-sm font-medium transition-colors hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                            data-testid={`approval-group-deny-cancel-${section.group.testKey}`}
+                          >
+                            {t('cancel')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void decideGroup(section.group, 'deny', groupDenyReason)}
+                            aria-disabled={busy}
+                            aria-busy={groupIsDeciding(section.group)}
+                            aria-label={t('confirmDenyNamed', { title: groupTitle(section.group) })}
+                            aria-describedby={groupErrorId(section.group)}
+                            className="inline-flex h-9 items-center gap-2 rounded-lg bg-destructive px-3 text-sm font-medium text-destructive-foreground transition-colors hover:bg-destructive/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                            data-testid={`approval-group-deny-confirm-${section.group.testKey}`}
+                          >
+                            {groupIsDeciding(section.group) && (
+                              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                            )}
+                            {groupIsDeciding(section.group) ? t('deciding') : t('confirmDeny')}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {groupErrors[section.group.identity] && (
+                      <div
+                        className="border-b bg-destructive/10 px-5 py-2 text-sm text-destructive"
+                        id={groupErrorId(section.group)}
+                        data-testid={`approval-group-error-${section.group.testKey}`}
+                      >
+                        {t(/* i18n-dynamic */ `errors.${groupErrors[section.group.identity]}`)}
+                        {groupErrors[section.group.identity] === 'noApproverDevice' && (
+                          <>
+                            {' '}
+                            <RegisterApproverDeviceLink />
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {section.group.members.map(renderRow)}
+                  </section>
+                ),
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Critique #2: the server caps a single page at 50 and offers no total
+            on its own — without this line an approver has no way to tell "that's
+            everything" from "there's more you can't see". */}
+        {!loading && !loadError && approvals.length > 0 && (
+          <div
+            className="flex flex-col items-center gap-2 text-sm text-muted-foreground sm:flex-row sm:justify-between"
+            data-testid="approvals-pagination"
+          >
+            <span>
+              {totalCount !== null
+                ? t('pagination.showing', { shown: approvals.length, total: totalCount })
+                : t('pagination.showingCount', { shown: approvals.length })}
+            </span>
+            {nextCursor !== null && (
+              <div className="flex items-center gap-2">
+                {loadMoreError && (
+                  <span className="text-destructive" role="alert">
+                    {t('pagination.loadMoreError')}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void loadMore()}
+                  aria-disabled={loadingMore}
+                  className="inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                  data-testid="approvals-load-more"
+                >
+                  {loadingMore && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                  {t('pagination.loadMore')}
+                </button>
+              </div>
             )}
           </div>
+        )}
 
-          <div className="flex shrink-0 items-center gap-2">
-            <div
-              className="flex items-center gap-1 rounded-md border p-1"
-              role="group"
-              aria-label={t('filters.sortLabel')}
-            >
-              {(['expiringSoonest', 'newest'] as const).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => changeSortOrder(value)}
-                  aria-pressed={sortOrder === value}
-                  className={`rounded px-2.5 py-1 text-sm ${
-                    sortOrder === value
-                      ? 'bg-primary text-primary-foreground'
-                      : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                  }`}
-                  data-testid={`approvals-sort-${value === 'expiringSoonest' ? 'expiring' : 'newest'}`}
-                >
-                  {value === 'expiringSoonest' ? t('filters.sortExpiringSoonest') : t('filters.sortNewest')}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {hasActiveFilters && (
-            <p
-              className="w-full text-xs text-muted-foreground sm:w-auto"
-              data-testid="approvals-filter-summary"
-            >
-              {t('filters.showingLoaded', {
-                shown: filteredApprovals.length,
-                loaded: approvals.length,
-              })}
-              {moreWaiting && (
-                <span className="block" data-testid="approvals-loaded-only">
-                  {t('filters.loadedOnly', { loaded: loadedCount })}
-                </span>
-              )}
-            </p>
-          )}
-        </div>
-      )}
-
-      {/* Cross-org batches sit ABOVE the org-first list rather than inside it:
-          org stays the outermost grouping of the list itself. */}
-      {!loading && !loadError && crossOrgGroups.length > 0 && (
-        <div className="space-y-3" data-testid="cross-org-batches">
-          {crossOrgGroups.map((group) => (
-            <CrossOrgBatchPanel
-              key={group.identity}
-              group={group}
-              busy={busy}
-              deciding={groupIsDeciding(group)}
-              error={groupErrors[group.identity]}
-              onDecide={(frozen, decision, reason) =>
-                decideGroup(frozen, decision, reason, 'cross_org')
-              }
-            />
-          ))}
-        </div>
-      )}
-
-      {loading ? (
-        <div
-          className="rounded-xl border bg-card px-5 py-10 text-center"
-          data-testid="approvals-loading"
-        >
-          <Loader2 className="mx-auto h-6 w-6 animate-spin text-muted-foreground" />
-          <p className="mt-3 text-sm text-muted-foreground">{t('loading')}</p>
-        </div>
-      ) : loadError ? (
-        <div
-          className="flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-5 py-4 text-destructive"
-          data-testid="approvals-error"
-          role="alert"
-        >
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-          <div className="space-y-2">
-            <p className="text-sm font-medium">{t('loadError')}</p>
-            <button
-              type="button"
-              className="text-sm font-medium underline underline-offset-4"
-              onClick={() => void loadApprovals()}
-            >
-              {t('retry')}
-            </button>
-          </div>
-        </div>
-      ) : approvals.length === 0 ? (
-        <EmptyState
-          testId="approvals-empty"
-          icon={<ShieldCheck className="h-7 w-7" />}
-          title={t('empty.title')}
-          description={t('empty.description')}
-          headingLevel={2}
-        />
-      ) : filteredApprovals.length === 0 ? (
-        // Every currently-loaded row was filtered out — distinct from the
-        // true empty inbox above, and it must not read as one: nothing
-        // vanished, the filters are just narrower than what's on screen.
-        <EmptyState
-          testId="approvals-filtered-empty"
-          icon={<Search className="h-7 w-7" />}
-          title={t('filters.noMatches.title')}
-          description={moreWaiting
-            ? t('filters.noMatches.descriptionLoaded', { loaded: loadedCount })
-            : t('filters.noMatches.description')}
-          action={
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="inline-flex h-10 items-center rounded-lg border px-4 text-sm font-medium transition-colors hover:bg-muted"
-              data-testid="approvals-filtered-empty-clear"
-            >
-              {t('filters.clearFilters')}
-            </button>
-          }
-          headingLevel={2}
-        />
-      ) : (
-        <div className="overflow-hidden rounded-xl border bg-card">
-          {visibleSections.map((section) =>
-            section.kind === 'row' ? (
-              renderRow(section.approval)
-            ) : (
-              <section
-                key={`group-${section.group.identity}`}
-                className="border-b last:border-b-0"
-                data-testid={`approval-group-${section.group.testKey}`}
-              >
-                <div className="flex flex-col gap-3 border-b bg-muted/40 px-5 py-3 md:flex-row md:items-center md:justify-between">
-                  <div className="min-w-0">
-                    {/* Critique #1: same disambiguation as the card — a group
-                        header is the ONE place two different orgs' identical
-                        (tool, action) pairs could otherwise look alike. */}
-                    <p
-                      className="text-xs font-medium text-muted-foreground"
-                      data-testid={`approval-group-org-${section.group.testKey}`}
-                    >
-                      {section.group.members[0]?.orgName ?? t('unknownOrganization')}
-                    </p>
-                    <p className="mt-0.5 flex min-w-0 items-center gap-2 text-sm font-semibold">
-                      <Layers className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                      <span className="truncate">
-                        {t('batch.groupTitle', {
-                          count: section.group.members.length,
-                          tool: section.group.tool,
-                        })}
-                      </span>
-                    </p>
-                    {(() => {
-                      // Finding #2: "Approve all (N)" never named the
-                      // machines it covers — the approver had to open every
-                      // card to find out. This lists them right on the
-                      // header instead.
-                      const hostnameSummary = groupHostnameSummary(section.group.members);
-                      if (!hostnameSummary) return null;
-                      return (
-                        <p
-                          className="mt-1 line-clamp-2 text-xs text-muted-foreground"
-                          data-testid={`approval-group-hostnames-${section.group.testKey}`}
-                        >
-                          {hostnameSummary.shown.join(', ')}
-                          {hostnameSummary.more > 0 &&
-                            ` ${t('batch.moreHostnames', { count: hostnameSummary.more })}`}
-                        </p>
-                      );
-                    })()}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => openGroupDenyForm(section.group.identity)}
-                      disabled={busy}
-                      aria-expanded={denyingGroupIdentity === section.group.identity}
-                      className="inline-flex h-9 items-center gap-2 rounded-lg border bg-background px-3 text-sm font-medium transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                      data-testid={`approval-group-decline-${section.group.testKey}`}
-                    >
-                      <X className="h-4 w-4" aria-hidden="true" />
-                      {t('batch.declineAll', { count: section.group.members.length })}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void decideGroup(section.group, 'approve')}
-                      disabled={busy}
-                      // See the single-card Approve button above: emerald-600 +
-                      // white fails AA (~3.8:1); emerald-700 clears 4.5:1.
-                      className="inline-flex h-9 items-center gap-2 rounded-lg bg-emerald-700 px-3 text-sm font-medium text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
-                      data-testid={`approval-group-approve-${section.group.testKey}`}
-                    >
-                      {groupIsDeciding(section.group) ? (
-                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Check className="h-4 w-4" aria-hidden="true" />
-                      )}
-                      {t('batch.approveAll', { count: section.group.members.length })}
-                    </button>
-                  </div>
-                </div>
-
-                {denyingGroupIdentity === section.group.identity && (
-                  <div
-                    className="border-b bg-muted/20 px-5 py-3"
-                    data-testid={`approval-group-deny-form-${section.group.testKey}`}
-                  >
-                    {/* The batch's own confirm step: restates the count and
-                        the org involved (a group is always one org — that's
-                        part of its own batchability key) so the confirm
-                        button isn't the first place scope is named. */}
-                    <p
-                      className="text-sm text-muted-foreground"
-                      data-testid={`approval-group-deny-summary-${section.group.testKey}`}
-                    >
-                      {t('batch.denyConfirmSummary', {
-                        count: section.group.members.length,
-                        org: section.group.members[0]?.orgName ?? t('unknownOrganization'),
-                      })}
-                    </p>
-                    <label
-                      className="mt-2 block text-sm font-medium"
-                      htmlFor={`approval-group-deny-reason-${section.group.testKey}`}
-                    >
-                      {t('denyPrompt')}
-                    </label>
-                    <textarea
-                      id={`approval-group-deny-reason-${section.group.testKey}`}
-                      className="mt-2 w-full rounded-md border bg-background px-3 py-2 text-sm"
-                      rows={2}
-                      maxLength={500}
-                      value={groupDenyReason}
-                      placeholder={t('denyReasonPlaceholder')}
-                      onChange={(event) => setGroupDenyReason(event.target.value)}
-                      data-testid={`approval-group-deny-reason-${section.group.testKey}`}
-                    />
-                    <p
-                      className="mt-1 text-right text-xs text-muted-foreground"
-                      data-testid={`approval-group-deny-reason-count-${section.group.testKey}`}
-                    >
-                      {t('charCount', { count: groupDenyReason.length, max: 500 })}
-                    </p>
-                    <div className="mt-2 flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setDenyingGroupIdentity(null)}
-                        disabled={busy}
-                        className="inline-flex h-9 items-center rounded-lg border px-3 text-sm font-medium transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                        data-testid={`approval-group-deny-cancel-${section.group.testKey}`}
-                      >
-                        {t('cancel')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void decideGroup(section.group, 'deny', groupDenyReason)}
-                        disabled={busy}
-                        className="inline-flex h-9 items-center gap-2 rounded-lg bg-destructive px-3 text-sm font-medium text-destructive-foreground transition-colors hover:bg-destructive/90 disabled:cursor-not-allowed disabled:opacity-50"
-                        data-testid={`approval-group-deny-confirm-${section.group.testKey}`}
-                      >
-                        {groupIsDeciding(section.group) && (
-                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                        )}
-                        {groupIsDeciding(section.group) ? t('deciding') : t('confirmDeny')}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {groupErrors[section.group.identity] && (
-                  <div
-                    className="border-b bg-destructive/10 px-5 py-2 text-sm text-destructive"
-                    data-testid={`approval-group-error-${section.group.testKey}`}
-                    role="alert"
-                  >
-                    {t(/* i18n-dynamic */ `errors.${groupErrors[section.group.identity]}`)}
-                    {groupErrors[section.group.identity] === 'noApproverDevice' && (
-                      <>
-                        {' '}
-                        <RegisterApproverDeviceLink />
-                      </>
-                    )}
-                  </div>
-                )}
-
-                {section.group.members.map(renderRow)}
-              </section>
-            ),
-          )}
-        </div>
-      )}
-
-      {/* Critique #2: the server caps a single page at 50 and offers no total
-          on its own — without this line an approver has no way to tell "that's
-          everything" from "there's more you can't see". */}
-      {!loading && !loadError && approvals.length > 0 && (
-        <div
-          className="flex flex-col items-center gap-2 text-sm text-muted-foreground sm:flex-row sm:justify-between"
-          data-testid="approvals-pagination"
-        >
-          <span>
-            {totalCount !== null
-              ? t('pagination.showing', { shown: approvals.length, total: totalCount })
-              : t('pagination.showingCount', { shown: approvals.length })}
-          </span>
-          {nextCursor !== null && (
-            <div className="flex items-center gap-2">
-              {loadMoreError && (
-                <span className="text-destructive" role="alert">
-                  {t('pagination.loadMoreError')}
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => void loadMore()}
-                disabled={loadingMore}
-                className="inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                data-testid="approvals-load-more"
-              >
-                {loadingMore && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                {t('pagination.loadMore')}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+      </div>
 
       {/* #6022: terminal intents (failed / rejected / expired / cancelled)
           previously had no UI home — the inbox listed pending rows only, so a

@@ -1,8 +1,11 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PamAuditTab, { buildAuditCsv } from './PamAuditTab';
 import { fetchWithAuth } from '../../stores/auth';
 import type { ElevationRequest } from './types';
+import { onDesktop } from './desktopTestKit';
+
+onDesktop();
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
@@ -61,7 +64,7 @@ describe('PamAuditTab', () => {
     await waitFor(() => {
       expect(screen.getByTestId('pam-audit-row-aud-1')).toBeInTheDocument();
     });
-    expect(screen.getByText('run_script')).toBeInTheDocument();
+    expect(screen.getByText('Run a script')).toBeInTheDocument();
     // ai_tool_action rows carry a risk tier badge next to the target.
     expect(screen.getByTestId('pam-audit-risk-tier-aud-1')).toHaveTextContent('T2');
   });
@@ -87,6 +90,16 @@ describe('PamAuditTab', () => {
     expect(screen.getByTestId('pam-audit-decided-by-aud-1')).toHaveTextContent('by Jane Admin');
     expect(screen.getByTestId('pam-audit-decided-by-aud-1')).not.toHaveTextContent('deadbeef');
     expect(screen.getByTestId('pam-audit-decided-by-aud-2')).toHaveTextContent('by deadbeef…');
+  });
+
+  it('shows the status before the flow', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ requests: [decided], pagination: { page: 1, limit: 50, total: 1 } }));
+    render(<PamAuditTab liveTick={0} />);
+    const cells = within(await screen.findByTestId('pam-audit-row-aud-1')).getAllByRole('cell');
+    const heads = screen.getAllByRole('columnheader').map((head) => head.textContent);
+    expect(heads.slice(-2)).toEqual(['Status', 'Flow']);
+    expect(cells.at(-2)).toHaveTextContent('Denied');
+    expect(cells.at(-1)).toHaveTextContent('AI tool action');
   });
 
   it('refetches on a liveTick bump without clearing rendered rows', async () => {
@@ -219,13 +232,13 @@ describe('buildAuditCsv', () => {
     ]);
     const [headerLine, withdrawnLine, otherLine] = csv.split('\n');
     const header = headerLine.split(',');
-    expect(header.slice(-3, -1)).toEqual(['"withdrawnAt"', '"withdrawnReason"']);
-    expect(withdrawnLine.split(',').slice(-3, -1)).toEqual([`"${at}"`, '"user_denied"']);
-    expect(otherLine.split(',').slice(-3, -1)).toEqual(['""', '""']);
+    expect(header.slice(-4, -2)).toEqual(['"withdrawnAt"', '"withdrawnReason"']);
+    expect(withdrawnLine.split(',').slice(-4, -2)).toEqual([`"${at}"`, '"user_denied"']);
+    expect(otherLine.split(',').slice(-4, -2)).toEqual(['""', '""']);
   });
 
   // #14760: the column a consumer already reads keeps the hostname; the name
-  // shown on screen is a new last column.
+  // shown on screen is a later column.
   it('keeps every earlier column in place and appends the device name', () => {
     const csv = buildAuditCsv([
       { ...decided, reason: 'r', deviceDisplayName: 'Front Desk PC' },
@@ -237,13 +250,26 @@ describe('buildAuditCsv', () => {
       'id', 'requestedAt', 'status', 'flowType', 'device', 'site', 'user', 'target', 'signer', 'hash',
       'toolName', 'riskTier', 'reason', 'denialReason', 'revokedReason', 'approvedBy', 'deniedBy', 'revokedBy',
       'approvedAt', 'expiresAt', 'decisionSource', 'matchedPolicyName', 'pamRuleName', 'withdrawnAt',
-      'withdrawnReason', 'deviceName',
+      'withdrawnReason', 'deviceName', 'Organization',
     ]);
-    expect(cells.slice(1).map((row) => [row[4], row.at(-1)])).toEqual([
+    expect(cells.slice(1).map((row) => [row[4], row.at(-2)])).toEqual([
       ['WS-CHARLIE', 'Front Desk PC'],
       ['SNAPSHOT-HOST', 'SNAPSHOT-HOST'],
       ['dev-1', 'dev-1'],
     ]);
+  });
+
+  it('says last whose an entry is, and leaves that empty where the name is not known', () => {
+    const csv = buildAuditCsv([decided, { ...decided, orgId: 'org-2' }], [{ id: 'org-1', name: 'Acme, Inc.' }]);
+    const [header, known, unknown] = csv.split('\n');
+    expect(header).toMatch(/,"deviceName","Organization"$/);
+    expect(known).toMatch(/,"WS-CHARLIE","Acme, Inc\."$/);
+    expect(unknown).toMatch(/,"WS-CHARLIE",""$/);
+  });
+
+  it('an organization name that starts with = is text in a spreadsheet, not a formula', () => {
+    const csv = buildAuditCsv([decided], [{ id: 'org-1', name: '=1+1' }]);
+    expect(csv).toMatch(/,"'=1\+1"$/);
   });
 
   it('neutralizes spreadsheet-formula injection in agent-supplied fields', () => {

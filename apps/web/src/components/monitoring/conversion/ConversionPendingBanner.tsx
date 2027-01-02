@@ -2,10 +2,11 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { useJwtClaims } from '@/lib/authScope';
+import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
-import { conversionFriendly, conversionPaths, fetchPendingCounts, readPartnerConvertResult, readPartnerPreview, unconvertibleReasonKeys, type PartnerConversionPreview, type PartnerConvertResult, type PendingCounts } from './conversionApi';
+import { conversionFriendly, conversionPaths, fetchPendingCounts, readPartnerConvertResult, readPartnerPreview, unconvertibleReasonKeys, unnamedReasonCode, type PartnerConversionPreview, type PartnerConvertResult, type PendingCounts } from './conversionApi';
 
 export interface ConversionPendingBannerProps {
   orgId: string | null;
@@ -25,9 +26,11 @@ function dismiss(key: string) {
 }
 
 export default function ConversionPendingBanner({ orgId, onReview, onConverted, revision }: ConversionPendingBannerProps) {
-  const { t } = useTranslation(['monitoring', 'common']);
+  const { t, i18n } = useTranslation(['monitoring', 'common']);
   const claims = useJwtClaims();
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  // POST /conversion/partner/convert-all; access to all organizations alone is no right to change.
+  const mayConvert = usePermissions().can('alerts', 'write') && canManagePartnerWide;
   const isPartnerScope = claims.status === 'resolved' && claims.claims?.scope === 'partner';
   const viewerId = useAuthStore((s) => s.user?.id ?? 'anonymous');
   const scopeId = orgId ?? (claims.status === 'resolved' ? claims.claims?.partnerId : null) ?? 'unscoped';
@@ -138,7 +141,7 @@ export default function ConversionPendingBanner({ orgId, onReview, onConverted, 
           <button type="button" data-testid="conversion-pending-review" onClick={onReview} className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted">
             {t('monitoring:conversion.banner.review')}
           </button>
-          {isPartnerScope && canManagePartnerWide && (
+          {isPartnerScope && mayConvert && (
             <button type="button" data-testid="conversion-convert-everything" disabled={running} onClick={() => void previewEverything()} className="rounded-md bg-primary px-3 py-1.5 font-medium text-primary-foreground hover:opacity-90">
               {t('monitoring:conversion.banner.convertEverything')}
             </button>
@@ -192,7 +195,7 @@ export default function ConversionPendingBanner({ orgId, onReview, onConverted, 
                   ) : null}
                   <div className="mt-1">
                     <span>{t(/* i18n-dynamic */ unconvertibleReasonKeys(item.reason))}</span>
-                    {' '}<code className="break-all text-xs">{item.reason}</code>
+                    {unnamedReasonCode(i18n, item.reason) && <>{' '}<code className="break-all text-xs">{item.reason}</code></>}
                   </div>
                 </li>
               ))}

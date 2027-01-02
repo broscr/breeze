@@ -1,11 +1,13 @@
 import { act, render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { i18n, loadLocale } from "@/lib/i18n";
 
 const fetchWithAuth = vi.fn();
 const showToast = vi.fn();
 const navigateTo = vi.fn();
 
 vi.mock("../../stores/auth", () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
   registerOrgIdProvider: vi.fn(),
   resolveApiOrigin: vi.fn(() => "https://us.2breeze.app"),
@@ -24,6 +26,11 @@ vi.mock("../../lib/authScope", () => ({
   useJwtClaims: () => ({ status: "resolved", claims: getJwtClaims() }),
   loginPathWithNext: () => "/login",
 }));
+// Each row is also drawn as a card for a phone: mappingCards.test.tsx.
+vi.mock("../shared/ResponsiveTable", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../shared/ResponsiveTable")>()),
+  ResponsiveTable: ({ table }: { table: React.ReactNode }) => table,
+}));
 vi.mock("../shared/Toast", () => ({
   showToast: (...args: unknown[]) => showToast(...args),
 }));
@@ -34,6 +41,7 @@ vi.mock("@/lib/navigation", () => ({
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import SecurityIntegration from "./SecurityIntegration";
 import { useOrgStore } from "../../stores/orgStore";
+import { expectReady, expectWaiting, held } from "../../testUtils/waitingButton";
 
 const jsonResponse = (payload: unknown, status = 200): Response =>
   ({
@@ -233,6 +241,7 @@ describe("SecurityIntegration", () => {
     fireEvent.change(screen.getByTestId("s1-site-map-s1-site-1"), {
       target: { value: breezeOrg.id },
     });
+    fireEvent.click(screen.getByTestId("s1-site-map-s1-site-1-save"));
 
     await waitFor(() => {
       expect(
@@ -422,6 +431,8 @@ describe("SecurityIntegration", () => {
     });
     afterEach(() => {
       vi.useRealTimers();
+      // Whatever a sync has to say stands beside its button, and only there.
+      expect(showToast).not.toHaveBeenCalled();
     });
 
     const startSync = async () => {
@@ -430,7 +441,7 @@ describe("SecurityIntegration", () => {
       fireEvent.change(screen.getByTestId("s1-name"), { target: { value: "Typed name" } });
       fireEvent.change(screen.getByTestId("s1-api-token"), { target: { value: "typed-token" } });
       fireEvent.click(screen.getByTestId("s1-sync"));
-      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" })));
+      await waitFor(() => expect(screen.getByTestId("s1-sync-message")).toHaveTextContent("Sync triggered"));
     };
     const syncEnds = async (next: typeof server) => {
       server = next;
@@ -449,7 +460,7 @@ describe("SecurityIntegration", () => {
       await startSync();
       await syncEnds({});
       expect(screen.queryByTestId("s1-loading")).toBeNull();
-      expect(screen.getByTestId("s1-sync")).toBeDisabled();
+      expect(screen.getByTestId("s1-sync")).toHaveAttribute("aria-disabled", "true");
 
       await syncEnds({ lastSyncAt: "2026-06-19T12:00:00.000Z" });
       expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent(ended("2026-06-19T12:00:00.000Z"));
@@ -457,7 +468,7 @@ describe("SecurityIntegration", () => {
       expect(screen.queryByTestId("s1-loading")).toBeNull();
       expect(screen.getByTestId("s1-name")).toHaveValue("Typed name");
       expect(screen.getByTestId("s1-api-token")).toHaveValue("typed-token");
-      expect(screen.getByTestId("s1-sync")).toBeEnabled();
+      expectReady(screen.getByTestId("s1-sync"));
     });
 
     it("says that a failed try is tried again, and calls the sync failed only when the wait is over", async () => {
@@ -465,13 +476,11 @@ describe("SecurityIntegration", () => {
       await syncEnds({ lastSyncStatus: "error", lastSyncError: "Token expired", updatedAt: "2026-06-19T12:00:00.000Z" });
       await wait(60_000);
       expect(screen.getByTestId("s1-sync-message")).toHaveTextContent("The last try failed: Token expired. Breeze tries again.");
-      expect(screen.getByTestId("s1-sync")).toBeDisabled();
-      expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+      expect(screen.getByTestId("s1-sync")).toHaveAttribute("aria-disabled", "true");
 
       await wait(60_000);
       expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent("SentinelOne sync failed: Token expired");
-      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "SentinelOne sync failed: Token expired" }));
-      expect(screen.getByTestId("s1-sync")).toBeEnabled();
+      expectReady(screen.getByTestId("s1-sync"));
     });
 
     it("does not call a sync failed whose second try runs for 20 seconds and succeeds", async () => {
@@ -480,7 +489,6 @@ describe("SecurityIntegration", () => {
       await wait(20_000);
       await syncEnds({ lastSyncAt: "2026-06-19T12:00:25.000Z" });
       expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent(ended("2026-06-19T12:00:25.000Z"));
-      expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
     });
 
     it("does not report an old failure as the new one when the connection is saved meanwhile", async () => {
@@ -522,7 +530,7 @@ describe("SecurityIntegration", () => {
         server = { lastSyncAt: "2026-06-18T18:00:00.000Z" }; // a scheduled sync, since the page was opened
         if (fails) fetchWithAuth.mockImplementationOnce(async () => jsonResponse({ error: "busy" }, 503));
         fireEvent.click(screen.getByTestId("s1-sync"));
-        await waitFor(() => expect(showToast).toHaveBeenCalled());
+        await waitFor(() => expect(screen.getByTestId("s1-sync-message")).toHaveTextContent("Sync triggered"));
         await wait(6100);
         expect(screen.getByTestId("s1-sync-message")).toHaveTextContent("Sync triggered");
 
@@ -530,6 +538,16 @@ describe("SecurityIntegration", () => {
         expect(await screen.findByTestId("s1-sync-message")).toHaveTextContent(ended("2026-06-19T12:00:00.000Z"));
       },
     );
+
+    it("says a refused request once, beside its button", async () => {
+      const base = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) =>
+        url === "/s1/sync" ? jsonResponse({ error: "Too many syncs" }, 429) : base(url, init));
+      render(<SecurityIntegration />);
+      fireEvent.click(await screen.findByTestId("s1-sync"));
+      await waitFor(() => expect(screen.getByTestId("s1-sync-message")).toHaveTextContent("Too many syncs"));
+      expectReady(screen.getByTestId("s1-sync"));
+    });
 
     it("stops and says so when somebody else disconnected SentinelOne", async () => {
       await startSync();
@@ -591,12 +609,65 @@ describe("SecurityIntegration", () => {
       apiToken: "tok-123",
       isActive: true,
     });
-    expect(showToast).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "success" }),
-    );
+    await waitFor(() => expect(screen.getByTestId("s1-save-message")).toHaveTextContent("Integration saved"));
+    expect(showToast).not.toHaveBeenCalled();
   });
 
-  it("surfaces a failed save to the user via an error toast", async () => {
+  it("says a warning of the save in place of the plain result", async () => {
+    asPartnerAdmin();
+    mockPartnerLoad({ integration: existingIntegration });
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) =>
+      url === "/s1/integration" && init?.method === "POST" ? jsonResponse({ data: existingIntegration, warning: "Saved, but no sync could be queued" }) : base(url, init));
+    render(<SecurityIntegration />);
+    fireEvent.click(await screen.findByTestId("s1-save"));
+    await waitFor(() => expect(screen.getByTestId("s1-save-message")).toHaveTextContent("Saved, but no sync could be queued"));
+    expect(screen.getByTestId("s1-save-message")).toHaveClass("text-warning-ink");
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it("still says that it was saved when the read after the first save fails", async () => {
+    asPartnerAdmin();
+    mockPartnerLoad({ integration: null });
+    const base = fetchWithAuth.getMockImplementation()!;
+    let saved = false;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/s1/integration" && init?.method === "POST") saved = true;
+      else if (url === "/s1/integration" && saved) return jsonResponse({ error: "busy" }, 503);
+      return base(url, init);
+    });
+    render(<SecurityIntegration />);
+    fireEvent.change(await screen.findByTestId("s1-name"), { target: { value: "My Tenant" } });
+    fireEvent.change(screen.getByTestId("s1-management-url"), { target: { value: "https://console.example.com" } });
+    fireEvent.change(screen.getByTestId("s1-api-token"), { target: { value: "tok-123" } });
+    fireEvent.click(screen.getByTestId("s1-save"));
+    await screen.findByTestId("s1-load-error");
+    expect(screen.getByTestId("s1-save-message")).toHaveTextContent("Integration saved");
+  });
+
+  it.each([
+    ["s1-save", "/s1/integration", 200, { warning: "Saved, but no sync could be queued" }, "warning", "Saved, but no sync could be queued"],
+    ["s1-save", "/s1/integration", 200, {}, "success", "Integration saved"],
+    ["s1-save", "/s1/integration", 500, { error: "Not saved" }, "error", "Not saved"],
+    ["s1-sync", "/s1/sync", 200, {}, "success", "Sync triggered"],
+    ["s1-sync", "/s1/sync", 429, { error: "Too many syncs" }, "error", "Too many syncs"],
+  ])("says the answer to %s (%s, %i) as a toast when the person has left the panel", async (button, path, status, body, type, message) => {
+    asPartnerAdmin();
+    mockPartnerLoad({ integration: existingIntegration });
+    const waiting = held<Response>();
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+      url === path && init?.method === "POST" ? waiting.promise : base(url, init));
+    const { unmount } = render(<SecurityIntegration />);
+    fireEvent.click(await screen.findByTestId(button));
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith(path, expect.objectContaining({ method: "POST" })));
+    unmount();
+    await act(async () => waiting.answer(jsonResponse(body, status)));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type, message })));
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a failed save once, beside the form", async () => {
     asPartnerAdmin();
     fetchWithAuth.mockImplementation(
       async (url: string, init?: RequestInit) => {
@@ -632,16 +703,11 @@ describe("SecurityIntegration", () => {
     fireEvent.click(screen.getByTestId("s1-save"));
 
     await waitFor(() =>
-      expect(showToast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "error",
-          message: "Invalid SentinelOne credentials",
-        }),
+      expect(screen.getByTestId("s1-save-message")).toHaveTextContent(
+        "Invalid SentinelOne credentials",
       ),
     );
-    expect(screen.getByTestId("s1-save-message")).toHaveTextContent(
-      "Invalid SentinelOne credentials",
-    );
+    expect(showToast).not.toHaveBeenCalled();
   });
   describe("disconnect", () => {
     const deleteCalls = () =>
@@ -737,5 +803,141 @@ describe("SecurityIntegration", () => {
         ),
       );
     });
+  });
+
+  describe("sorting and pages of the site mapping", () => {
+    const shown = () => screen.getAllByTestId(/^s1-site-s/).map((row) => row.getAttribute("data-testid")!.replace("s1-site-", ""));
+    const site = (id: string, over: Record<string, unknown> = {}) => ({ ...discoveredSite, s1SiteId: id, s1SiteName: id, ...over });
+
+    it("sorts by every column that has an order; sites without an organization stand last", async () => {
+      asPartnerAdmin();
+      mockPartnerLoad({ integration: existingIntegration, sites: [
+        site("s-b", { s1SiteName: "Bravo", agentsCount: 10, mappedOrgId: "o-1", mappedOrgName: "Zulu" }),
+        site("s-a", { s1SiteName: "Alpha", agentsCount: 9 }),
+        site("s-c", { s1SiteName: "Charlie", agentsCount: 1, mappedOrgId: "o-2", mappedOrgName: "Acme" }),
+      ] });
+      render(<SecurityIntegration />);
+      fireEvent.click(await screen.findByRole("button", { name: "Sort by S1 site" }));
+      expect(shown()).toEqual(["s-a", "s-b", "s-c"]);
+      fireEvent.click(screen.getByTestId("s1-sites-sort-agents"));
+      expect(shown()).toEqual(["s-c", "s-a", "s-b"]);
+      fireEvent.click(screen.getByTestId("s1-sites-sort-org"));
+      expect(shown()).toEqual(["s-c", "s-b", "s-a"]);
+    });
+
+    it("has pages", async () => {
+      asPartnerAdmin();
+      mockPartnerLoad({ integration: existingIntegration, sites: Array.from({ length: 60 }, (_, i) => site(`s-${i}`)) });
+      render(<SecurityIntegration />);
+      await screen.findByTestId("s1-site-s-0");
+      expect(shown()).toHaveLength(50);
+      fireEvent.click(screen.getByTestId("s1-sites-pager-next"));
+      expect(shown()).toHaveLength(10);
+    });
+  });
+});
+
+describe("SecurityIntegration in another language", () => {
+  beforeEach(async () => {
+    await loadLocale("de-DE");
+    await i18n.changeLanguage("de-DE");
+  });
+  afterEach(async () => { await i18n.changeLanguage("en"); });
+
+  it("names the choice of an organization for a site", async () => {
+    asPartnerAdmin();
+    mockPartnerLoad({ integration: existingIntegration, sites: [discoveredSite] });
+    render(<SecurityIntegration />);
+    expect(await screen.findByRole("combobox", { name: "Breeze-Organisation von Acme Site" })).toBeInTheDocument();
+  });
+});
+
+describe("SecurityIntegration: the connection's buttons keep the focus while they work", () => {
+  const posts = (path: string) => fetchWithAuth.mock.calls.filter(([url, init]) => url === path && init?.method === "POST");
+  /** The answer to one request comes when the test says so; the others as before. */
+  const hold = (path: string, method = "POST") => {
+    const waiting = held<Response>();
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+      url === path && (init?.method ?? "GET") === method ? waiting.promise : base(url, init));
+    return waiting.answer;
+  };
+  const press = (button: HTMLElement) => {
+    act(() => button.focus());
+    fireEvent.click(button);
+    fireEvent.click(button);
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    asPartnerAdmin();
+    useOrgStore.setState({ currentOrgId: null });
+  });
+
+  it.each([
+    ["saved", () => jsonResponse({ data: existingIntegration })],
+    ["refused", () => jsonResponse({ error: "No access" }, 400)],
+  ])("Save: two presses send one request, and it can be pressed again once it was %s", async (_name, answer) => {
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<SecurityIntegration />);
+    const save = await screen.findByTestId("s1-save");
+    const release = hold("/s1/integration");
+    press(save);
+    expectWaiting(save);
+    await act(async () => release(answer()));
+    await waitFor(() => expectReady(save));
+    expect(save).toHaveFocus();
+    expect(posts("/s1/integration")).toHaveLength(1);
+  });
+
+  it("the first connection: the emptied token does not switch the button off before the connection was read", async () => {
+    mockPartnerLoad();
+    render(<SecurityIntegration />);
+    fireEvent.change(await screen.findByTestId("s1-name"), { target: { value: "Production" } });
+    fireEvent.change(screen.getByTestId("s1-management-url"), { target: { value: "https://s1.example.com" } });
+    fireEvent.change(screen.getByTestId("s1-api-token"), { target: { value: "token" } });
+    const save = screen.getByTestId("s1-save");
+    const release = hold("/s1/integration", "GET");
+    press(save);
+    await waitFor(() => expect(screen.getByTestId("s1-api-token")).toHaveValue(""));
+    expectWaiting(save);
+    await act(async () => release(jsonResponse({ data: existingIntegration })));
+    await waitFor(() => expectReady(save));
+    expect(save).toHaveFocus();
+  });
+
+  it("Sync: two presses send one request, and a refusal leaves the focus on it", async () => {
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<SecurityIntegration />);
+    const sync = await screen.findByTestId("s1-sync");
+    const release = hold("/s1/sync");
+    press(sync);
+    expectWaiting(sync);
+    await waitFor(() => expect(posts("/s1/sync")).toHaveLength(1));
+    await act(async () => release(jsonResponse({ error: "No access" }, 400)));
+    await waitFor(() => expectReady(sync));
+    expect(sync).toHaveFocus();
+    expect(posts("/s1/sync")).toHaveLength(1);
+  });
+
+  it("the results of Save and Sync are put into regions that were there before them", async () => {
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<SecurityIntegration />);
+    const save = await screen.findByTestId("s1-save");
+    const saved = screen.getByTestId("s1-save-message");
+    const synced = screen.getByTestId("s1-sync-message");
+    for (const region of [saved, synced]) {
+      expect(region).toHaveAttribute("role", "status");
+      expect(region).toBeEmptyDOMElement();
+    }
+    const release = hold("/s1/integration");
+    fireEvent.click(save);
+    await act(async () => release(jsonResponse({ error: "No access" }, 400)));
+    await waitFor(() => expect(saved).toHaveTextContent("No access"));
+    const answer = hold("/s1/sync");
+    fireEvent.click(screen.getByTestId("s1-sync"));
+    await act(async () => answer(jsonResponse({ error: "Not now" }, 400)));
+    await waitFor(() => expect(synced).toHaveTextContent("Not now"));
+    expect(saved).toBeInTheDocument();
+    expect(synced).toBeInTheDocument();
   });
 });

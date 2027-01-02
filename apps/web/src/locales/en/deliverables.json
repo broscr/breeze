@@ -90,11 +90,22 @@
     "instructionsHint": "Internal — never shown to the customer.",
     "checklistTemplate": "Checklist template",
     "checklistTemplateNone": "None",
-    "checklistTemplateAllOrgs": "All orgs",
-    "checklistTemplateManage": "Manage checklist templates"
+    "checklistTemplateAllOrgs": "All organizations",
+    "checklistTemplateManage": "Manage checklist templates",
+    "ownerNone": "No owner",
+    "ownerHelp": "The ticket of each occurrence is assigned to this person, if they have access to this organization.",
+    "ownersFailed": "The list of people could not be loaded. The owner stays as it is.",
+    "ticketCategoryNone": "No category",
+    "ticketCategoryHelp": "The ticket of each occurrence gets this category.",
+    "ticketCategoriesFailed": "The ticket categories could not be loaded. The category stays as it is.",
+    "choicesLoading": "Loading…",
+    "choiceInactive": "{{name}} (inactive)",
+    "choiceUnlisted": "Current choice (name not known)",
+    "ownerUnusable": "{{name}} (cannot sign in)"
   },
   "drawer": {
     "title": "Occurrences",
+    "due": "Due",
     "empty_one": "No occurrences yet. The first one is planned {{count}} day before its due date.",
     "empty_other": "No occurrences yet. The first one is planned {{count}} days before its due date.",
     "emptyWithDate_one": "No occurrences yet. The first one is planned {{count}} day before its due date ({{date}}).",
@@ -124,17 +135,23 @@
     "linkAgreementLoading": "Loading signed agreements…",
     "linkAgreementPlaceholder": "Choose a signed agreement…",
     "linkAgreementEmpty": "No signed agreements for this organization yet.",
-    "link": "Link"
+    "link": "Link",
+    "reportRunNone": "No report run",
+    "reportRunsLoading": "Loading report runs…",
+    "reportRunsEmpty": "This organization has no finished report run that can be evidence.",
+    "reportRunsCut": "Only the newest runs are in the list.",
+    "reportRunsOlder": "Load older runs"
   },
   "evidence": {
     "reportRun": "Report run",
     "document": "Document",
-    "signedAgreement": "Signed agreement",
-    "reportRunId": "Report run ID"
+    "signedAgreement": "Signed agreement"
   },
   "upcoming": {
     "title": "Upcoming 90 days",
-    "empty": "Nothing due in the next 90 days."
+    "empty": "Nothing due in the next 90 days.",
+    "showAll": "Show all ({{count}})",
+    "showLess": "Show less"
   },
   "group": {
     "noContract": "No contract"
@@ -152,7 +169,9 @@
     "linkFailed": "Could not link the document.",
     "libraryLoadFailed": "Could not load the document library.",
     "agreementsLoadFailed": "Could not load signed agreements.",
-    "agreementsForbidden": "You do not have permission to view signed agreements."
+    "agreementsForbidden": "You do not have permission to view signed agreements.",
+    "reportRunsLoadFailed": "Could not load the report runs.",
+    "reportRunsForbidden": "You do not have permission to view report runs."
   },
   "confirm": {
     "deactivate": "Deactivate {{name}}? Open occurrences will be closed and no new ones will be scheduled.",
@@ -203,9 +222,9 @@
   },
   "templates": {
     "pageTitle": "Deliverable templates",
-    "pageDescription": "Define a service tier once and apply it to any customer. Partner-wide sets are available to every organization you manage.",
+    "pageDescription": "Define a service tier once and apply it to any customer. Sets for all organizations are available to every organization you manage.",
     "empty": "No template sets yet. Create one to define a reusable service tier for your customers.",
-    "allOrganizations": "All orgs",
+    "allOrganizations": "All organizations",
     "actions": {
       "newSet": "New template set",
       "addItem": "Add deliverable",
@@ -238,7 +257,7 @@
     },
     "ownerScope": {
       "legend": "Who is this set for?",
-      "allOrganizations": "All organizations (partner-wide)",
+      "allOrganizations": "All organizations",
       "thisOrganizationOnly": "This organization only"
     },
     "apply": {
@@ -264,7 +283,7 @@
       "duplicateSetName": "A template set with this name already exists.",
       "duplicateItemName": "An item with this name already exists in the set.",
       "daysRange": "Enter a whole number of days from 0 to 365.",
-      "partnerWideDenied": "Managing partner-wide templates requires full partner organization access.",
+      "partnerWideDenied": "Managing templates for all organizations requires full partner organization access.",
       "loadFailed": "Could not load template sets.",
       "saveFailed": "Could not save the template set.",
       "deleteFailed": "Could not delete the template set.",

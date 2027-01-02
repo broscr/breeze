@@ -144,7 +144,7 @@
         "cpuUtilization": "CPU Kullanımı",
         "diskUsage": "Disk Kullanımı",
         "memoryUtilization": "Bellek Kullanımı",
-        "networkThroughput": "Ağ verimi, yalnızca gelen"
+        "networkThroughput": "Ağ verimi, yalnızca gelen (bayt/sn)"
       },
       "metricTypes": {
         "performance": "Performans"
@@ -254,30 +254,6 @@
     }
   },
   "reports": {
-    "dashboardWidgets": {
-      "accessDenied": "Bu kontrol paneli verilerini görüntüleme izniniz yok.",
-      "activeAlerts": "Aktif Uyarılar",
-      "averages": "Ortalamalar",
-      "complianceScore": "Uyumluluk Puanı",
-      "cpu": "CPU",
-      "criticalCount": "{{count}} kritik",
-      "disk": "Disk",
-      "errors": {
-        "loadDashboardData": "Kontrol paneli verileri yüklenemedi"
-      },
-      "issueCount": "{{count}} sorunu",
-      "issueCount_one": "{{count}} sorunu",
-      "issueCount_other": "{{count}} sorunlar",
-      "lastUpdated": "Son güncelleme: {{time}}",
-      "memory": "Bellek",
-      "onlinePercent": "{{percent}} çevrimiçi",
-      "refresh": "Yenile",
-      "retry": "Tekrar dene",
-      "topCpuUsage": "En İyi CPU Kullanımı",
-      "topDiskUsage": "En İyi Disk Kullanımı",
-      "topMemoryUsage": "En Yüksek Bellek Kullanımı",
-      "totalDevices": "Toplam Cihaz Sayısı"
-    },
     "postureOptions": {
       "requireBackupCoverage": "Yedekleme kapsamı gerektir",
       "requireBackupCoverageHelp": "İsteğe bağlı olduğunda yedekleme, tarafsız kanıt olarak görünür kalır ve bir öneri oluşturmaz.",
@@ -816,6 +792,7 @@
         "businessEmailOnly": "İş raporları yalnızca aşağıdaki e-posta adreslerine gönderilir. Kuruluş kişileri eklenemez.",
         "partnerOwnedEmailOnly": "Bu rapor tüm kuruluşları kapsadığından yalnızca aşağıdaki e-posta adreslerine gönderilir. Kuruluş kişileri eklenemez.",
         "oneTimeNotEmailed": "Tek seferlik raporlar e-postayla gönderilmez. Bu raporu kişilere göndermek için yinelenen bir zamanlama seçin.",
+        "emailAddress": "E-posta adresi",
         "emailAddresses": "E-posta adresleri"
       },
       "reportTypes": {
@@ -1529,7 +1506,9 @@
       "otherOrgs": "diğer kuruluşlar"
     },
     "reportExport": {
-      "deviceGroups": "Cihaz grupları: {{names}}"
+      "deviceGroups": "Cihaz grupları: {{names}}",
+      "noData": "Dışa aktarılacak veri yok",
+      "slaSummaryUnreadable": "Bu SLA raporu çalıştırmasının okunabilir bir özeti yok, bu nedenle ihlalleri dışa aktarılamıyor."
     }
   }
 }

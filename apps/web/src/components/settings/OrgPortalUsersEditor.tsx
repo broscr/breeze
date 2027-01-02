@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
@@ -10,12 +10,17 @@ import { usePermissions } from '@/lib/permissions';
 import { showToast } from '../shared/Toast';
 import { isValidEmail } from '@/lib/email';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Drawer } from '../shared/Drawer';
 import { EmptyState } from '../shared/EmptyState';
+import { MailAddress } from '../shared/MailAddress';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { ObjectList, type ListColumn, type ListQueryState, type ListSource, type ObjectAction } from '../shared/list';
 import { ErrorState } from '../shared/states/ErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
+import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import { STATUS_CHIP } from './statusChip';
+import { useDiscardGuard } from './useDiscardGuard';
+import { useReportDirty } from './useReportDirty';
 import { PortalAccessRequestsList } from './portalAccess/PortalAccessRequestsList';
 import {
   AccountDisabledBy,
@@ -73,21 +78,35 @@ function matchesPortalUser(u: PortalUser, { search }: ListQueryState): boolean {
   return u.email.toLowerCase().includes(wanted) || (u.name ?? '').toLowerCase().includes(wanted);
 }
 
+/** What a row shows of an account once the server has changed it. One without a way to sign in is invited again. */
+function accountState(status: unknown): Partial<PortalUser> {
+  // Who disabled it and the mail of an invitation belong to the former state.
+  if (status === 'disabled') return { status, effectiveStatus: 'disabled', inviteMail: null };
+  if (status === 'invited') return { status, effectiveStatus: 'pending_setup', disabledBy: null };
+  return status === 'active' ? { status, effectiveStatus: 'active', disabledBy: null, inviteMail: null } : {};
+}
+
 const base = (orgId: string) => `/orgs/organizations/${orgId}/portal-users`;
 
 /** Nothing of one organization, not even an open question, stays for the next. */
-export default function OrgPortalUsersEditor({ orgId }: { orgId: string }) {
-  return <PortalUsersOfOrg key={orgId} orgId={orgId} />;
+export default function OrgPortalUsersEditor(props: PortalUsersProps) {
+  return <PortalUsersOfOrg key={props.orgId} {...props} />;
 }
 
-function PortalUsersOfOrg({ orgId }: { orgId: string }) {
+type PortalUsersProps = {
+  orgId: string;
+  /** Hears when an invitation holds typed text, so that the page asks before its tab is left. */
+  onDirty?: (dirty?: boolean) => void;
+};
+
+function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
   const { t } = useTranslation('settings');
   // What every change here asks for; the list itself asks for read only.
   const canWrite = usePermissions().can('organizations', 'write');
   const [users, setUsers] = useState<PortalUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  // A change went through and the reading after it did not: the rows are from before it.
+  // A change went through and the reading after it did not: the other rows may be old.
   const [stale, setStale] = useState(false);
   const canAct = canWrite && !stale;
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -104,9 +123,25 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
   const [restoreTarget, setRestoreTarget] = useState<IdentityTarget | null>(null);
   const [removeIdentityTarget, setRemoveIdentityTarget] = useState<IdentityTarget | null>(null);
 
-  // Client-side email-format guard for the invite form (server still validates).
-  const emailValid = isValidEmail(email);
-  const showEmailError = email.trim() !== '' && !emailValid;
+  const emailRef = useRef<HTMLInputElement>(null);
+  const [emailRefused, setEmailRefused] = useState(false);
+  const closeInvite = () => { setInviteOpen(false); setEmail(''); setName(''); setMessage(''); setEmailRefused(false); };
+  const inviteTyped = inviteOpen && [email, name, message].some((text) => text.trim() !== '');
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: inviteTyped, busy: inviting, onClose: closeInvite });
+  useReportDirty(inviteTyped, onDirty);
+
+  const pendingCount = users.filter((u) => u.effectiveStatus === 'pending_setup').length;
+  const offersPending = canAct && pendingCount > 0;
+  const inviteRef = useRef<HTMLButtonElement>(null);
+  const invitePressed = useRef(false);
+  const [readingInvited, setReadingInvited] = useState(false);
+  const invitedReads = useRef(0);
+  // "Invite pending" can go once it was pressed; the button beside it takes its focus.
+  useLayoutEffect(() => {
+    if (!offersPending && invitePressed.current && document.activeElement === document.body) inviteRef.current?.focus();
+  }, [offersPending]);
+  // After the one above: both can come with the same answer.
+  useEffect(() => { if (!invitingPending && !readingInvited) invitePressed.current = false; }, [invitingPending, readingInvited]);
 
   // `silent` reloads (after a change) keep the section mounted, so that the
   // request list with its ticks and the page on screen stay. A failed silent reload
@@ -145,7 +180,13 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
   }, [load]);
 
   const invite = async () => {
-    if (!emailValid || inviting) return;
+    if (inviting) return;
+    // The server checks it again.
+    if (!isValidEmail(email)) {
+      setEmailRefused(true);
+      emailRef.current?.focus();
+      return;
+    }
     setInviting(true);
     try {
       const result = await runAction<{ data: { contactLink?: string }; emailSent: boolean }>({
@@ -157,6 +198,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
         errorFallback: t('orgPortalUsersEditor.errors.sendInvite'),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
+      closeInvite();
       // `emailSent: false` (e.g. Redis down, no email provider configured) means
       // the portal user row exists but nothing was ever delivered — a plain
       // success toast here told the tech "Invite sent" for an invite that never
@@ -175,7 +217,6 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
       } else {
         showToast({ message: t('orgPortalUsersEditor.toasts.inviteSent'), type: 'success' });
       }
-      setInviteOpen(false); setEmail(''); setName(''); setMessage('');
       void load(true);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
@@ -187,10 +228,14 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
   /** Unlocks only its own row: another row's request can still be running. */
   const release = (userId: string) => setBusyId((current) => (current === userId ? null : current));
 
+  /** The row shows what the server saved, before the list is read again. */
+  const showSaved = (userId: string, saved: (u: PortalUser) => Partial<PortalUser>) =>
+    setUsers((shown) => shown.map((u) => (u.id === userId ? { ...u, ...saved(u) } : u)));
+
   const mutate = async (userId: string, path: string, method: string, body?: unknown, successMessage?: string) => {
     setBusyId(userId);
     try {
-      await runAction({
+      const result = await runAction<{ data?: { status?: string; browserAccess?: PortalUser['browserAccess'] } } | null>({
         request: () => fetchWithAuth(`${base(orgId)}${path}`, {
           method,
           headers: body ? { 'Content-Type': 'application/json' } : undefined,
@@ -200,7 +245,9 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
         successMessage,
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await load(true);
+      const { status, browserAccess } = result?.data ?? {};
+      showSaved(userId, () => ({ ...accountState(status), ...(browserAccess ? { browserAccess } : {}) }));
+      void load(true);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
@@ -212,24 +259,30 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
   const answerQuestion = async (
     userId: string,
     path: string,
-    { method, body, successMessage, close }: { method: string; body?: unknown; successMessage: string; close: () => void },
+    { method, body, successMessage, close, show }: {
+      method: string; body?: unknown; successMessage: string; close: () => void;
+      /** Puts what was saved into the list. */
+      show: (answer: { status?: string; accountStatus?: string }) => void;
+    },
   ) => {
     setBusyId(userId);
     setQuestionError(null);
     try {
-      await runAction({
+      const result = await runAction<{ data?: { status?: string; accountStatus?: string } } | null>({
         request: () => fetchWithAuth(`${base(orgId)}${path}`, {
           method,
           headers: body ? { 'Content-Type': 'application/json' } : undefined,
           body: body ? JSON.stringify(body) : undefined
         }),
         errorFallback: t('orgPortalUsersEditor.errors.action'),
-        successMessage,
         suppressErrorToast: () => true,
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
+      // The question goes, the row shows what was saved, then the message; the list is read behind them.
       close();
-      await load(true);
+      show(result?.data ?? {});
+      showToast({ message: successMessage, type: 'success' });
+      void load(true);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
       if (err.status !== 401) setQuestionError(err.message);
@@ -257,12 +310,14 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
     body: { status: 'disabled' },
     successMessage: t('orgPortalUsersEditor.toasts.disabled'),
     close: () => setPendingDisable(null),
+    show: () => showSaved(target.id, () => ({ ...accountState('disabled'), disabledBy: 'msp' })),
   });
 
   const remove = (target: PortalUser) => answerQuestion(target.id, `/${target.id}`, {
     method: 'DELETE',
     successMessage: t('orgPortalUsersEditor.toasts.removed'),
     close: () => setPendingRemove(null),
+    show: () => setUsers((shown) => shown.filter((u) => u.id !== target.id)),
   });
 
   // The invitation answers say what was sent: an account can be invited without
@@ -277,7 +332,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
       });
       if (result?.emailSent === true) showToast({ message: t('orgPortalUsersEditor.toasts.inviteResent'), type: 'success' });
       else showToast({ message: t('orgPortalUsersEditor.toasts.resendEmailFailed'), type: 'warning' });
-      await load(true);
+      void load(true);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
@@ -286,6 +341,8 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
   };
 
   const invitePending = async () => {
+    if (invitingPending) return;
+    invitePressed.current = true;
     setInvitingPending(true);
     try {
       const result = await runAction<{ data?: Array<{ emailSent: boolean; skipped?: string }> }>({
@@ -306,7 +363,9 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
       } else {
         showToast({ message: t('orgPortalUsersEditor.toasts.pendingInvitedPartly', { sent, failed, skipped }), type: 'warning' });
       }
-      await load(true);
+      const read = ++invitedReads.current;
+      setReadingInvited(true);
+      void load(true).finally(() => { if (read === invitedReads.current) setReadingInvited(false); });
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
@@ -326,7 +385,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
       card: 'title',
       sortKey: 'email',
       exportValue: portalUserEmail,
-      cell: (u) => <span className="break-all">{u.email}</span>,
+      cell: (u) => <span className="wrap-anywhere"><MailAddress email={u.email} /></span>,
     },
     { id: 'name', label: t('common:labels.name'), card: 'subtitle', sortKey: 'name', exportValue: (u) => u.name, cell: (u) => u.name ?? '—' },
     {
@@ -416,14 +475,18 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
     action('delete', t('common:actions.remove'), (u) => ask(setPendingRemove, u), { confirm: 'destructive' }),
   ];
 
-  const pendingCount = users.filter((u) => u.effectiveStatus === 'pending_setup').length;
-
   const restoreIdentity = ({ user, identity }: IdentityTarget, choice: RestoreChoice) =>
     answerQuestion(user.id, `/${user.id}/identities/${identity.id}/restore`, {
       method: 'POST',
       body: choice,
       successMessage: t('portalDirectory.toasts.restored'),
       close: () => setRestoreTarget(null),
+      show: ({ accountStatus }) => showSaved(user.id, (u) => ({
+        ...accountState(accountStatus),
+        identities: u.identities?.map((shown) => (shown.id === identity.id
+          ? { ...shown, disabledAt: null, disabledBlockers: [], disabledReason: null }
+          : shown)),
+      })),
     });
 
   const removeIdentity = ({ user, identity }: IdentityTarget) =>
@@ -431,6 +494,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
       method: 'DELETE',
       successMessage: t('portalDirectory.toasts.removed'),
       close: () => setRemoveIdentityTarget(null),
+      show: () => showSaved(user.id, (u) => ({ identities: u.identities?.filter(({ id }) => id !== identity.id) })),
     });
 
   if (loading) {
@@ -449,18 +513,19 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
           <p className="mt-1 text-sm text-muted-foreground">{t('orgPortalUsersEditor.description')}</p>
         </div>
         {canWrite && <div className="flex flex-wrap gap-2">
-          {canAct && pendingCount > 0 && (
+          {offersPending && (
             <button
               type="button"
               data-testid="portal-users-bulk-invite"
-              disabled={invitingPending}
+              aria-disabled={invitingPending || undefined}
               onClick={() => void invitePending()}
-              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted/50 disabled:opacity-50"
+              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted/50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               {t('orgPortalUsersEditor.invitePending', { count: pendingCount })}
             </button>
           )}
           <button
+            ref={inviteRef}
             type="button"
             data-testid="portal-users-invite-open"
             onClick={() => setInviteOpen(true)}
@@ -509,22 +574,35 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
         testId="portal-users"
       />
 
-      {inviteOpen && (
-        <fieldset disabled={inviting} data-testid="portal-users-invite-modal" className="min-w-0 space-y-3 rounded-md border bg-muted/30 p-4">
+      <Drawer
+        open={inviteOpen}
+        onClose={requestClose}
+        closeDisabled={inviting}
+        title={t('orgPortalUsersEditor.inviteUser')}
+        dataTestId="portal-users-invite-modal"
+      >
+        <form
+          noValidate
+          onSubmit={(e) => { e.preventDefault(); void invite(); }}
+          className="flex-1 space-y-4 overflow-y-auto px-5 py-4"
+        >
           <div>
             <label className="text-sm font-medium" htmlFor="portal-users-invite-email">{t('orgPortalUsersEditor.columns.email')}</label>
             <input
+              ref={emailRef}
               id="portal-users-invite-email"
               data-testid="portal-users-invite-email"
               type="email"
               placeholder={t('orgPortalUsersEditor.placeholders.email')}
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              aria-invalid={showEmailError}
-              className={`mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm ${showEmailError ? 'border-destructive' : ''}`}
+              readOnly={inviting}
+              onChange={(e) => { setEmail(e.target.value); setEmailRefused(false); }}
+              aria-invalid={emailRefused || undefined}
+              aria-describedby={emailRefused ? 'portal-users-invite-email-error' : undefined}
+              className={`mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm ${emailRefused ? 'border-destructive' : ''}`}
             />
-            {showEmailError && (
-              <p className="mt-1 text-xs text-destructive" data-testid="portal-users-invite-email-error">
+            {emailRefused && (
+              <p id="portal-users-invite-email-error" role="alert" className="mt-1 text-xs text-destructive" data-testid="portal-users-invite-email-error">
                 {t('orgPortalUsersEditor.errors.invalidEmail')}
               </p>
             )}
@@ -536,6 +614,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
               data-testid="portal-users-invite-name"
               placeholder={t('common:labels.name')}
               value={name}
+              readOnly={inviting}
               onChange={(e) => setName(e.target.value)}
               className="mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm"
             />
@@ -548,6 +627,7 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
               rows={3}
               placeholder={t('orgPortalUsersEditor.placeholders.message')}
               value={message}
+              readOnly={inviting}
               onChange={(e) => setMessage(e.target.value)}
               className="mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm"
             />
@@ -555,23 +635,25 @@ function PortalUsersOfOrg({ orgId }: { orgId: string }) {
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setInviteOpen(false)}
-              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted/50 disabled:opacity-50"
+              data-testid="portal-users-invite-cancel"
+              aria-disabled={inviting || undefined}
+              onClick={requestClose}
+              className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted/50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               {t('common:actions.cancel')}
             </button>
             <button
-              type="button"
+              type="submit"
               data-testid="portal-users-invite-submit"
-              disabled={!emailValid}
-              onClick={() => void invite()}
-              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              aria-disabled={inviting || undefined}
+              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               {t('orgPortalUsersEditor.actions.sendInvite')}
             </button>
           </div>
-        </fieldset>
-      )}
+        </form>
+      </Drawer>
+      {discardDialog}
 
       <ConfirmDialog
         open={pendingDisable !== null}

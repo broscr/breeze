@@ -1,8 +1,15 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiAgentImpactDto } from '@breeze/shared';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+// A person of an organization: only they can be limited to some sites.
+const session = vi.hoisted(() => ({ scope: 'organization' }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) =>
+    select({ user: { id: 'u1' }, tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: session.scope, orgId: 'org-1' }))}.x` } }),
+}));
 let mockCurrentOrgId: string | null = 'org-1';
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: unknown) => unknown) => selector({ currentOrgId: mockCurrentOrgId, allOrgs: mockCurrentOrgId === null }),
@@ -12,9 +19,11 @@ vi.mock('recharts', () => Object.fromEntries(
 vi.mock('./ImpactMeasuredBand', () => ({ default: () => null }));
 vi.mock('./ImpactHelpdeskBand', () => ({ default: () => null }));
 vi.mock('./WispTrustSection', () => ({ default: () => null }));
+vi.mock('./ImpactSpendSection', () => ({ default: () => null, useImpactSpend: () => ({ data: null }), impactSpendPdfRows: () => [] }));
 
 import ImpactPage from './ImpactPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { runLogoutHooks } from '../../stores/logoutHooks';
 import { countedFromHash } from './runFilterQuery';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -29,6 +38,8 @@ let impact: AiAgentImpactDto;
 let me: () => Response;
 
 beforeEach(() => {
+  runLogoutHooks(); // the limit is kept for the session
+  session.scope = 'organization';
   mockCurrentOrgId = 'org-1';
   window.history.pushState({}, '', '/ai-agents/impact');
   // The answer is of days long gone: the link has to take them from here, not from the clock.
@@ -85,6 +96,13 @@ describe('the figure "Tickets triaged"', () => {
     expect((await tile()).closest('a')).toBeNull();
   });
 
+  it('is a link for a person of the partner, who is asked nothing', async () => {
+    session.scope = 'partner';
+    render(<ImpactPage />);
+    expect(await screen.findByRole('link', { name: /Tickets triaged/ })).toHaveTextContent('7');
+    expect(fetchMock).not.toHaveBeenCalledWith('/users/me');
+  });
+
   it('is no link when it is 0', async () => {
     impact.totals.ticketsTriaged = 0;
     render(<ImpactPage />);
@@ -104,5 +122,41 @@ describe('the figure "Tickets triaged"', () => {
     for (const id of ['alerts-judged', 'noise-flagged', 'drafts-sent', 'fixes-executed']) {
       expect(screen.getByTestId(`ai-impact-tile-${id}`).closest('a')).toBeNull();
     }
+  });
+});
+
+describe('"Tickets triaged" of one organization', () => {
+  const row = (orgId: string, ticketsTriaged: number) => ({ orgId, orgName: `Name of ${orgId}`, alertsJudged: 11, ticketsTriaged, fixesExecuted: 12, estSecondsSaved: 60, llmCents: 100 });
+  beforeEach(() => {
+    mockCurrentOrgId = null;
+    session.scope = 'partner';
+    impact.byOrg = [row('org-a', 5), row('org-b', 0)] as unknown as AiAgentImpactDto['byOrg'];
+  });
+  const cellsOf = async (orgId: string) => within(await screen.findByTestId(`ai-impact-by-org-row-${orgId}`));
+
+  it('opens the runs it counts, of that organization and on the days of the answer', async () => {
+    render(<ImpactPage />);
+    const link = (await cellsOf('org-a')).getByRole('link', { name: '5' });
+    const [path, hash] = link.getAttribute('href')!.split('#');
+    expect(path).toBe('/ai-agents/runs');
+    expect(countedFromHash(`#${hash}`)).toEqual({ counter: 'ticketsTriaged', from: '2026-08-02', to: '2026-08-31' });
+    expect(new URLSearchParams(hash).get('org')).toBe('org-a');
+  });
+
+  it('is no link when it is 0, and neither are the figures that count something else', async () => {
+    render(<ImpactPage />);
+    expect((await cellsOf('org-b')).queryByRole('link', { name: '0' })).toBeNull();
+    const first = await cellsOf('org-a');
+    for (const figure of ['11', '12']) expect(first.queryByRole('link', { name: figure })).toBeNull();
+  });
+
+  it('is no link for a person who is limited to certain sites', async () => {
+    session.scope = 'organization';
+    me = () => json({ id: 'u1', siteRestricted: true });
+    render(<ImpactPage />);
+    const first = await cellsOf('org-a');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/users/me'));
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    expect(first.queryByRole('link', { name: '5' })).toBeNull();
   });
 });

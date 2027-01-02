@@ -273,7 +273,10 @@
     "mcp": {
       "connecting": "Connecting an AI agent?",
       "title": "Direct your AI agent here",
-      "description": "Paste this URL into your MCP client (Claude.ai, ChatGPT, Cursor, …). You'll be sent back here to authorize the connection via OAuth. Prefer an API key instead? Send an X-API-Key header with ai:read/ai:write scope."
+      "description": "Paste this URL into your MCP client (Claude.ai, ChatGPT, Cursor, …). You'll be sent back here to authorize the connection via OAuth. Prefer an API key instead? Send an X-API-Key header with ai:read/ai:write scope.",
+      "oauthOff": "AI programs cannot sign in here yet: OAuth sign-in is switched off on this server. Ask your server administrator to switch it on.",
+      "oauthOffAdmin": "AI programs cannot sign in here yet: OAuth sign-in is switched off on this server. Set <code>{{setting}}</code> on the API server to switch it on; the MCP Server page of the documentation lists what else it needs.",
+      "checkFailed": "Could not check whether AI programs can sign in to this server"
     },
     "progress": {
       "count": "{{current}} of {{total}}",
@@ -289,11 +292,13 @@
     },
     "scope": {
       "system": "System",
-      "partnerWide": "Partner-wide"
+      "partnerWide": "Partner-wide",
+      "platform": "Platform"
     },
     "toast": {
       "undo": "Undo",
-      "dismiss": "Dismiss"
+      "dismiss": "Dismiss",
+      "keyHint": "Press F8 to go to this message"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Search time zones…",
@@ -305,6 +310,23 @@
       "descending": "Descending",
       "sortBy": "Sort by {{label}}",
       "sortByWithDirection": "Sort by {{label}}, {{direction}}"
+    },
+    "siteLimitNotice": {
+      "peripheralPolicies": "Your access is limited to some sites. Peripheral policies hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "ruleSets": "Your access is limited to some sites. Rule sets hold for the whole organization, so you can view and test them but not change them. Somebody whose access is not limited to sites can change them.",
+      "dnsSecurity": "Your access is limited to some sites. DNS integrations, policies and domain rules hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "alertDelivery": "Your access is limited to some sites. Channels and escalation policies hold for the whole organization, so you can view them but not change them. You can still change the routing rules of your sites. Somebody whose access is not limited to sites can change the rest.",
+      "customFields": "Your access is limited to some sites. Custom fields hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "aiForOffice": "Your access is limited to some sites. The AI for Office settings hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "promptTemplates": "Your access is limited to some sites. Prompt templates hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "aiAgents": "Your access is limited to some sites. AI agents hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "scriptAuthoring": "Your access is limited to some sites. The script authoring settings hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "identityRecipes": "Your access is limited to some sites. Recipes that onboard or offboard a person act on accounts of the whole organization, so you cannot start them. Somebody whose access is not limited to sites can start them.",
+      "aiDataPolicy": "Your access is limited to some sites. The settings for AI data and privacy hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "googleWorkspace": "Your access is limited to some sites. The Google Workspace connection holds for the whole organization, so you can view it but not change it. Somebody whose access is not limited to sites can change it.",
+      "microsoft365": "Your access is limited to some sites. The Microsoft 365 connection holds for the whole organization, so you can view it but not change it. Somebody whose access is not limited to sites can change it.",
+      "signerGroups": "Your access is limited to some sites. Signer groups hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "defaultVerdict": "Your access is limited to some sites. The default verdict holds for the whole organization, so you can view it but not change it. Somebody whose access is not limited to sites can change it."
     },
     "siteScope": {
       "label": "Site: {{name}}",
@@ -354,7 +376,14 @@
     "emptyDevices": {
       "title": "No devices enrolled yet",
       "description": "Enroll your first device to start monitoring your fleet.",
-      "add": "Add Device"
+      "add": "Add Device",
+      "noneVisible": "No devices that you can see yet. Ask an administrator to add one."
+    },
+    "noCards": {
+      "title": "Nothing on the dashboard for your role",
+      "description": "Its cards need permissions that your role does not have. You can open these pages:",
+      "titleBesideTickets": "Nothing else on the dashboard for your role",
+      "descriptionBesideTickets": "The other cards need permissions that your role does not have. You can open these pages:"
     },
     "fleetStatus": {
       "title": "Fleet Status",
@@ -410,72 +439,11 @@
       "deviceStatusUnavailable": "Device status unavailable — fleet coverage can't be confirmed.",
       "shownOfTotal": "{{shown}} of {{total}}"
     },
-    "customizer": {
-      "title": "Dashboard Customizer",
-      "newName": "New dashboard name",
-      "widgetLibrary": "Widget Library",
-      "widgetLibraryHint": "Drag widgets onto the grid or tap to add.",
-      "emailPlaceholder": "email@company.com",
-      "noSharedUsers": "No shared users yet.",
-      "grid": "Dashboard Grid",
-      "gridHint": "Drag to move. Resize from the corner handle.",
-      "emptyGrid": "Drag widgets here to start building your dashboard.",
-      "trendChart": "Trend chart",
-      "revertLayout": "Revert layout",
-      "saveDashboards": "Save dashboards",
-      "saveFailed": "Save failed",
-      "shareDashboard": "Share dashboard",
-      "widgetsPlaced": "{{count}} widgets placed",
-      "widgetsPlaced_one": "{{count}} widget placed",
-      "widgetsPlaced_other": "{{count}} widgets placed",
-      "dashboardSettings": "Dashboard Settings",
-      "layout": "Layout",
-      "dashboardName": "Dashboard name",
-      "widgetSettings": "Widget Settings",
-      "widgetTitle": "Title",
-      "refreshInterval": "Refresh interval (minutes)",
-      "severityFilter": "Severity filter",
-      "chartType": "Chart type",
-      "timeRange": "Time range",
-      "showTrend": "Show device trend line",
-      "showLegend": "Show legend",
-      "removeWidget": "Remove widget",
-      "selectWidget": "Select a widget to configure its settings.",
-      "summary": "Widgets: {{widgets}} · Shared with: {{shared}}",
-      "preview": {
-        "devices": "{{count}} devices",
-        "online": "{{percent}}% online",
-        "activeAlerts": "{{count}} active alerts",
-        "filter": "Filter: {{filter}}",
-        "lastRefresh": "Last refresh {{minutes}}m"
-      },
-      "severity": {
-        "all": "All severities",
-        "critical": "Critical only",
-        "high": "High only",
-        "medium": "Medium only",
-        "low": "Low only"
-      },
-      "chart": {
-        "line": "Line",
-        "bar": "Bar",
-        "area": "Area"
-      },
-      "ranges": {
-        "24h": "Last 24 hours",
-        "7d": "Last 7 days",
-        "30d": "Last 30 days"
-      },
-      "defaultPerRole": "Default dashboard per role"
-    },
     "attention": {
       "title": "Needs attention"
     },
     "security": {
       "title": "Security posture",
-      "good": "Good standing",
-      "fair": "Needs work",
-      "poor": "At risk",
       "empty": "No security data yet",
       "trendLabel": "30-day score trend",
       "atRiskCount": "{{count}} devices at risk",
@@ -657,6 +625,7 @@
       "macExample": "e.g., AA:BB:CC",
       "hostnameExample": "e.g., srv-web-01",
       "softwareExample": "e.g., Chrome",
+      "softwareFullNameExample": "e.g., Google Chrome",
       "enterValue": "Enter value",
       "selectValue": "Select a value",
       "unknownGroup": "Unknown group",
@@ -705,6 +674,7 @@
         "runsOn_one": "Runs on {{count}} admitted device.",
         "runsOn_other": "Runs on {{count}} admitted devices.",
         "runsOnNone": "Runs on 0 devices until members are admitted.",
+        "runsOnFiltered": "Runs on the admitted devices that match the assignment's filters.",
         "policyRunsOn_one": "Scripts and automations from this policy run on {{count}} admitted device.",
         "policyRunsOn_other": "Scripts and automations from this policy run on {{count}} admitted devices.",
         "policyRunsOnNone": "Scripts and automations from this policy run on 0 devices until members are admitted.",
@@ -713,6 +683,18 @@
         "proposed_other": "{{count}} proposals are not admitted.",
         "review": "Review"
       }
+    },
+    "categories": {
+      "core": "Device",
+      "os": "Operating System",
+      "hardware": "Hardware",
+      "network": "Network",
+      "metrics": "Metrics",
+      "software": "Software",
+      "hierarchy": "Hierarchy",
+      "custom": "Custom Fields",
+      "computed": "Computed",
+      "patches": "Patches"
     }
   },
   "account": {
@@ -756,6 +738,7 @@
       "description": "Submitting a deletion request notifies an administrator on your organization. Your account will be processed and removed within 30 days. You can cancel any time before then.",
       "warningTitle": "This is a request, not an immediate deletion.",
       "warningDescription": "Once submitted, an admin from your organization is notified by email. Your account will be processed within 30 days. You can sign in and cancel any time before then.",
+      "noPassword": "Your account has no password because you sign in through single sign-on, so this page cannot confirm the request. Ask an administrator to delete your account.",
       "confirmPassword": "Confirm your password",
       "typePrefix": "Type",
       "typeSuffix": "to confirm",
@@ -784,6 +767,10 @@
       "description": "Phones and tablets you've paired with the Breeze mobile app. These devices can approve high-risk MCP requests on your behalf. Revoke any device you no longer use.",
       "empty": "No paired devices",
       "emptyDescription": "Install the Breeze mobile app and sign in to pair a device. Approvals will then surface on your phone.",
+      "appStore": "Install Breeze RMM from the App Store",
+      "opensInNewTab": "(opens in a new tab)",
+      "android": "Android: not published to Google Play yet.",
+      "ownServer": "If Breeze runs on your own server, choose “Custom server” in the app and enter this address:",
       "loadFailed": "Your trusted devices could not be loaded",
       "thisDevice": "This device",
       "unknownDevice": "Unknown device",
@@ -815,10 +802,13 @@
       "onlyAppTitle": "This is your only authorized app.",
       "onlyAppDescription": "After revoking, you'll need to re-authorize before any AI client can act on your tenant.",
       "reasonPlaceholder": "No longer needed, suspicious activity, …",
-      "revokeAction": "Revoke access"
+      "revokeAction": "Revoke access",
+      "revokeNamed": "Revoke: {{app}}",
+      "saveNamed": "Save tool list: {{app}}"
     }
   },
   "layout": {
+    "skipToContent": "Skip to content",
     "logoAlt": "{{brand}} logo",
     "breadcrumb": "Breadcrumb",
     "scope": {
@@ -828,7 +818,7 @@
     },
     "org": {
       "allOrganizations": "All organizations",
-      "selectTitle": "Select Organization (Cmd+O)",
+      "selectTitle": "Select Organization ({{shortcut}})",
       "switching": "Switching…",
       "organizations": "Organizations",
       "noneAvailable": "No organizations available",
@@ -872,10 +862,10 @@
       "menu": "Menu",
       "openMenu": "Open navigation menu",
       "ai": "Breeze AI",
-      "aiTitle": "Breeze AI (⌘⇧A)",
+      "aiTitle": "Breeze AI ({{keys}})",
       "help": "Help and docs",
       "ticketReply": "Ticket reply",
-      "helpTitle": "Help & Docs (Cmd+Shift+H)",
+      "helpTitle": "Help & Docs ({{keys}})",
       "theme": "Theme",
       "themeOptions": {
         "light": "Light",
@@ -903,7 +893,6 @@
       "opening": "Opening…",
       "billing": "Billing",
       "contactSupport": "Contact support",
-      "activityLog": "Activity Log",
       "signingOut": "Signing out…",
       "signOut": "Sign out",
       "billingErrors": {
@@ -991,6 +980,10 @@
       "clearAll": "Clear all",
       "loading": "Loading notifications…",
       "empty": "No notifications yet.",
+      "loadFailed": "The notifications could not be loaded",
+      "unknown": "Could not check for notifications",
+      "changeFailed": "The notifications could not be changed",
+      "clearFailed": "The notifications could not be cleared",
       "recently": "Recently",
       "markUnread": "Mark unread",
       "markRead": "Mark read",
@@ -1016,6 +1009,7 @@
       "collapseSections": "Collapse all sections",
       "closeMenu": "Close menu",
       "recent": "Recent",
+      "recentHistory": "History: {{name}}",
       "hideRecent": "Hide recent",
       "showRecent": "Show recent",
       "pinned": "Pinned",
@@ -1032,7 +1026,7 @@
     "orgRequired": {
       "title": "Select an organization",
       "description": "This page shows one organization at a time.",
-      "moreHint": "Looking for another organization? Use the switcher above (⌘O)."
+      "moreHint": "Looking for another organization? Use the switcher above ({{shortcut}})."
     },
     "orgLoadFailed": {
       "title": "Couldn't load your organizations",
@@ -1050,6 +1044,7 @@
       "cycleSidebar": "Cycle the sidebar mode",
       "help": "Open the help panel",
       "showThis": "Show this card",
+      "message": "Go to the latest message with a button",
       "orgSwitcher": "Open the organization switcher",
       "aiSidebar": "Toggle Breeze AI",
       "close": "Close a dialog or menu",
@@ -1065,7 +1060,7 @@
         "script": "New script"
       },
       "charKeysOn": "Character-key shortcuts are on.",
-      "charKeysOff": "Character-key shortcuts are off. Only Ctrl/Cmd shortcuts work.",
+      "charKeysOff": "Character-key shortcuts are off. Ctrl/Cmd shortcuts, the arrow keys, Home, End and Enter still work.",
       "charKeysManage": "Change in profile settings",
       "queueTitle": "Tickets queue",
       "queueHint": "On the Tickets page, outside a text field.",
@@ -1088,6 +1083,18 @@
     "cta": "How to migrate"
   },
   "longTail": {
+    "sensitiveData": {
+      "patterns": {
+        "socialSecurity": "US Social Security number",
+        "email": "Email address",
+        "cardNumber": "Payment card number",
+        "medicalRecord": "Medical record or diagnosis",
+        "awsAccessKey": "AWS access key",
+        "privateKey": "Private key",
+        "secretInText": "Password, token or key in text",
+        "bankAccount": "Bank account or routing number"
+      }
+    },
     "catalog": {
       "CatalogEnrichButton": {
         "aiEstimate": "AI estimate: {{guidance}}{{suffix}}",
@@ -2140,7 +2147,11 @@
           "stopFailed": "Failed to stop timer."
         },
         "ticketFallback": "ticket",
+        "running": "Timer running, {{duration}}",
         "stopTimer": "Stop timer",
+        "alreadyStopped": "This timer has already been stopped.",
+        "stoppedElsewhere": "This timer has already been stopped, so this text was not saved. Copy it if you need it for the time entry.",
+        "stoppedUnanswered": "The timer has stopped. This text may already be saved: check the time entry first, and copy the text if it is missing there.",
         "longTimer": "Time entry saved. The timer ran for {{duration}}. If you stopped working earlier, correct the end.",
         "openEntry": "Open the entry",
         "descriptionPlaceholder": "What did you work on?",
@@ -2157,7 +2168,10 @@
           "entryDrawnByBlock": "This entry was taken from a block of prepaid hours. Only its description can still be changed.",
           "notOwnEntryDelete": "You can only delete your own time entries.",
           "entryDeleteLost": "The entry changed while it was being deleted. Reload and try again.",
-          "entryNotFound": "This entry no longer exists."
+          "entryNotFound": "This entry no longer exists.",
+          "ticketCurrency": "The customer of this ticket is billed in another currency, so the time cannot be moved there.",
+          "ticketMerged": "This ticket was merged into another one. Choose the ticket it was merged into.",
+          "workTypeArchived": "This work type is archived. Choose another one."
         },
         "errors": {
           "bulkApprovalFailed": "Bulk approval failed. Retry.",
@@ -2177,6 +2191,7 @@
           "entryUpdated": "Entry updated",
           "entryMoved": "Entry updated. It is now under {{day}}, in the week of {{week}}.",
           "entryMovedNotKnown": "No answer came back, so it is not known whether this was saved. If it was, the entry is now under {{day}}, in the week of {{week}}. Look there before you try again.",
+          "timeLoggedIn": "Time logged. It is under {{day}}, in the week of {{week}}.",
           "entryListed": "Entry updated. The timesheet lists it under {{day}}.",
           "approvalRemoved": "Its approval was removed, so it has to be approved again.",
           "entryDeleted": "Entry deleted"
@@ -2252,7 +2267,9 @@
         "deleteConfirmTitle": "Delete time entry?",
         "deleteConfirmMessage": "This permanently removes the {{duration}} entry on ticket {{ticket}}. It can't be undone.",
         "deleteConfirmMessageNoTicket": "This permanently removes the {{duration}} entry. It can't be undone.",
-        "noteInvoiceCue": "Customers see this note on their invoice unless your billing settings hide notes."
+        "noteInvoiceCue": "Customers see this note on their invoice unless your billing settings hide notes.",
+        "ticketStays": "No other ticket is chosen: the time stays on {{ticket}}.",
+        "ticketRecalculated": "Billable and the rate are recalculated for this ticket when saved."
       },
       "sourceBadge": {
         "timer": "Timer",
@@ -2397,7 +2414,7 @@
         "partialWarning": "Some data may be incomplete. Failed to load: {{endpoints}}",
         "cards": {
           "policies": "Policies",
-          "deployments": "Deployments",
+          "activeDeployments": "Active deployments",
           "failedCount": "{{count}} failed",
           "patches": "Patches",
           "alerts": "Alerts",
@@ -2433,11 +2450,20 @@
           "high": "High",
           "medium": "Medium",
           "low": "Low"
+        },
+        "quickActionPrompts": {
+          "checkCompliance": "Show me a compliance summary for all configuration policies",
+          "activeDeployments": "List all active deployments and their progress",
+          "criticalPatches": "What critical patches are pending approval?",
+          "alertOverview": "Give me a summary of active alerts by severity",
+          "maintenanceWindows": "What maintenance windows are active right now?",
+          "runAutomations": "List all enabled automations and their recent run history",
+          "deviceGroups": "Show me all device groups and their member counts",
+          "generateReport": "Generate an executive summary report for the fleet"
         }
       },
       "FindingsFeed": {
         "title": "Fleet Findings",
-        "description": "Cross-device patterns worth one action instead of many",
         "kinds": {
           "metricAnomalyPattern": "Metric anomaly",
           "logCorrelation": "Log correlation",
@@ -2589,7 +2615,8 @@
           "timeout": "Timed out after 30 minutes",
           "dispatchEnqueueFailed": "Never dispatched — queueing failed",
           "notSentInTime": "Not sent in time — start it again if it is still needed",
-          "maintenanceWindow": "Device is in a maintenance window"
+          "maintenanceWindow": "Device is in a maintenance window",
+          "unreachable": "Device was not online"
         },
         "viewProgress": "View progress",
         "errors": {
@@ -2618,7 +2645,7 @@
       "HelpPanel": {
         "documentation": "Documentation",
         "openInNewTab": "Open in new tab",
-        "closeShortcut": "Close (Cmd+Shift+H)",
+        "closeShortcut": "Close ({{keys}})",
         "loadError": "Could not load documentation in the side panel.",
         "embedBlocked": "Embedded docs are blocked on this app origin. Open the page in a new tab instead."
       }
@@ -2936,7 +2963,7 @@
         "deny": "Deny",
         "mfaNextStep": "To approve, sign in again with your second factor, or set one up first:",
         "mfaSetupAction": "Set up a second factor",
-        "revokeHint": "You can revoke this access anytime from Settings → Connected apps.",
+        "revokeHint": "You can revoke this access anytime from <appsLink>Account → Connected apps</appsLink>.",
         "scopeIntro": "This will allow the app to:",
         "scopes": {
           "mcpRead": "Read your fleet data (devices, alerts, scripts, automations)",
@@ -2957,7 +2984,7 @@
           },
           "search": {
             "title": "Search anything",
-            "description": "Press Cmd+K to instantly find devices, tickets, scripts, alerts, or settings."
+            "description": "Press {{keys}} to instantly find devices, tickets, scripts, alerts, or settings."
           },
           "switchOrgs": {
             "title": "Switch organizations",
@@ -2965,7 +2992,7 @@
           },
           "aiHelp": {
             "title": "Breeze AI",
-            "description": "Ask about your fleet in plain language, troubleshoot issues, or generate reports. Press ⌘⇧A anywhere."
+            "description": "Ask about your fleet in plain language, troubleshoot issues, or generate reports. Press {{keys}} anywhere."
           }
         },
         "skipTour": "Skip tour",
@@ -3038,8 +3065,8 @@
         },
         "targetDevices": {
           "none": "No target device in this suggestion",
-          "one": "device {{id}}",
-          "many": "{{count}} devices: {{ids}}"
+          "one": "One device",
+          "many": "{{count}} devices"
         },
         "errors": {
           "loadFailed": "Failed to load suggested fixes",
@@ -3181,6 +3208,18 @@
           "saved": "Saved as reviewed steps",
           "failed": "Could not save reviewed steps",
           "stepsLabel": "Steps (one per line)"
+        },
+        "builtinActions": {
+          "reboot": "Restart the device",
+          "restart_service": "Restart a service",
+          "kill_process": "End a process",
+          "disk_cleanup": "Disk cleanup"
+        },
+        "sources": {
+          "alert": "This alert",
+          "anomaly": "This anomaly",
+          "correlation": "This group of alerts",
+          "rca": "This root cause analysis"
         }
       }
     },
@@ -3327,6 +3366,38 @@
     "cta": "Require MFA",
     "dismiss": "Dismiss the MFA policy reminder for today"
   },
+  "trustProbationBanner": {
+    "title": {
+      "pending": "Verification pending",
+      "restricted": "Account restricted"
+    },
+    "unavailable": {
+      "remote_control": "Remote control is temporarily unavailable.",
+      "device_execute": "Script execution is temporarily unavailable.",
+      "installer_distribute": "Installer distribution is temporarily unavailable.",
+      "agent_enroll": "Agent enrollment is temporarily unavailable.",
+      "custom_sending_domain": "Custom sending domain is temporarily unavailable.",
+      "trust_page_publish": "Trust Center publishing is temporarily unavailable."
+    },
+    "body": {
+      "pending": "Remote control and script execution unlock after your first card payment settles (about 24 hours) or once we've reviewed your account.",
+      "restricted": "Your account is under review. Some features are unavailable until the review is complete. Request a review or book a call and we will follow up."
+    },
+    "checklist": {
+      "label": "Verification checklist",
+      "ageOk": "24 hours since signup",
+      "emailVerified": "Email verified",
+      "cardSettled": "Card payment settled",
+      "complete": "complete",
+      "pending": "pending"
+    },
+    "requestReview": "Request review",
+    "requestingReview": "Requesting…",
+    "reviewRequested": "Review requested",
+    "requestFailed": "Unable to request a review",
+    "bookCall": "Book a call",
+    "dismiss": "Dismiss verification notice"
+  },
   "inheritedField": {
     "inheritsFrom": "Inherits from {{source}}",
     "noneConfigured": "No {{source}} configured",
@@ -3335,6 +3406,12 @@
   },
   "inheritChoice": {
     "inherit": "Inherit — {{value}} ({{source}})"
+  },
+  "fileField": {
+    "chosen": "Chosen file:",
+    "tooLarge": "{{name}} is larger than {{max}}. Choose a smaller file.",
+    "unreadable": "{{name}} could not be read. Choose it again.",
+    "wrongType": "{{name}} cannot be used here. Choose a file of this type: {{types}}"
   },
   "newRecordOrg": {
     "elsewhere": "This is saved for {{organization}}, also while the header shows something else. To change that, choose another organization here.",
@@ -3417,6 +3494,27 @@
     "description": "A rendering error stopped this page from displaying. Try again, and if it keeps happening, include the message below when you report it.",
     "retry": "Try again"
   },
+  "listReadErrors": {
+    "partners": "Failed to fetch partners",
+    "organizations": "Failed to fetch organizations",
+    "sites": "Failed to fetch sites",
+    "devices": "Device options request failed",
+    "devicesStatus": "Device options request failed ({{status}})",
+    "devicesMalformed": "Device options response was malformed"
+  },
+  "scopeConfirm": {
+    "oneOrg_one": "{{action}} on {{count}} device in {{org}}?",
+    "oneOrg_other": "{{action}} on {{count}} devices in {{org}}?",
+    "severalOrgs_one": "{{action}} on {{count}} device across {{orgs}} organizations ({{names}})?",
+    "severalOrgs_other": "{{action}} on {{count}} devices across {{orgs}} organizations ({{names}})?",
+    "selectedOrg": "the selected organization"
+  },
+  "extensionHost": {
+    "unavailable": "This extension is unavailable right now.",
+    "pageNotFound": "Page not found",
+    "pageNotFoundHint": "This extension page doesn’t exist, or the extension isn’t enabled.",
+    "chooseOrganization": "This extension page is scoped to one organization."
+  },
   "featureLock": {
     "lockedLabel": "Locked",
     "upgrade": "See plans"
@@ -3434,6 +3532,7 @@
       "pageSelected_one": "The {{formatted}} row on this page is selected.",
       "pageSelected_other": "All {{formatted}} on this page are selected.",
       "clear": "Clear selection",
+      "notShown": "Selected, not shown here: {{formatted}}",
       "announceSelected": "{{formatted}} selected",
       "announceSelected_one": "{{formatted}} selected",
       "announceSelected_other": "{{formatted}} selected",
@@ -3547,13 +3646,18 @@
     }
   },
   "stateParts": {
+    "code": {
+      "loadFailed": "{{name}} could not be loaded",
+      "loadFailedHint": "Breeze may have been updated since this page was opened. If it fails again, reload the page."
+    },
     "loading": "Loading…",
     "error": {
       "title": "This could not be loaded",
       "timeoutTitle": "This took too long to load",
       "timeoutHint": "Try again in a moment.",
       "retry": "Retry",
-      "refreshFailed": "This could not be refreshed. What is shown may be out of date."
+      "refreshFailed": "This could not be refreshed. What is shown may be out of date.",
+      "permissions": "Your permissions could not be loaded"
     },
     "noMatch": {
       "titleFor": "No {{object}} match",
@@ -3620,6 +3724,10 @@
     "scrollLeft": "Scroll filters left",
     "scrollRight": "Scroll filters right",
     "remove": "Remove filter: {{filter}}",
+    "value": "{{field}}: value",
+    "valueUnit": "{{name}}, unit",
+    "valueFrom": "{{name}}, from",
+    "valueTo": "{{name}}, to",
     "operator": "How {{field}} is compared",
     "or": "or",
     "values_one": "{{formatted}} value",
@@ -3668,16 +3776,27 @@
       "title_one": "Dismiss {{formatted}} finding?",
       "title_other": "Dismiss {{formatted}} findings?",
       "message": "Dismissed findings leave the list of open and acknowledged ones. Each can be reopened later.",
-      "note": "Note (optional)",
-      "noteOnEach": "The note is stored on every finding that is dismissed.",
-      "noteOneOrganization": "The selected findings belong to several organizations. A note can be given for the findings of one organization.",
+      "reasonOnEach": "The reason is stored on every finding that is dismissed.",
+      "reasonSeveralOrganizations": "The selected findings belong to several organizations, and the reason is stored on every one of them. Do not name a customer in it.",
       "onlyActive": "Only open and acknowledged findings can be dismissed",
+      "someGone_one": "{{formatted}} selected finding left the list or was closed meanwhile. It is not dismissed.",
+      "someGone_other": "{{formatted}} selected findings left the list or were closed meanwhile. They are not dismissed.",
+      "allGone": "Nothing was dismissed: every selected finding left the list or was closed meanwhile.",
       "done_one": "{{formatted}} finding dismissed",
       "done_other": "{{formatted}} findings dismissed",
       "partial": "{{dismissed}} of {{total}} findings dismissed",
       "noAnswer": "no answer came, so it is not known whether it was dismissed",
       "failed": "it could not be dismissed"
     }
+  },
+  "fleetFindings": {
+    "acknowledged": "Finding acknowledged",
+    "dismissed": "Finding dismissed",
+    "reopened": "Finding reopened",
+    "acknowledgeFailed": "Failed to acknowledge finding",
+    "dismissFailed": "Failed to dismiss finding",
+    "reopenFailed": "Failed to reopen finding",
+    "mfaRequired": "Remediation requires multi-factor authentication. Enable MFA in your profile security settings, then try again."
   },
   "recordPage": {
     "moreActions": "More actions",
@@ -3694,12 +3813,37 @@
     "siteObject": "site"
   },
   "stepUp": {
-    "codeWrong": "This code is wrong. Each code works once, so wait for the next one in your authenticator app and try again."
+    "codeWrong": "This code is wrong. Each code works once, so wait for the next one in your authenticator app and try again.",
+    "errors": {
+      "unexpectedResponse": "Unexpected server response.",
+      "passkeyStart": "Could not start passkey verification.",
+      "failed": "Verification failed.",
+      "codeSend": "Could not send a code."
+    }
   },
   "deviceConditionPicker": {
     "search": "Search devices",
     "none": "No devices match",
     "failed": "Devices could not be loaded",
     "label": "Device"
+  },
+  "openAfterRead": {
+    "readFirst": "The data could not be read again after your change, so this does not open with values that may be old. Choose Retry first, then open it again."
+  },
+  "loadErrors": {
+    "unexpected": "An unexpected error occurred. Please try again.",
+    "network": "Network error — check your connection and try again.",
+    "sessionExpired": "Session expired — please log in again.",
+    "forbidden": "You do not have permission to view this data.",
+    "tooManyRequests": "Too many requests — please wait a moment and retry.",
+    "server": "Server error — please try again later.",
+    "invalidResponse": "Received an invalid response from the server."
+  },
+  "aiToolNames": {
+    "operator_plan": "AI Task Plan",
+    "list_operator_tasks": "List AI Tasks",
+    "get_operator_task": "Get AI Task",
+    "create_operator_task": "Create AI Task",
+    "operator_recipe": "AI Task"
   }
 }

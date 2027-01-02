@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RolesPage from './RolesPage';
@@ -19,6 +19,8 @@ vi.mock('../../stores/auth', () => ({
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+const applyOrgSwitch = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch }));
 
 // Each test dictates the current header org scope and the JWT scope.
 const orgScopeMock = vi.fn(() => ({ ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null }) as unknown);
@@ -47,7 +49,7 @@ const roleRow = async (name: string) =>
 /** An action of a role: the button in its row, or the entry in its menu. */
 async function act(name: string, action: 'Edit' | 'Clone') {
   const row = await roleRow(name);
-  const inline = within(row).queryByRole('button', { name: action });
+  const inline = within(row).queryByRole('button', { name: `${action}: ${name}` });
   if (inline) return fireEvent.click(inline);
   fireEvent.click(within(row).getByRole('button', { name: `Actions for ${name}` }));
   fireEvent.click(await screen.findByRole('menuitem', { name: action }));
@@ -181,6 +183,66 @@ describe('RolesPage — explicit role scope on create (#8370)', () => {
     fireEvent.change(picker, { target: { value: 'org-bbbb' } });
     const body = await submitAndCaptureBody();
     expect(body).toMatchObject({ ownerScope: 'organization', orgId: 'org-bbbb' });
+  });
+
+  const LISTED = /Roles of an organization are listed only while that organization is selected\./;
+
+  it('says in the All-organizations view why the roles of an organization are missing', async () => {
+    orgScopeMock.mockReturnValue(fleet);
+    await openCreate();
+    expect(screen.getByText(LISTED)).toBeInTheDocument();
+  });
+
+  it('does not say it with an organization selected, nor to a person of one organization', async () => {
+    orgScopeMock.mockReturnValue(focused);
+    await openCreate();
+    expect(screen.queryByText(LISTED)).toBeNull();
+    cleanup();
+    orgScopeMock.mockReturnValue(fleet);
+    jwtClaimsMock.mockReturnValue({ scope: 'organization', partnerId: null, orgId: 'org-aaaa' });
+    await openCreate();
+    expect(screen.queryByText(LISTED)).toBeNull();
+  });
+
+  it('offers to open the organization whose new role is not in the list', async () => {
+    orgScopeMock.mockReturnValue(fleet);
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true });
+    await openCreate();
+    fireEvent.click(screen.getByTestId('role-owner-org'));
+    fireEvent.change(screen.getByTestId('role-owner-org-picker'), { target: { value: 'org-bbbb' } });
+    await submitAndCaptureBody();
+
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    const toast = vi.mocked(showToast).mock.calls[0]![0];
+    expect(toast).toMatchObject({
+      type: 'success',
+      message: 'Role "Ops" created for Beta Inc. It is listed there, not here.',
+      action: { label: 'Open this organization' },
+    });
+    expect(applyOrgSwitch).not.toHaveBeenCalled();
+    toast.action!.onClick();
+    expect(applyOrgSwitch).toHaveBeenCalledWith('org-bbbb', 'Switched to Beta Inc', '/settings/roles');
+  });
+
+  it('closes the window before the list is read again, so a way off the page asks about nothing', async () => {
+    orgScopeMock.mockReturnValue(focused);
+    await openCreate();
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => (input === '/roles' && !init?.method ? new Promise(() => {}) : answer(input, init)));
+    await submitAndCaptureBody();
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByPlaceholderText('e.g., Technician')).toBeNull());
+  });
+
+  it.each([
+    ['a partner role', fleet, false],
+    ['a role of the selected organization', focused, true],
+  ])('only says "created" for %s, which is in the list', async (_title, scope, ofOrganization) => {
+    orgScopeMock.mockReturnValue(scope);
+    await openCreate();
+    if (ofOrganization) fireEvent.click(screen.getByTestId('role-owner-org'));
+    await submitAndCaptureBody();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ message: 'Role "Ops" created', type: 'success' }));
   });
 
   it('offers only parent roles on the chosen axis', async () => {
@@ -584,7 +646,7 @@ describe('RolesPage — the users of a role', () => {
       return json({}, false, 404);
     });
     render(<RolesPage />);
-    fireEvent.click(within(await roleRow('Ops')).getByRole('button', { name: '1 user' }));
+    fireEvent.click(within(await roleRow('Ops')).getByRole('button', { name: '1 user: Ops' }));
 
     expect(await screen.findByTestId('role-users-error')).toBeInTheDocument();
     expect(screen.queryByText('No users are assigned to this role')).toBeNull();

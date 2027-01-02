@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
 }));
 
 vi.mock("../../stores/orgStore", () => ({
@@ -1061,6 +1062,32 @@ describe("M365CustomerGraphActionsCard — identity-first consent (W03)", () => 
       await screen.findByTestId("m365-actions-upgrade-notice");
       expect(screen.queryByTestId("m365-actions-revoked-grant")).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("M365CustomerGraphActionsCard — the name of the consent button", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.currentOrgId = ORG_A;
+    state.jwtScope = "partner";
+    state.jwtOrgId = null;
+    state.canWrite = true;
+  });
+  // What the server answers while no tenant was bound: a row is there from the first attempt on.
+  const unbound = {
+    tenantId: null, displayName: null, status: "pending-consent", observedGrants: [], missingGrants: [],
+    grantHealth: "degraded", grantsVerifiedAt: null, lastVerifiedAt: null,
+  };
+
+  it.each([
+    ["was cancelled", { ...unbound, lastErrorCode: "consent_cancelled" }, "Grant admin actions…"],
+    ["was never finished", unbound, "Grant admin actions…"],
+    ["is stored, also when renewing it was cancelled", { status: "pending-consent", lastErrorCode: "consent_cancelled" }, "Re-consent"],
+  ])("a consent that %s", async (_what, row, name) => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse(envelope({ connection: connection(row) })));
+    render(<M365CustomerGraphActionsCard />);
+    expect(await screen.findByRole("button", { name })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: name === "Re-consent" ? "Grant admin actions…" : "Re-consent" })).toBeNull();
   });
 });
 

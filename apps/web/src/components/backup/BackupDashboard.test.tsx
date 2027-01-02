@@ -32,6 +32,7 @@ const person = vi.hoisted(() => ({ permissions: [{ resource: '*', action: '*' }]
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
+  fetchAndApplyPreferences: () => new Promise(() => {}),
   // The overdue run follows the person; the full job list asks for the permission to stop a job.
   useAuthStore: Object.assign(
     (select: (state: { user: { id: string; permissions?: unknown } }) => unknown) => select({ user: { id: 'u1', permissions: person.permissions } }),
@@ -79,6 +80,7 @@ const overduePage = (...devices: Array<{ id: string; name: string }>) =>
 
 describe('BackupDashboard usage history chart', () => {
   beforeEach(() => {
+    person.permissions = [{ resource: '*', action: '*' }];
     vi.clearAllMocks();
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [...ALL_BACKUP_PREVIEWS] });
     scopeState.scope = 'org';
@@ -89,6 +91,100 @@ describe('BackupDashboard usage history chart', () => {
     });
     HTMLDialogElement.prototype.close = vi.fn(function close(this: HTMLDialogElement) {
       this.removeAttribute('open');
+    });
+  });
+
+  describe('beside the overview', () => {
+    const DAYS = { data: { points: [{ timestamp: '2026-12-01', totalBytes: 2048, providers: [{ provider: 'Primary S3', bytes: 2048 }] }] } };
+    const OVERVIEW = { data: { stats: [], recentJobs: [{ id: 'job-1', device: 'edge-01', config: 'Nightly', status: 'completed' }] } };
+    const WILL_APPEAR = 'Usage history will appear after the first few backup runs.';
+    const chart = () => screen.queryByLabelText('Storage usage trend by provider over time');
+    /** The requests of the page that wait, each to be answered by hand. */
+    let waiting: Array<{ url: string; answer: (response: Response) => Promise<void> }>;
+    const askedFor = (url: string) => waiting.filter((entry) => entry.url === url);
+    beforeEach(() => {
+      waiting = [];
+      fetchWithAuthMock.mockImplementation((input) => {
+        const url = String(input);
+        if (url === '/backup/jobs/run-all/preview') return Promise.resolve(makeJsonResponse({ data: { deviceCount: 2, alreadyRunning: 0, offline: 0 } }));
+        if (url === '/backup/jobs/run-all') return Promise.resolve(makeJsonResponse({ data: { created: 2, notStarted: [] } }, true, 201));
+        if (url !== '/backup/dashboard' && url !== '/backup/usage-history?days=14') return Promise.resolve(makeJsonResponse({ data: [] }));
+        return new Promise((resolve) => { waiting.push({ url, answer: (response) => act(async () => { resolve(response); }) }); });
+      });
+    });
+    const overview = (nth = 0) => askedFor('/backup/dashboard')[nth]!;
+    const usage = (nth = 0) => askedFor('/backup/usage-history?days=14')[nth]!;
+
+    it('is asked for together with it, and the overview does not wait for the chart', async () => {
+      render(<BackupDashboard />);
+      expect(waiting.map(({ url }) => url)).toEqual(['/backup/dashboard', '/backup/usage-history?days=14']);
+      await overview().answer(makeJsonResponse(OVERVIEW));
+      expect(screen.getByText('edge-01')).toBeInTheDocument();
+      // Nothing is known of the usage yet, so the page does not say that there is none.
+      expect(screen.queryByText(WILL_APPEAR)).toBeNull();
+      expect(screen.getByText('No provider timeline available yet.')).toBeInTheDocument();
+      await usage().answer(makeJsonResponse(DAYS));
+      expect(chart()).toBeInTheDocument();
+      expect(waiting).toHaveLength(2);
+    });
+
+    it('waits for the overview when it comes first, and says so when there is no usage', async () => {
+      render(<BackupDashboard />);
+      await usage().answer(makeJsonResponse({ data: { points: [] } }));
+      expect(screen.getByText('Loading backup overview...')).toBeInTheDocument();
+      await overview().answer(makeJsonResponse(OVERVIEW));
+      expect(screen.getByText(WILL_APPEAR)).toBeInTheDocument();
+    });
+
+    it('that fails leaves the overview as it is', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      render(<BackupDashboard />);
+      await usage().answer(makeJsonResponse({}, false));
+      await overview().answer(makeJsonResponse(OVERVIEW));
+      expect(screen.getByText('edge-01')).toBeInTheDocument();
+      expect(screen.getByText('Usage history is currently unavailable.')).toBeInTheDocument();
+      expect(screen.queryByText(WILL_APPEAR)).toBeNull();
+    });
+
+    it('does not stand in for an overview that failed, and "Try again" reads both again', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      render(<BackupDashboard />);
+      await overview().answer(makeJsonResponse({}, false));
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(waiting).toHaveLength(4);
+      // The first answer about the usage comes after the second question: it is not shown.
+      await usage(0).answer(makeJsonResponse(DAYS));
+      await overview(1).answer(makeJsonResponse(OVERVIEW));
+      expect(chart()).toBeNull();
+      await usage(1).answer(makeJsonResponse({ data: { points: [] } }));
+      expect(chart()).toBeNull();
+      expect(screen.getByText(WILL_APPEAR)).toBeInTheDocument();
+    });
+
+    it('that failed says so until the next answer', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      render(<BackupDashboard />);
+      await overview().answer(makeJsonResponse(OVERVIEW));
+      await usage().answer(makeJsonResponse({}, false));
+      const failed = screen.getByText('Usage history is currently unavailable.');
+      // A run of all devices that was confirmed reads the page again.
+      fireEvent.click(screen.getByRole('button', { name: /Run all backups/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Run backups/i }));
+      await waitFor(() => expect(waiting).toHaveLength(4));
+      expect(failed).toBeInTheDocument();
+      await overview(1).answer(makeJsonResponse(OVERVIEW));
+      await usage(1).answer(makeJsonResponse(DAYS));
+      expect(failed).not.toBeInTheDocument();
+      expect(chart()).toBeInTheDocument();
+    });
+
+    it('of a failed overview is not drawn without it', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      render(<BackupDashboard />);
+      await usage().answer(makeJsonResponse(DAYS));
+      await overview().answer(makeJsonResponse({}, false));
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+      expect(chart()).toBeNull();
     });
   });
 
@@ -773,7 +869,69 @@ describe('BackupDashboard usage history chart', () => {
     fireEvent.click(within(screen.getByTestId('backup-stat-total_backups')).getByRole('link'));
     const list = within(await within(screen.getByTestId('backup-jobs-card')).findByRole('table'));
     await waitFor(() => expect(list.getAllByRole('row')).toHaveLength(1 + 3));
-    expect(within(screen.getByTestId('backup-stat-snapshots')).queryByRole('link')).toBeNull();
+  });
+
+  it('opens the snapshots that the tile counts, for a person who may read them', async () => {
+    const snapshots = ['s-1', 's-2'].map((id) => ({
+      id, label: `Backup ${id}`, sizeBytes: 1024, fileCount: 3, deviceId: 'd-1', deviceName: 'PC-1', createdAt: '2026-02-01T00:00:00.000Z',
+    }));
+    const answers: Record<string, unknown> = {
+      '/backup/dashboard': { totals: { jobs: 3, snapshots: snapshots.length }, attentionItems: [] }, '/backup/snapshots': snapshots,
+    };
+    fetchWithAuthMock.mockImplementation(async (input) => makeJsonResponse({ data: answers[String(input)] ?? [] }));
+    const { unmount } = render(<BackupDashboard />);
+    const link = within(await screen.findByTestId('backup-stat-snapshots')).getByRole('link', { name: '2 snapshots: open the list' });
+    fireEvent.click(link);
+    await waitFor(() => expect(fetchWithAuthMock.mock.calls.map(([url]) => String(url))).toContain('/backup/snapshots'));
+    expect(window.location.hash).toBe('#snapshots');
+    const list = within(await screen.findByRole('combobox', { name: 'Snapshot' }));
+    await waitFor(() => expect(list.getAllByRole('option').map((row) => row.textContent)).toEqual([expect.stringContaining('Backup s-1'), expect.stringContaining('Backup s-2')]));
+    unmount();
+
+    // The number stays; the list would be refused.
+    window.location.hash = '';
+    person.permissions = [{ resource: 'organizations', action: 'read' }];
+    render(<BackupDashboard />);
+    const tile = within(await screen.findByTestId('backup-stat-snapshots'));
+    expect(tile.getByText('2')).toBeInTheDocument();
+    expect(tile.queryByRole('link')).toBeNull();
+  });
+
+  describe('the device of an entry that needs attention', () => {
+    const at = '2026-02-01T00:00:00.000Z';
+    const ITEMS = [
+      { id: 'a', title: 'PC-1: latest backup failed', description: 'x', severity: 'warning', kind: 'backup_failing', problem: 'failed', failures: 1, reason: null, at, deviceId: 'd-1', deviceName: 'PC-1' },
+      { id: 'b', title: 'PC-2: large backup', description: 'x', severity: 'warning', kind: 'large_backup_in_parts', stalled: false, deviceId: 'd-2', deviceName: 'PC-2' },
+      { id: 'c', title: 'PC-3: backup failed (Cove)', description: 'x', severity: 'critical', deviceId: 'd-3', deviceName: 'PC-3' },
+      { id: 'd', title: 'x', severity: 'critical', kind: 'destination_failing', destinationName: 'Vault', failingDevices: 2, totalDevices: 3, configId: 'c' },
+    ];
+    const texts = ['PC-1: Last backup failed', /^PC-2: /, 'PC-3: backup failed (Cove)'];
+    const entry = async (text: string | RegExp) => within(await screen.findByTestId('backup-attention-list')).getByText(
+      (_, el) => el?.hasAttribute('data-attention-title') === true && (typeof text === 'string' ? el.textContent === text : text.test(el.textContent ?? '')),
+    );
+
+    it('is a link to the device, and a destination has none', async () => {
+      fetchWithAuthMock.mockImplementation(async () => makeJsonResponse({ data: { attentionItems: ITEMS } }));
+      render(<BackupDashboard />);
+      for (const [index, text] of texts.entries()) {
+        const n = index + 1;
+        expect(within(await entry(text)).getByRole('link', { name: `PC-${n}` })).toHaveAttribute('href', `/devices/d-${n}`);
+      }
+      expect(within(await entry(/Vault/)).queryByRole('link')).toBeNull();
+    });
+
+    it('is only a name without the permission to open devices, and for a server that names no id', async () => {
+      fetchWithAuthMock.mockImplementation(async () => makeJsonResponse({ data: { attentionItems: ITEMS } }));
+      person.permissions = [{ resource: 'backup', action: 'read' }];
+      const { unmount } = render(<BackupDashboard />);
+      for (const text of texts) expect(within(await entry(text)).queryByRole('link')).toBeNull();
+      unmount();
+
+      person.permissions = [{ resource: '*', action: '*' }];
+      fetchWithAuthMock.mockImplementation(async () => makeJsonResponse({ data: { attentionItems: ITEMS.map(({ deviceId: _, ...item }) => item) } }));
+      render(<BackupDashboard />);
+      for (const text of texts) expect(within(await entry(text)).queryByRole('link')).toBeNull();
+    });
   });
 
   it('is not green when no backup started, and names the devices with the reason (F21)', async () => {
@@ -936,6 +1094,30 @@ describe('BackupDashboard usage history chart', () => {
     expect(screen.queryByText(/Nothing overdue/)).toBeNull();
     expect(screen.queryByText(/Backup health looks good/)).toBeNull();
     expect(screen.getByTestId('backup-stat-devices_covered')).toHaveTextContent('Devices with a restore point');
+  });
+
+  it('says that the first backup is not finished yet beside the snapshot that the tile counts', async () => {
+    const only = (coverage: object) => serveOverview({
+      overdueDevices: [], overdueError: false, attentionItems: [], attentionError: false,
+      coverage: { protectedDevices: 0, nothingBackedUp: true, ...coverage }, totals: { jobs: 1, snapshots: 1 },
+    });
+    only({ firstBackupUnfinished: true });
+    const { unmount } = render(<BackupDashboard />);
+    const notes = await screen.findAllByTestId('backup-nothing-yet');
+    expect(notes).toHaveLength(2);
+    for (const note of notes) {
+      expect(note).toHaveTextContent('The first backup is not finished yet.');
+      expect(note).not.toHaveTextContent('Nothing is backed up yet');
+      // It is set up already.
+      expect(within(note).queryByRole('link')).toBeNull();
+    }
+    expect(screen.getByTestId('backup-stat-snapshots')).toHaveTextContent('1');
+    unmount();
+
+    // An older server does not say so.
+    only({});
+    render(<BackupDashboard />);
+    expect((await screen.findAllByTestId('backup-nothing-yet'))[0]).toHaveTextContent('Nothing is backed up yet');
   });
 
   it('opens the profiles when the link to set up a backup is clicked', async () => {

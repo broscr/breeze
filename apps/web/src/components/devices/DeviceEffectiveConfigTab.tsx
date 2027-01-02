@@ -1,4 +1,4 @@
-import { HistoryTable, type HistoryColumn } from '../history/HistoryTable';
+import { HistoryTable, type HistoryColumn } from '../shared/history/HistoryTable';
 import { Fragment, useCallback, useEffect, useState } from "react";
 import {
   Boxes,
@@ -33,7 +33,8 @@ import {
 import type { ConfigFeatureType } from "@breeze/shared";
 
 import { friendlyFetchError } from "../../lib/utils";
-import { useRecordFetch } from "@/hooks/useRecordOrg";
+import { useRecordFetch, useRecordOrgId } from "@/hooks/useRecordOrg";
+import { orgPolicies } from "@/lib/siteLinks";
 import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import { i18n } from "../../lib/i18n";
@@ -212,8 +213,11 @@ const FEATURE_SUMMARY_KEYS: Partial<Record<FeatureType, readonly string[]>> = {
   warranty: ["enabled", "warnDays", "criticalDays"],
   event_log: ["minimumLevel", "retentionDays", "collectCategories", "collectionIntervalMinutes"],
   backup: ["backupMode", "destinationConfigId", "paths"],
-  sensitive_data: ["detectionClasses", "scheduleType", "intervalMinutes", "cron"],
+  sensitive_data: ["detectionClasses", "includePaths", "fileTypes"],
 };
+
+/** Stored with a policy, but its settings start no scan: only the policies of the Sensitive Data page do. */
+const SENSITIVE_DATA_SCHEDULE_KEYS = new Set(["scheduleType", "intervalMinutes", "cron", "timezone"]);
 
 /** Reorders `settings` so the picked keys come first; the rest keep key order. */
 function orderSummaryEntries(
@@ -342,6 +346,10 @@ function summarizeFeatureSettings(
   const pickedKeys = FEATURE_SUMMARY_KEYS[featureType];
   if (featureType === "maintenance") {
     return summarizeSettings(withMaintenanceDay(feature.inlineSettings), t, pickedKeys);
+  }
+  if (featureType === "sensitive_data") {
+    const used = Object.entries(feature.inlineSettings ?? {}).filter(([key]) => !SENSITIVE_DATA_SCHEDULE_KEYS.has(key));
+    return summarizeSettings(Object.fromEntries(used), t, pickedKeys);
   }
   if (featureType !== "patch") return summarizeSettings(feature.inlineSettings, t, pickedKeys);
   const settings = feature.inlineSettings;
@@ -481,6 +489,7 @@ export default function DeviceEffectiveConfigTab({
   deviceId,
 }: DeviceEffectiveConfigTabProps) {
   const fetchWithAuth = useRecordFetch();
+  const recordOrgId = useRecordOrgId();
   const { t } = useTranslation("devices");
   const jwtClaims = useJwtClaims();
   const [data, setData] = useState<EffectiveConfiguration | null>(null);
@@ -563,7 +572,8 @@ export default function DeviceEffectiveConfigTab({
           )}{" "}
         </p>
         <a
-          href="/configuration-policies"
+          href={(recordOrgId && orgPolicies(recordOrgId)) || "/configuration-policies"}
+          onClick={(event) => claimSamePageHashClick(event)}
           className="mt-4 inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
         >
           {t("deviceEffectiveConfigTab.goToConfigPolicies")}{" "}

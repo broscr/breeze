@@ -209,12 +209,18 @@ export function buildAssigneeEmailHtml(
 }
 
 const EMAIL_ONLY_HINT = 'If you do not have a portal account, reply to this email instead.';
+// The {{reply_hint}} of each mail that has one. Filled only where replyRoute says an answer arrives.
+const COMMENT_REPLY_HINT = 'You can also reply to this email.';
+const AUTORESPONSE_REPLY_HINT = 'Reply to this email to add more detail; our team will follow up.';
+const mergedReplyHint = (survivorNumber: string): string => `Reply to this email to add more detail; it goes to ${survivorNumber}.`;
 
 type TicketRow = NonNullable<Awaited<ReturnType<typeof getTicket>>>;
 
 type PartnerSettings = {
   ticketing?: {
     inbound?: {
+      /** Absent = on, as loadPartnerInboundPolicy reads it. Off drops every reply. */
+      enabled?: boolean;
       address?: string;
       autoresponseSubject?: string | null;
       autoresponseBody?: string | null;
@@ -268,6 +274,18 @@ async function loadPartnerMailBits(partnerId: string | null | undefined): Promis
   };
 }
 
+/**
+ * Whether an answer to a mail to the requester reaches Breeze, and the address it
+ * is led to. The one place that decides it: a mail asks for an answer only when
+ * `arrives`. While email-to-ticket is off everything that comes in is dropped.
+ * `fromMailbox`: the mail leaves from a connected Microsoft 365 mailbox, which
+ * takes the answer itself. A Google mailbox sends nothing, so it never counts.
+ */
+function replyRoute(partner: PartnerMailBits, fromMailbox: boolean): { arrives: boolean; replyTo: string | undefined } {
+  if (partner.inbound?.enabled === false) return { arrives: false, replyTo: undefined };
+  return { arrives: fromMailbox || partner.replyTo !== undefined, replyTo: partner.replyTo };
+}
+
 function asPartnerEmailCustom(raw: unknown): PartnerEmailCustom | null {
   if (raw == null || typeof raw !== 'object') return null;
   const o = raw as Record<string, unknown>;
@@ -282,7 +300,11 @@ function asPartnerEmailCustom(raw: unknown): PartnerEmailCustom | null {
 async function composeLaidOutRequesterMail(
   ticket: TicketRow,
   id: 'ticket_comment_notification' | 'ticket_resolved',
-  opts: { bodyBeforeCta?: string } = {},
+  opts: {
+    bodyBeforeCta?: string;
+    /** See replyRoute. */
+    fromMailbox?: boolean;
+  } = {},
 ): Promise<{ html: string; subject: string; replyTo: string | undefined; fullMessageReply: boolean; partnerName: string | null }> {
   let href = '';
   let hasPortalUser = false;
@@ -299,6 +321,7 @@ async function composeLaidOutRequesterMail(
   }
   const partner = await loadPartnerMailBits(ticket.partnerId);
   const orgName = ticket.orgId ? await getOrgName(ticket.orgId) : '';
+  const route = replyRoute(partner, opts.fromMailbox === true);
   const rendered = renderPartnerEmail({
     id,
     custom: asPartnerEmailCustom(partner.emailTemplates?.[id]),
@@ -310,8 +333,10 @@ async function composeLaidOutRequesterMail(
       org_name: orgName,
       partner_name: partner.name,
       portal_url: href,
-      email_only_hint: hasPortalUser ? '' : EMAIL_ONLY_HINT,
-      ...(id === 'ticket_resolved' ? { resolution_note: ticket.resolutionNote ?? '' } : {}),
+      email_only_hint: route.arrives && !hasPortalUser ? EMAIL_ONLY_HINT : '',
+      ...(id === 'ticket_resolved'
+        ? { resolution_note: ticket.resolutionNote ?? '' }
+        : { reply_hint: route.arrives ? COMMENT_REPLY_HINT : '' }),
     },
     ctaUrl: href || undefined,
     brandName: partner.name,
@@ -323,7 +348,7 @@ async function composeLaidOutRequesterMail(
   return {
     html: rendered.html,
     subject: rendered.subject,
-    replyTo: partner.replyTo,
+    replyTo: route.replyTo,
     fullMessageReply: partner.inbound?.fullMessageReply === true,
     partnerName: partner.name.trim() || null,
   };
@@ -512,9 +537,12 @@ async function collectAssignmentPushover(
  *
  * Threading is OPT-IN per call (Phase 4 §5): pass a `commentId` to thread the
  * email (technician public-comment reply). When `commentId` is absent (the
- * `ticket.status_changed` 'Resolved' email) there is no Reply-To, no headers,
- * no anchor stamp — that keeps Resolved from emitting a bare-anchor Message-ID
- * that would collide with the autoresponse.
+ * `ticket.status_changed` 'Resolved' email) there are no headers and no anchor
+ * stamp — that keeps Resolved from emitting a bare-anchor Message-ID that would
+ * collide with the autoresponse. Its Reply-To is the ticket address all the
+ * same. Without thread headers only the number in the subject can match the
+ * reply to the ticket, and for a sender without a portal login only if their
+ * domain is mapped to the organization too (threadMatcher).
  *
  * `beforeSend` is only for side effects (resolved freshness guard).
  * Customer html/subject come from renderPartnerEmail. `subjectOverride` replaces
@@ -545,11 +573,12 @@ async function collectRequesterEmail(
   const graphMailbox = (await resolveOutboundMailbox(ticket.id, ticket.partnerId)) ?? undefined;
 
   if (!commentId) {
-    const composed = await composeLaidOutRequesterMail(ticket, 'ticket_resolved');
+    const composed = await composeLaidOutRequesterMail(ticket, 'ticket_resolved', { fromMailbox: graphMailbox !== undefined });
     return [{
       to,
       subject: subjectOverride ?? composed.subject,
       html: composed.html,
+      replyTo: composed.replyTo,
       graphMailbox,
       purpose: 'ticket.customer_notification',
       trigger: 'internal',
@@ -558,7 +587,7 @@ async function collectRequesterEmail(
     }];
   }
 
-  const composed = await composeLaidOutRequesterMail(ticket, 'ticket_comment_notification');
+  const composed = await composeLaidOutRequesterMail(ticket, 'ticket_comment_notification', { fromMailbox: graphMailbox !== undefined });
 
   // Reply-content mode (per-partner). By DEFAULT the customer gets the portal
   // "you have a new reply, sign in" notification and the comment text never
@@ -705,6 +734,7 @@ async function collectMergeNotifications(
     console.error('[TicketNotify] portal href unavailable; sending merge notice without CTA', err);
   }
   const partner = await loadPartnerMailBits(partnerId);
+  const route = replyRoute(partner, false); // never sent from the connected mailbox, see above
   const orgName = survivor.orgId ? await getOrgName(survivor.orgId) : '';
   const rendered = renderPartnerEmail({
     id: 'ticket_merged',
@@ -717,8 +747,9 @@ async function collectMergeNotifications(
       org_name: orgName,
       partner_name: partner.name,
       portal_url: href,
-      email_only_hint: hasPortalUser ? '' : EMAIL_ONLY_HINT,
+      email_only_hint: route.arrives && !hasPortalUser ? EMAIL_ONLY_HINT : '',
       merged_into_number: customerTicketNumber(survivor),
+      reply_hint: route.arrives ? mergedReplyHint(customerTicketNumber(survivor)) : '',
     },
     ctaUrl: href || undefined,
     brandName: partner.name,
@@ -738,7 +769,7 @@ async function collectMergeNotifications(
     to: source.submitterEmail,
     subject: rendered.subject,
     html: rendered.html,
-    replyTo: partner.replyTo,
+    replyTo: route.replyTo,
     headers: Object.keys(built).length > 0 ? built : undefined,
     purpose: 'ticket.customer_notification',
     trigger: 'internal',
@@ -785,7 +816,12 @@ async function collectAutoresponse(
   if (!ticket) {
     throw new Error(`Ticket not found (likely uncommitted): ${event.ticketId}`);
   }
+  // Customer-facing: route the autoresponse through the partner's M365 mailbox when
+  // connected (Graph manages threading; the SMTP Auto-Submitted/Message-ID headers
+  // are only used on the EmailService fallback path).
+  const graphMailbox = (await resolveOutboundMailbox(ticket.id, ticket.partnerId)) ?? undefined;
   const partner = await loadPartnerMailBits(ticket.partnerId);
+  const route = replyRoute(partner, graphMailbox !== undefined);
   const orgName = ticket.orgId ? await getOrgName(ticket.orgId) : '';
 
   const tpl = renderPartnerEmail({
@@ -802,6 +838,7 @@ async function collectAutoresponse(
       requester_email: event.payload.to,
       org_name: orgName,
       partner_name: partner.name,
+      reply_hint: route.arrives ? AUTORESPONSE_REPLY_HINT : '',
     },
     brandName: partner.name,
     ticketNumber: customerTicketNumber(ticket),
@@ -812,16 +849,11 @@ async function collectAutoresponse(
   const anchor = ticketThreadAnchor(ticket.id);
   if (anchor) headers['Message-ID'] = anchor;
 
-  // Customer-facing: route the autoresponse through the partner's M365 mailbox when
-  // connected (Graph manages threading; the SMTP Auto-Submitted/Message-ID headers
-  // are only used on the EmailService fallback path).
-  const graphMailbox = (await resolveOutboundMailbox(ticket.id, ticket.partnerId)) ?? undefined;
-
   return [{
     to: event.payload.to,
     subject: tpl.subject,
     html: tpl.html,
-    replyTo: partner.replyTo,
+    replyTo: route.replyTo,
     headers,
     bestEffort: true,
     graphMailbox,

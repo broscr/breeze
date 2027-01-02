@@ -143,6 +143,7 @@ describe('the columns of each page', () => {
       printerRow({ assetId: 'p-crit', name: 'Beta', state: 'critical', supplies: [supply({ percent: 4, runsOutInDays: 3 })] }),
       printerRow({ assetId: 'p-paused', name: 'Gamma', state: 'not_reporting', stateReason: 'paused' }),
       printerRow({ assetId: 'p-new', name: 'Delta', state: 'not_monitored', supplies: [] }),
+      printerRow({ assetId: 'p-silent', name: 'Epsilon', state: 'not_monitored', stateReason: 'paused', supplies: [] }),
     ]);
     const props = {
       page: 'printers', listId: 'network-assets.printers', bulk: false, defaultSort: { key: 'supplies', dir: 'asc' }, legacySortKeys: {},
@@ -153,8 +154,8 @@ describe('the columns of each page', () => {
       const onSortedRows = vi.fn();
       show('', { ...props, onSortedRows });
       expect(await headers()).toEqual(['Name', 'Site', 'Supplies', 'Lowest supply', 'Runs out', 'Pages in 30 days', 'Last reading']);
-      expect(rowIds()).toEqual(['p-crit', 'p-paused', 'p-ok', 'p-new']);
-      expect(onSortedRows.mock.calls.at(-1)![0].map((r: NetworkAssetListRow) => r.id)).toEqual(['p-crit', 'p-paused', 'p-ok', 'p-new']);
+      expect(rowIds()).toEqual(['p-crit', 'p-paused', 'p-ok', 'p-new', 'p-silent']);
+      expect(onSortedRows.mock.calls.at(-1)![0].map((r: NetworkAssetListRow) => r.id)).toEqual(['p-crit', 'p-paused', 'p-ok', 'p-new', 'p-silent']);
       expect(screen.queryAllByRole('checkbox')).toEqual([]);
     });
 
@@ -168,9 +169,35 @@ describe('the columns of each page', () => {
         await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
         return ids;
       };
-      expect(await items('p-ok')).toEqual(['open', 'web-ui', 'settings', 'pause', 'disable']);
+      expect(await items('p-ok')).toEqual(['open', 'web-ui', 'settings', 'pause']);
       expect(await items('p-paused')).toEqual(['open', 'web-ui', 'settings', 'resume']);
       expect(await items('p-new')).toEqual(['open', 'web-ui', 'settings']);
+      // Paused before it ever reported.
+      expect(await items('p-silent')).toEqual(['open', 'web-ui', 'settings', 'resume']);
+    });
+
+    it('the menu offers a web page only where the scan leaves one possible', async () => {
+      const page = { port: 443, scheme: 'https' as const, confirmed: true };
+      const printers = [
+        printerRow({ assetId: 'p-page', name: 'A', webPages: { state: 'found', pages: [page] } }),
+        printerRow({ assetId: 'p-none', name: 'B', webPages: { state: 'none', pages: [] } }),
+        printerRow({ assetId: 'p-unchecked', name: 'C', webPages: { state: 'unchecked', pages: [] } }),
+        // The answer of an older API has no such field.
+        printerRow({ assetId: 'p-old', name: 'D', webPages: undefined }),
+      ];
+      show('', { ...props, source: { ...props.source, rows: toPrinterRows(printers) } as never });
+      await table();
+      const offered = async (id: string) => {
+        fireEvent.click(within(screen.getByTestId(`network-assets-table-row-${id}`)).getByTestId(`network-row-menu-${id}`));
+        const there = screen.queryByTestId(`network-row-web-ui-${id}`) !== null;
+        fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+        await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+        return there;
+      };
+      expect(await offered('p-page')).toBe(true);
+      expect(await offered('p-none')).toBe(false);
+      expect(await offered('p-unchecked')).toBe(true);
+      expect(await offered('p-old')).toBe(true);
     });
 
     it('says in the cells that the supply history could not be read', async () => {
@@ -380,7 +407,7 @@ describe('a row', () => {
     expect(menu('a2')).toEqual(['open', 'web-ui', 'settings', 'resume', 'approve', 'dismiss']);
     await close();
     // The ports were not checked: the button finds out on a press.
-    expect(menu('a3')).toEqual(['open', 'web-ui', 'settings', 'pause', 'disable', 'approve']);
+    expect(menu('a3')).toEqual(['open', 'web-ui', 'settings', 'pause', 'approve']);
   });
 
   it('opens the page\'s quick view with the row', async () => {
@@ -392,14 +419,11 @@ describe('a row', () => {
     expect(onViewDetails).toHaveBeenCalledWith(ASSETS[1]);
   });
 
-  it('names its organization in the checkbox, the menu and the question, with all of them', async () => {
+  it('names its organization in the checkbox and the menu, with all of them', async () => {
     show('', { orgId: null });
     await table();
     expect(inRow('a1').getByRole('checkbox', { name: 'Select Asset 1, Contoso' })).toBeInTheDocument();
     expect(inRow('a1').getByRole('button', { name: 'Actions for Asset 1, Contoso' })).toBeInTheDocument();
-    menu('a1');
-    fireEvent.click(screen.getByTestId('network-row-disable-a1'));
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Asset 1, Contoso (10.0.0.1)');
   });
 
   it('an action that worked, and a re-read that did not: the list says that it is old, and Retry reads it', async () => {

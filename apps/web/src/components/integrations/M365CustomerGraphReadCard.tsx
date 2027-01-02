@@ -24,6 +24,8 @@ import { showToast } from "../shared/Toast";
 import { navigateToMicrosoftLogin } from "@/lib/navigation";
 import { formatDateTime, formatRelativeTime } from "@/lib/dateTimeFormat";
 import "@/lib/i18n";
+import SiteLimitNotice from "../shared/SiteLimitNotice";
+import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import { M365ConfirmTenantPanel, M365ConsentSteps } from "./M365ConfirmTenantPanel";
 import { parseOnboardingAvailability } from "./m365ConsentSummary";
 import type { M365ConsentStepSummary, M365OnboardingAvailability } from "./m365ConsentSummary";
@@ -456,7 +458,11 @@ export default function M365CustomerGraphReadCard({
   const actionRef = useRef<ScopedAction | null>(null);
   // Keeps the connection it was opened for; an organization switch closes it.
   const [disconnectQuestion, setDisconnectQuestion] = useState<{ scope: OrgGeneration; connection: Connection } | null>(null);
-  const canWrite = can("organizations", "write");
+  const mayWrite = can("organizations", "write");
+  // A tenant belongs to the whole organization: with a limit to some sites the card shows its state and offers nothing.
+  const siteLimited = useSiteLimit() === "limited" && mayWrite;
+  const canWrite = mayWrite && !siteLimited;
+  useCloseWhenSiteLimited(siteLimited, disconnectQuestion !== null, () => setDisconnectQuestion(null));
   const isCurrent = useCallback((target: OrgGeneration) => scopeRef.current === target, []);
 
   const load = useCallback(async (target: OrgGeneration) => {
@@ -735,6 +741,9 @@ export default function M365CustomerGraphReadCard({
     ? t("m365CustomerGraphRead.grants.lastKnownUnexpectedAlert")
     : t("m365CustomerGraphRead.grants.unexpectedAlert");
   const canRetestConnection = connection?.status === "active" || connection?.status === "degraded";
+  // A row is there from the first attempt on. The tenant is bound to it when a
+  // consent is verified, and disconnecting clears it: only then is there one to renew.
+  const hasStoredConsent = connection !== null && connection.tenantId !== null;
   const StatusIcon = connection ? statusIcon(connection.status) : Unplug;
   // "Retest" wording only makes sense where the Retest button is shown; a
   // connection still pending consent has to be connected again instead.
@@ -835,6 +844,8 @@ export default function M365CustomerGraphReadCard({
         )}
       </div>
 
+      {siteLimited && <div className="mt-4"><SiteLimitNotice about="microsoft365" /></div>}
+
       {callbackCopy && (
         <p
           role={callbackResult === "active" ? "status" : "alert"}
@@ -848,7 +859,7 @@ export default function M365CustomerGraphReadCard({
         </p>
       )}
 
-      {showConfirmTenant && orgId && (
+      {showConfirmTenant && orgId && !siteLimited && (
         <M365ConfirmTenantPanel
           key={orgId}
           apiBase="/m365/connections/customer-graph-read/consent"
@@ -915,7 +926,7 @@ export default function M365CustomerGraphReadCard({
                 <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
                 <p>{t("m365CustomerGraphRead.upgrade.banner")}</p>
               </div>
-              <button
+              {!siteLimited && <button
                 type="button"
                 onClick={startUpgradeConsent}
                 disabled={!canWrite || action !== null}
@@ -924,7 +935,7 @@ export default function M365CustomerGraphReadCard({
               >
                 {action === "upgrade" && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />}
                 {t("m365CustomerGraphRead.actions.approveNewPermissions")}
-              </button>
+              </button>}
             </div>
           )}
 
@@ -1012,14 +1023,14 @@ export default function M365CustomerGraphReadCard({
             </div>
           )}
 
-          {data.onboardingEnabled && !canRetestConnection && (
+          {data.onboardingEnabled && !canRetestConnection && !siteLimited && (
             <M365ConsentSteps className="border-t pt-5" />
           )}
 
-          <div className="flex flex-col gap-3 border-t pt-5 sm:flex-row sm:flex-wrap sm:items-center">
+          {!siteLimited && <div className="flex flex-col gap-3 border-t pt-5 sm:flex-row sm:flex-wrap sm:items-center">
             <button type="button" onClick={startConsent} disabled={!canWrite || !data.onboardingEnabled || action !== null} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50">
               {action === "consent" && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />}
-              {connection ? t("m365CustomerGraphRead.actions.reconsent") : t("m365CustomerGraphRead.actions.connectTenant")}
+              {hasStoredConsent ? t("m365CustomerGraphRead.actions.reconsent") : t("m365CustomerGraphRead.actions.connectTenant")}
             </button>
             {connection && (
               <>
@@ -1039,7 +1050,7 @@ export default function M365CustomerGraphReadCard({
               </>
             )}
             {!canWrite && <p className="text-sm text-muted-foreground">{t("m365CustomerGraphRead.actions.permissionRequired")}</p>}
-          </div>
+          </div>}
 
           <p className="text-xs leading-5 text-muted-foreground">
             {t("m365CustomerGraphRead.microsoftConsentHelp")} {" "}

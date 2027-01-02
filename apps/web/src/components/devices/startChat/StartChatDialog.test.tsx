@@ -1,13 +1,17 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 import { showToast } from '@/components/shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { fetchWithAuth } from '@/stores/auth';
 import { startChat as copy } from '@/locales/en/devices.json';
+import { confirmLeave } from '@/lib/unsavedWork';
 import StartChatDialog from './StartChatDialog';
 
 const { carry, can } = vi.hoisted(() => ({ carry: vi.fn(), can: vi.fn() }));
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+// What a person finds as text instead of a link is in deviceLinks.readers.test.tsx.
+vi.mock('@/hooks/useOpensRecords', () => ({ useOpensRecords: () => ({ org: true, site: true }) }));
 vi.mock('@/stores/ticketSessionStore', () => ({ useTicketSessionStore: { getState: () => ({ carry }) } }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -345,4 +349,34 @@ it('preselects a single replacement account without replacing the draft', async 
   expect(await screen.findByTestId('start-chat-recipient-b')).toBeChecked();
   expect(get('message')).toHaveValue('Hello\nPrivate');
   expect(get('send')).toBeEnabled();
+});
+
+it('writes how long a message is, and may be, in the language of the person', async () => {
+  formatsIn('de-DE');
+  await compose();
+  change('message', 'a'.repeat(10001));
+  expect(screen.getByText('10.001 / 10.000')).toBeVisible();
+});
+
+it.each(['message', 'subject'])('asks once before a typed %s is dropped, and holds the page', async (field) => {
+  const leave = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  render(<StartChatDialog {...props} />);
+  await screen.findByTestId('start-chat-message');
+  change(field, 'Hello');
+  expect(confirmLeave()).toBe(false);
+  expect(leave).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText('Cancel'));
+  expect(props.onClose).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+  expect(props.onClose).toHaveBeenCalledTimes(1);
+  leave.mockRestore();
+});
+
+it('closes at once when only the account was chosen', async () => {
+  request.mockResolvedValueOnce(accounts(pat, sam));
+  render(<StartChatDialog {...props} />);
+  await screen.findByTestId('start-chat-message');
+  fireEvent.click(get('recipient-b'));
+  fireEvent.click(screen.getByText('Cancel'));
+  expect(props.onClose).toHaveBeenCalledTimes(1);
 });

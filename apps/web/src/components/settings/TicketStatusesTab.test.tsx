@@ -1,11 +1,13 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 import TicketStatusesTab, { moveWithinGroup, type StatusRow } from './TicketStatusesTab';
 import { fetchWithAuth } from '../../stores/auth';
 import { asksBeforeLeaving, PageWithGuard } from './unsavedFormsFixture';
 
 vi.mock('../../stores/auth', () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: vi.fn()
 }));
 
@@ -146,11 +148,13 @@ describe('TicketStatusesTab', () => {
       expect(screen.getByTestId('status-form-submit')).toBeInTheDocument();
     });
 
-    it('submit is disabled when name is empty', async () => {
+    it('submit sends nothing when name is empty', async () => {
       mockGetStatuses([]);
       render(<TicketStatusesTab />);
       fireEvent.click(screen.getByTestId('status-add-toggle'));
-      expect(screen.getByTestId('status-form-submit')).toBeDisabled();
+      expect(screen.getByTestId('status-form-submit')).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(screen.getByTestId('status-form-submit'));
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
     });
 
     it('POSTs correct body on add', async () => {
@@ -225,11 +229,11 @@ describe('TicketStatusesTab', () => {
       mockGetStatuses([STATUS_NEW_SYSTEM, STATUS_OPEN_SYSTEM, LATER]);
       render(<TicketStatusesTab />);
 
-      expect(await screen.findByTestId('status-up-s-new')).toBeDisabled();
-      expect(screen.getByTestId('status-down-s-new')).toBeDisabled();
-      expect(screen.getByTestId('status-up-s-open')).toBeDisabled();
-      expect(screen.getByTestId('status-down-s-open')).toBeEnabled();
-      expect(screen.getByTestId('status-down-s-custom')).toBeDisabled();
+      expect(await screen.findByTestId('status-up-s-new')).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByTestId('status-down-s-new')).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByTestId('status-up-s-open')).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByTestId('status-down-s-open')).toHaveAttribute('aria-disabled', 'false');
+      expect(screen.getByTestId('status-down-s-custom')).toHaveAttribute('aria-disabled', 'true');
     });
   });
 
@@ -554,5 +558,68 @@ describe('moveWithinGroup', () => {
   it('returns null at the end of the group and for an unknown id', () => {
     expect(moveWithinGroup(statuses, 's-new', 1)).toBeNull();
     expect(moveWithinGroup(statuses, 'nonexistent', 1)).toBeNull();
+  });
+});
+
+describe('TicketStatusesTab: a change that broke on this side, in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('says so in that language', async () => {
+    mockGetStatuses([STATUS_NEW_SYSTEM, STATUS_OPEN_SYSTEM, STATUS_CUSTOM_OPEN]);
+    render(<TicketStatusesTab />);
+    invalidateTicketConfig.mockImplementation(() => { throw new TypeError('broken'); });
+    const said = (key: string) => {
+      const message = i18n.t(/* i18n-dynamic */ `settings:ticketStatusesTab.${key}`);
+      return waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'error', message }));
+    };
+    try {
+      const row = await screen.findByTestId('status-row-s-custom');
+      fireEvent.click(within(row).getByTestId('status-toggle-s-custom'));
+      await said('updateFailedRetry');
+      fireEvent.click(within(row).getByTestId('status-up-s-custom'));
+      await said('reorderFailedRetry');
+      expect(showToast.mock.calls.map(([toast]) => (toast as { message: string }).message).filter((message) => /Retry/.test(message))).toEqual([]);
+    } finally {
+      invalidateTicketConfig.mockReset();
+    }
+  });
+
+  it('says so in that language when it came after the page was drawn', async () => {
+    await i18n.changeLanguage('en');
+    mockGetStatuses([STATUS_NEW_SYSTEM, STATUS_OPEN_SYSTEM, STATUS_CUSTOM_OPEN]);
+    render(<TicketStatusesTab />);
+    const toggle = await screen.findByTestId('status-toggle-s-custom');
+    await act(async () => { await i18n.changeLanguage('de-DE'); });
+    invalidateTicketConfig.mockImplementationOnce(() => { throw new TypeError('broken'); });
+    fireEvent.click(toggle);
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'error', message: i18n.t('settings:ticketStatusesTab.updateFailedRetry') }));
+  });
+});
+
+describe('TicketStatusesTab: the core states in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  const NAMES = ['Neu', 'Offen', 'Ausstehend', 'In der Warteschleife', 'Gelöst', 'Geschlossen'];
+  const choices = (testId: string) => [...(screen.getByTestId(testId) as HTMLSelectElement).options].map((option) => option.text);
+
+  it('names the groups and the choices in that language', async () => {
+    mockGetStatuses([STATUS_NEW_SYSTEM, STATUS_CUSTOM_OPEN]);
+    render(<TicketStatusesTab />);
+    const group = await screen.findByTestId('status-group-new');
+    expect(within(group).getByRole('heading')).toHaveTextContent('Neu');
+    expect(within(screen.getByTestId('status-group-open')).getByRole('heading')).toHaveTextContent('Offen');
+
+    fireEvent.click(screen.getByTestId('status-add-toggle'));
+    expect(choices('status-form-core')).toEqual(NAMES);
+    fireEvent.click(screen.getByTestId('status-edit-s-custom'));
+    expect(choices('status-edit-core-s-custom')).toEqual(NAMES);
   });
 });

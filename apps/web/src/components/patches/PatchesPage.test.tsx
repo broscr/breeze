@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import './wideTabsTestKit';
 import { i18n, loadLocale } from '@/lib/i18n';
 
 // PatchList renders through ResponsiveTable — a desktop <table> and a mobile
@@ -189,7 +190,7 @@ describe('PatchesPage', () => {
     });
 
     await screen.findByText('Failed to approve 1 patch');
-    expect(await desktop().findAllByRole('button', { name: 'Deploy' })).toHaveLength(1);
+    expect(await desktop().findAllByRole('button', { name: 'Choose devices to patch' })).toHaveLength(1);
     expect(desktop().getAllByRole('button', { name: 'Review' })).toHaveLength(1);
   });
 
@@ -480,15 +481,17 @@ describe('PatchesPage', () => {
 
     await screen.findAllByText('Critical Security Update');
     fireEvent.click(desktop().getByRole('button', { name: 'Select Critical Security Update' }));
-    // Wait for selection state to commit before clicking the conditionally-rendered Approve button.
-    fireEvent.click(await screen.findByRole('button', { name: 'Approve 1' }));
-    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
+    const approve = await screen.findByRole('button', { name: 'Approve 1' });
+    expect(approve).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(approve);
 
-    await screen.findByText(/patch approvals are managed at the partner level/i);
+    // Said above the list, before anybody presses.
+    expect(screen.getByTestId('patches-partner-level-notice')).toHaveTextContent(/patch approvals are managed at the partner level/i);
+    expect(screen.queryByTestId('confirm-bulk-approve')).toBeNull();
     expect(fetchMock).not.toHaveBeenCalledWith('/patches/bulk-approve', expect.anything());
   });
 
-  it('Deploy on an approved patch routes to the Compliance tab with feedback (no dead click)', async () => {
+  it('Choose devices to patch on an approved patch routes to the Compliance tab with feedback (no dead click)', async () => {
     orgState.currentOrgId = 'org-1';
     window.history.replaceState({}, '', '/#patches');
     fetchMock.mockImplementation(async (input) => {
@@ -519,7 +522,7 @@ describe('PatchesPage', () => {
 
     render(<PatchesPage />);
 
-    const deploy = (await screen.findAllByRole('button', { name: 'Deploy' }))[0];
+    const deploy = (await screen.findAllByRole('button', { name: 'Choose devices to patch' }))[0];
     fireEvent.click(deploy);
 
     // Feedback toast fires and the Compliance tab content renders.
@@ -546,7 +549,7 @@ describe('PatchesPage', () => {
     render(<PatchesPage />);
 
     // The Update Rings tab must be visible.
-    expect(await screen.findByRole('button', { name: /Update Rings/i })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: /Update Rings/i })).toBeInTheDocument();
 
     // The New Ring button must be enabled (no disabled, no select-an-org hint).
     const newRing = await screen.findByRole('button', { name: /New Ring/i });
@@ -572,12 +575,12 @@ describe('PatchesPage', () => {
     render(<PatchesPage />);
 
     // Switching to Patches writes #patches to the hash (and never a ?tab= query param).
-    fireEvent.click(await screen.findByRole('button', { name: /Patches/i }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Patches/i }));
     await waitFor(() => expect(window.location.hash).toBe('#patches'));
     expect(window.location.search).toBe('');
 
     // Returning to the default Compliance tab clears the hash entirely.
-    fireEvent.click(screen.getByRole('button', { name: /Compliance/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Compliance/i }));
     await waitFor(() => expect(window.location.hash).toBe(''));
     expect(window.location.search).toBe('');
   });
@@ -601,7 +604,7 @@ describe('PatchesPage', () => {
 
     expect(await screen.findByTestId('compliance-tab')).toBeInTheDocument();
     // The Compliance nav tab carries the active styling (it is the first match).
-    const [complianceTab] = screen.getAllByRole('button', { name: /Compliance/i });
+    const [complianceTab] = screen.getAllByRole('tab', { name: /Compliance/i });
     expect(complianceTab).toHaveClass('border-primary');
   });
 
@@ -622,10 +625,10 @@ describe('PatchesPage', () => {
     render(<PatchesPage />);
 
     // Wait for the page to render (compliance tab is default here).
-    await screen.findByRole('button', { name: /Compliance/i });
+    await screen.findByRole('tab', { name: /Compliance/i });
 
     // The Update Rings tab must NOT be rendered.
-    expect(screen.queryByRole('button', { name: /Update Rings/i })).toBeNull();
+    expect(screen.queryByRole('tab', { name: /Update Rings/i })).toBeNull();
   });
 
   it('org scope: falls back to compliance when URL contains #rings (bookmark guard)', async () => {
@@ -647,11 +650,11 @@ describe('PatchesPage', () => {
     render(<PatchesPage />);
 
     // The Compliance tab nav button must be present (page fell back to compliance).
-    expect(await screen.findByRole('button', { name: /Compliance/i })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: /Compliance/i })).toBeInTheDocument();
 
     // Rings-only body content must NOT be rendered.
     expect(screen.queryByRole('button', { name: /New Ring/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Update Rings/i })).toBeNull();
+    expect(screen.queryByRole('tab', { name: /Update Rings/i })).toBeNull();
   });
 
   // Standard empty-data fetch mock shared by the hash-sync tests below.
@@ -670,7 +673,7 @@ describe('PatchesPage', () => {
   // disambiguates them from any same-named buttons rendered by the tab bodies
   // (e.g. the summary strip also surfaces "Compliance" text).
   const navTab = (name: string) =>
-    screen.getAllByRole('button', { name }).find(b => b.className.includes('border-b-2'))!;
+    screen.getAllByRole('tab', { name }).find(b => b.className.includes('border-b-2'))!;
 
   it('syncs the active tab on hashchange (browser back/forward, manual hash edits)', async () => {
     // Mirrors DiscoveryPage: a hashchange (back/forward navigation or a manual
@@ -713,11 +716,11 @@ describe('PatchesPage', () => {
 
     render(<PatchesPage />);
 
-    await screen.findByRole('button', { name: /Compliance/i });
+    await screen.findByRole('tab', { name: /Compliance/i });
     // Stale hash wiped from the URL.
     await waitFor(() => expect(window.location.hash).toBe(''));
     // Rings-only chrome/body never rendered.
-    expect(screen.queryByRole('button', { name: /Update Rings/i })).toBeNull();
+    expect(screen.queryByRole('tab', { name: /Update Rings/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /New Ring/i })).toBeNull();
   });
 
@@ -730,7 +733,7 @@ describe('PatchesPage', () => {
     fetchMock.mockImplementation(emptyDataFetch);
 
     render(<PatchesPage />);
-    await screen.findByRole('button', { name: /Compliance/i });
+    await screen.findByRole('tab', { name: /Compliance/i });
 
     act(() => {
       window.location.hash = '#rings';
@@ -738,7 +741,7 @@ describe('PatchesPage', () => {
     });
 
     await waitFor(() => expect(window.location.hash).toBe(''));
-    expect(screen.queryByRole('button', { name: /Update Rings/i })).toBeNull();
+    expect(screen.queryByRole('tab', { name: /Update Rings/i })).toBeNull();
   });
 
   it('enables New Ring when a specific org is selected and creates the ring (orgId auto-injected) with a success toast', async () => {
@@ -1627,7 +1630,7 @@ describe('PatchesPage', () => {
 
       render(<PatchesPage />);
 
-      fireEvent.click(await screen.findByRole('button', { name: /Jobs/i }));
+      fireEvent.click(await screen.findByRole('tab', { name: /Jobs/i }));
       await waitFor(() => expect(window.location.hash).toMatch(/^#jobs(&jobs\.size=50)?$/));
 
       await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/patches/jobs?page=1&limit=50', expect.anything()));

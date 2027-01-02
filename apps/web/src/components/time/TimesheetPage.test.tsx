@@ -6,15 +6,16 @@ import { applyLocale } from '../../lib/i18n';
 let canManageBilling = true;
 // #8133: time_entries:write gates the Delete action separately from billing.
 let canWriteTime = true;
+let canReadOrgs = true;
 vi.mock('../../lib/permissions', () => ({
-  usePermissions: () => ({ can: (r: string, action: string) => (r === '*' ? canApprove : action === 'write' ? canWriteTime : canManageBilling) }),
+  usePermissions: () => ({ can: (r: string, action: string) => (r === '*' ? canApprove : r === 'organizations' ? canReadOrgs : action === 'write' ? canWriteTime : canManageBilling) }),
 }));
 // The API's rule for approving and for changing approved entries.
 let canApprove = true;
-beforeEach(() => { canManageBilling = true; canWriteTime = true; canApprove = true; });
+beforeEach(() => { canManageBilling = true; canWriteTime = true; canApprove = true; canReadOrgs = true; });
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => {
-  const state = { user: { id: 'u-me' }, tokens: null };
+  const state = { user: { id: 'u-me' }, tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: 'partner', orgId: null, partnerId: 'p-1' }))}.s` } };
   return {
     registerOrgIdProvider: vi.fn(),
     fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
@@ -24,6 +25,7 @@ vi.mock('../../stores/auth', () => {
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
+import { confirmLeave } from '../../lib/unsavedWork';
 import TimesheetPage from './TimesheetPage';
 import { resetWorkTypeCache } from '../shared/WorkTypeSelect';
 
@@ -594,6 +596,44 @@ describe('TimesheetPage held time', () => {
     expect(screen.queryByTestId('time-entry-write-off-held-1')).toBeNull();
   });
 
+  it('offers no Write off while the customer has not answered', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url === '/billing-profiles/work-types') return { ok: true, json: async () => ({ workTypes: [] }) } as Response;
+      if (url === '/tickets/tk-1/approval-summary') return jsonRes({ requests: [{ id: 'rq-1', status: 'pending' }] });
+      if (url.startsWith('/time-entries/timesheet')) return jsonRes({ ...week, days: [{ date: '2026-06-08', totalMinutes: 90, billableMinutes: 90, entries: [{ ...heldEntry, ticketId: 'tk-1', approvalRequestId: 'rq-1' }] }, ...week.days.slice(1)] });
+      return jsonRes([]);
+    });
+    render(<TimesheetPage />);
+    await screen.findByTestId('time-entry-awaiting-approval-held-1');
+    await waitFor(() => expect(fetchWithAuth.mock.calls.some(([url]) => url === '/tickets/tk-1/approval-summary')).toBe(true));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByTestId('time-entry-write-off-held-1')).toBeNull();
+  });
+
+  it('says that the customer did not approve, from the one read that Write off needs', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url === '/billing-profiles/work-types') return { ok: true, json: async () => ({ workTypes: [] }) } as Response;
+      if (url === '/tickets/tk-1/approval-summary') return jsonRes({ requests: [{ id: 'rq-1', status: 'denied' }] });
+      if (url.startsWith('/time-entries/timesheet')) return jsonRes({ ...week, days: [{ date: '2026-06-08', totalMinutes: 90, billableMinutes: 90, entries: [{ ...heldEntry, ticketId: 'tk-1', approvalRequestId: 'rq-1' }] }, ...week.days.slice(1)] });
+      return jsonRes([]);
+    });
+    render(<TimesheetPage />);
+    await waitFor(() => expect(screen.getByTestId('time-entry-awaiting-approval-held-1')).toHaveTextContent('Not approved'));
+    expect(screen.getByTestId('time-entry-write-off-held-1')).toBeInTheDocument();
+    expect(fetchWithAuth.mock.calls.filter(([url]) => url === '/tickets/tk-1/approval-summary')).toHaveLength(1);
+  });
+
+  it('marks an entry whose billing was set by hand, and no other', async () => {
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.startsWith('/time-entries/timesheet')) return jsonRes({ ...week, days: [{ ...week.days[0], entries: [{ ...entry, billingOverridden: true }, { ...entry, id: 'te-plain', billingOverridden: false }, { ...entry, id: 'te-old' }] }, ...week.days.slice(1)] });
+      return jsonRes([]);
+    });
+    render(<TimesheetPage />);
+    expect(await screen.findByTestId(`time-entry-billing-by-hand-${entry.id}`)).toHaveTextContent('Billing set by hand');
+    expect(screen.queryByTestId('time-entry-billing-by-hand-te-plain')).toBeNull();
+    expect(screen.queryByTestId('time-entry-billing-by-hand-te-old')).toBeNull();
+  });
+
   it('shows localized copy when the write-off is refused with ENTRY_NOT_RESOLVABLE', async () => {
     fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === 'POST') return { ok: false, status: 409, json: async () => ({ error: 'x', code: 'ENTRY_NOT_RESOLVABLE' }) } as Response;
@@ -647,6 +687,19 @@ describe('labour rule visibility (#9561)', () => {
     expect(screen.queryByTestId('timesheet-labor-nb')).toBeNull();
     expect(screen.queryByTestId('timesheet-labor-nr')).toBeNull();
     expect(screen.queryByTestId('timesheet-labor-run')).toBeNull();
+  });
+
+  // jsdom lays nothing out: the width itself was measured in a browser.
+  it('a long name does not push Log time to a second line: the choice has a greatest width, the open list the full name', async () => {
+    const name = 'Maximiliane Alexandra Musterfrau-Beispielhausen (External)';
+    const mocked = fetchWithAuth.getMockImplementation() as unknown as (url: string, init?: RequestInit) => Promise<Response>;
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (url.startsWith('/users')
+      ? ({ ok: true, status: 200, json: async () => ({ data: [{ id: 'u-9', name, email: 'm@example.com' }] }) } as Response)
+      : mocked(url, init)));
+    render(<TimesheetPage />);
+    const choice = await screen.findByTestId('timesheet-tech-select');
+    expect(choice).toHaveClass('max-w-48');
+    expect(within(choice).getByRole('option', { name })).toBeInTheDocument();
   });
 
   it('states the rule beside the week total when it carries money', async () => {
@@ -957,6 +1010,8 @@ describe('Log time from the timesheet (F2)', () => {
     render(<TimesheetPage />);
     await fillAndSave();
     fireEvent.change(await screen.findByTestId('timesheet-tech-select'), { target: { value: 'u-1' } });
+    // Not saved yet, as far as the page knows.
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
     await waitFor(() => expect(sheetReads().at(-1)).toContain('userId=u-1'));
     const before = sheetReads().length;
     await act(async () => { settle(jsonRes(logged, 201)); });
@@ -974,6 +1029,133 @@ describe('Log time from the timesheet (F2)', () => {
     window.location.hash = '#week=2026-06-08&tech=u-me';
     render(<TimesheetPage />);
     expect(await screen.findByTestId('timesheet-log-time')).toBeInTheDocument();
+  });
+
+  describe('with something typed', () => {
+    const question = () => screen.queryByTestId('settings-discard-dialog');
+    const open = async () => {
+      render(<TimesheetPage />);
+      fireEvent.click(await screen.findByTestId('timesheet-log-time'));
+      await screen.findByRole('option', { name: 'Todd' });
+    };
+    const type = (part: string, value: string) => fireEvent.change(screen.getByTestId(`${P}-${part}`), { target: { value } });
+    const keep = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(question()).toBeNull());
+      expect(screen.getByTestId(`${P}-description`)).toHaveValue('patched the server');
+    };
+    const WAYS: [string, () => void, () => void][] = [
+      ['the Log time button', () => fireEvent.click(screen.getByTestId('timesheet-log-time')), () => expect(window.location.hash).toBe('#week=2026-06-22')],
+      ['another technician', () => fireEvent.change(screen.getByTestId('timesheet-tech-select'), { target: { value: 'u-1' } }), () => expect(window.location.hash).toBe('#week=2026-06-22&tech=u-1')],
+      ['the previous week', () => fireEvent.click(screen.getByTestId('timesheet-prev-week')), () => expect(window.location.hash).toBe('#week=2026-06-15')],
+      ['the next week', () => fireEvent.click(screen.getByTestId('timesheet-next-week')), () => expect(window.location.hash).toBe('#week=2026-06-29')],
+      ['this week', () => fireEvent.click(screen.getByTestId('timesheet-this-week')), () => expect(window.location.hash).not.toBe('#week=2026-06-22')],
+    ];
+
+    it.each(WAYS)('%s asks first: Cancel keeps the text, Discard goes on without it', async (_way, leave, gone) => {
+      await open();
+      type('description', 'patched the server');
+      leave();
+      expect(question()).toBeInTheDocument();
+      expect(window.location.hash).toBe('#week=2026-06-22');
+      await keep();
+      leave();
+      fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+      await waitFor(() => expect(screen.queryByTestId(P)).toBeNull());
+      gone();
+    });
+
+    it.each(WAYS)('%s asks nothing while only what the page filled in is there', async (_way, leave, gone) => {
+      await open();
+      leave();
+      expect(question()).toBeNull();
+      gone();
+    });
+
+    it('another week in the address asks, and Discard drops the text', async () => {
+      await open();
+      type('description', 'patched the server');
+      const go = () => act(async () => {
+        const oldURL = window.location.href;
+        window.history.pushState(null, '', '#week=2026-06-01');
+        window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: window.location.href }));
+      });
+      await go();
+      expect(question()).toBeInTheDocument();
+      await keep();
+      await go();
+      fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+      expect(await screen.findByTestId('timesheet-day-2026-06-01')).toBeInTheDocument();
+      expect(screen.queryByTestId(P)).toBeNull();
+    });
+
+    it('This week asks nothing and keeps the text when it is on screen already', async () => {
+      window.location.hash = '';
+      await open();
+      type('description', 'patched the server');
+      fireEvent.click(screen.getByTestId('timesheet-this-week'));
+      expect(question()).toBeNull();
+      expect(screen.getByTestId(`${P}-description`)).toHaveValue('patched the server');
+    });
+
+    it('leaving the page asks', async () => {
+      await open();
+      expect(confirmLeave()).toBe(true);
+      type('description', 'patched the server');
+      const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      expect(confirmLeave()).toBe(false);
+      expect(ask).toHaveBeenCalledTimes(1);
+      ask.mockRestore();
+    });
+
+    it('a saved entry leaves nothing to ask about', async () => {
+      render(<TimesheetPage />);
+      await fillAndSave();
+      await screen.findByTestId('timesheet-day-2026-06-10');
+      fireEvent.click(screen.getByTestId('timesheet-prev-week'));
+      expect(question()).toBeNull();
+      expect(window.location.hash).toBe('#week=2026-06-01');
+    });
+
+    it.each([
+      ['saved', async () => jsonRes({ id: 'te-new', startedAt: '2026-05-20T10:00:00.000Z' }, 201)],
+      ['not known to be saved', async () => { throw new TypeError('Failed to fetch'); }],
+    ])('an entry of another week that is %s leaves the one being changed open', async (_how, post) => {
+      fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === '/time-entries' && init?.method === 'POST') return post();
+        if (url.startsWith('/time-entries/timesheet')) return jsonRes(new URLSearchParams(url.split('?')[1]).get('weekStart') === week.weekStart ? week : sheetFor('2026-05-18'));
+        if (url.startsWith('/tickets?')) return jsonRes([{ id: 'tk-7', internalNumber: 'T-2026-0007', subject: 'Printer down', orgName: 'Contoso' }]);
+        return jsonRes({});
+      });
+      window.location.hash = '#week=2026-06-08';
+      render(<TimesheetPage />);
+      fireEvent.click(await screen.findByTestId('timesheet-edit-te-1'));
+      fireEvent.change(screen.getByTestId('timesheet-edit-description-te-1'), { target: { value: 'other words' } });
+      await fillAndSave();
+      await waitFor(() => expect(showToast).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.getByTestId('timesheet-edit-description-te-1')).toHaveValue('other words');
+      expect(window.location.hash).toBe('#week=2026-06-08');
+    });
+
+    it('a changed entry asks before another week, and not when the empty Log time panel is closed', async () => {
+      fetchWithAuth.mockImplementation(async (url: string) => {
+        if (url.startsWith('/time-entries/timesheet')) return jsonRes(new URLSearchParams(url.split('?')[1]).get('weekStart') === week.weekStart ? week : sheetFor('2026-06-15'));
+        if (url.startsWith('/users')) return jsonRes([{ id: 'u-1', name: 'Todd', email: 't@x' }]);
+        return jsonRes({});
+      });
+      window.location.hash = '#week=2026-06-08';
+      await open();
+      fireEvent.click(await screen.findByTestId('timesheet-edit-te-1'));
+      fireEvent.change(screen.getByTestId('timesheet-edit-description-te-1'), { target: { value: 'other words' } });
+      fireEvent.click(screen.getByTestId('timesheet-log-time'));
+      expect(question()).toBeNull();
+      expect(screen.queryByTestId(P)).toBeNull();
+      fireEvent.click(screen.getByTestId('timesheet-next-week'));
+      expect(question()).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+      await waitFor(() => expect(window.location.hash).toBe('#week=2026-06-15'));
+    });
   });
 
   it('is not offered without the right to write time', async () => {
@@ -1022,6 +1204,15 @@ describe('the timesheet for an approver', () => {
     const solo = screen.getByTestId('timesheet-entry-solo');
     expect(within(solo).queryByTestId('ticket-record-link')).toBeNull();
     expect(within(solo).queryByTestId('org-record-link')).toBeNull();
+  });
+
+  it('names the organization as text for a person who may not read organizations (#14905)', async () => {
+    canReadOrgs = false;
+    render(<TimesheetPage />);
+    const row = await screen.findByTestId('timesheet-entry-a');
+    expect(within(row).getByText('Contoso')).toBeInTheDocument();
+    expect(within(row).queryByTestId('org-record-link')).toBeNull();
+    expect(within(row).getByTestId('ticket-record-link')).toHaveAttribute('href', '/tickets/tk-1');
   });
 
   it('Select all of a day and of the week take only what can be approved (F5)', async () => {

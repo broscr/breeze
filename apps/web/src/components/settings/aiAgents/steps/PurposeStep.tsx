@@ -5,7 +5,7 @@ import ModeChoice from '../ModeChoice';
 import MaturityBadge from '@/components/shared/MaturityBadge';
 import AgentModelSelect from '../AgentModelSelect';
 import ResearchAgentFields from '../ResearchAgentFields';
-import { creatableKinds, freeKinds, firstFreeKind, type Draft } from '../agentDraft';
+import { creatableKinds, freeKinds, type Draft } from '../agentDraft';
 
 const inputCls = 'w-full rounded-md border bg-background px-2.5 py-1.5 text-sm';
 const INSTRUCTIONS_MAX = 2000;
@@ -16,10 +16,13 @@ export interface PurposeStepProps {
   agents: AiAgentDto[];
   orgId: string | null;
   showOwnerScope: boolean;
+  /** False when this person may not make an agent for every organization. */
+  mayCreateForAll: boolean;
   partnerBaselineKinds: Set<string>;
   actSupported: boolean;
   actAck: boolean;
   onActAckChange: (checked: boolean) => void;
+  ackMissing?: boolean;
   actKeysWillBeOmitted: boolean;
   /** Set by the flow when a "Next" click was blocked on an empty name, so the
    *  field shows red even before the operator has focused/blurred it once. */
@@ -40,10 +43,12 @@ export default function PurposeStep({
   agents,
   orgId,
   showOwnerScope,
+  mayCreateForAll,
   partnerBaselineKinds,
   actSupported,
   actAck,
   onActAckChange,
+  ackMissing,
   actKeysWillBeOmitted,
   forceNameError,
 }: PurposeStepProps) {
@@ -61,6 +66,39 @@ export default function PurposeStep({
   // W2: a research draft (an org override) is name + caps only.
   const isResearch = draft.kind === 'research';
 
+  /** The kind that "Applies to" took away because the new owner cannot have it (#16060). */
+  const [replacedKind, setReplacedKind] = useState<AiAgentKind | null>(null);
+
+  // Fleet Designer (W01, #6214): the designer kind has no shadow mode
+  // (`allowedModesForKind`), and for a read-only kind `act` means "produce
+  // designs" — so picking designer lands the draft on act (the only mode in
+  // which it does anything) rather than on off, which sent every first-time
+  // operator back to the Fleet Design page to find the agent "turned off". Off
+  // stays the fallback when act is not offered. Research (W2) likewise has no
+  // shadow mode (RESEARCH_ALLOWED_MODES).
+  const kindPatch = (kind: AiAgentKind): Partial<Draft> =>
+    kind === 'designer' || kind === 'research' ? { kind, mode: actSupported ? 'act' : 'off' } : { kind };
+
+  /** The designer's statement is another one than that of the agents that work on devices: neither counts for the other. */
+  const forgetOtherAck = (kind: AiAgentKind) => {
+    if ((kind === 'designer') !== (draft.kind === 'designer')) onActAckChange(false);
+  };
+
+  const chooseKind = (kind: AiAgentKind) => {
+    setReplacedKind(null);
+    forgetOtherAck(kind);
+    patch(kindPatch(kind));
+  };
+
+  // The chosen kind stays as long as the new owner can have it.
+  const chooseOwnerScope = (ownerScope: Draft['ownerScope']) => {
+    const free = freeKinds(agents, ownerScope, orgId);
+    const fallback = free.includes(draft.kind) ? undefined : free[0];
+    setReplacedKind(fallback ? draft.kind : null);
+    if (fallback) forgetOtherAck(fallback);
+    patch({ ownerScope, ...(fallback && kindPatch(fallback)) });
+  };
+
   return (
     <div className="grid gap-3 md:grid-cols-2">
       {!isResearch && (
@@ -72,6 +110,7 @@ export default function PurposeStep({
         enteringActMode={enteringActMode}
         actAck={actAck}
         onActAckChange={onActAckChange}
+        ackMissing={ackMissing}
         actKeysWillBeOmitted={actKeysWillBeOmitted}
       />
       )}
@@ -97,15 +136,7 @@ export default function PurposeStep({
                 role="radio"
                 aria-checked={selected}
                 disabled={taken}
-                // Fleet Designer (W01, #6214): the designer kind has no shadow
-                // mode (`allowedModesForKind`), and for a read-only kind `act`
-                // means "produce designs" — so picking designer lands the
-                // draft on act (the only mode in which it does anything)
-                // rather than on off, which sent every first-time operator
-                // back to the Fleet Design page to find the agent "turned
-                // off". Off stays the fallback when act is not offered.
-                // Research (W2) likewise has no shadow mode (RESEARCH_ALLOWED_MODES).
-                onClick={() => patch(kind === 'designer' || kind === 'research' ? { kind, mode: actSupported ? 'act' : 'off' } : { kind })}
+                onClick={() => chooseKind(kind)}
                 className={`flex flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60 ${
                   selected ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'bg-background hover:border-primary/50 hover:bg-muted/40'
                 }`}
@@ -153,23 +184,39 @@ export default function PurposeStep({
               name="ai-agent-owner"
               value="partner"
               checked={draft.ownerScope === 'partner'}
-              onChange={() => patch({ ownerScope: 'partner', kind: firstFreeKind(agents, 'partner', orgId) ?? draft.kind })}
+              disabled={!mayCreateForAll}
+              onChange={() => chooseOwnerScope('partner')}
               data-testid="ai-agent-owner-partner"
             />
             {t('aiAgentsPage.editor.allOrgs')}{' '}
             <span className="text-muted-foreground">{t('aiAgentsPage.editor.allOrgsHint')}</span>
           </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="radio"
-              name="ai-agent-owner"
-              value="organization"
-              checked={draft.ownerScope === 'organization'}
-              onChange={() => patch({ ownerScope: 'organization', kind: firstFreeKind(agents, 'organization', orgId) ?? draft.kind })}
-              data-testid="ai-agent-owner-org"
-            />
-            {t('aiAgentsPage.editor.thisOrg')}
-          </label>
+          <div className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="ai-agent-owner"
+                value="organization"
+                checked={draft.ownerScope === 'organization'}
+                disabled={!orgId}
+                aria-describedby={orgId ? undefined : 'ai-agent-owner-org-needs-org'}
+                onChange={() => chooseOwnerScope('organization')}
+                data-testid="ai-agent-owner-org"
+              />
+              {t('aiAgentsPage.editor.thisOrg')}
+            </label>
+            {!orgId && (
+              <span id="ai-agent-owner-org-needs-org" className="text-muted-foreground" data-testid="ai-agent-owner-org-needs-org">
+                {t('aiAgentsPage.editor.thisOrgNeedsOrg')}
+              </span>
+            )}
+          </div>
+          <p role="status" className="text-sm text-amber-700 dark:text-amber-300" data-testid="ai-agent-kind-replaced">
+            {replacedKind && t('aiAgentsPage.flow.kindCard.replaced', {
+              previous: t(/* i18n-dynamic */ `aiAgentsPage.kinds.${replacedKind}`),
+              current: t(/* i18n-dynamic */ `aiAgentsPage.kinds.${draft.kind}`),
+            })}
+          </p>
         </fieldset>
       )}
 
@@ -227,6 +274,7 @@ export default function PurposeStep({
           maxLength={INSTRUCTIONS_MAX}
           value={draft.instructions}
           onChange={(e) => patch({ instructions: e.target.value })}
+          aria-label={t('aiAgentsPage.sections.instructions')}
           data-testid="ai-agent-instructions"
         />
         <p className="text-xs text-muted-foreground">

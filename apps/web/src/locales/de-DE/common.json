@@ -64,7 +64,7 @@
     "configPolicies": "Konfigurationsrichtlinien",
     "integrations": "Integrationen",
     "cloudBackup": "Cloud-Backup",
-    "disasterRecovery": "Notfallwiederherstellung",
+    "disasterRecovery": "Disaster Recovery",
     "reports": "Berichte",
     "analytics": "Analysen",
     "auditTrail": "Audit-Protokoll",
@@ -125,7 +125,7 @@
     "agents": "Agenten",
     "runs": "Läufe",
     "aiTasks": "KI-Aufgaben",
-    "findings": "Erkenntnisse",
+    "findings": "Befunde",
     "impact": "Wirkung",
     "aiKnowledgeSources": "Wissensquellen",
     "wispLockedServer": "Wisp läuft in der Breeze Cloud. Auf diesem Server ist es nicht verfügbar.",
@@ -273,7 +273,10 @@
     "mcp": {
       "connecting": "Möchten Sie einen KI-Agenten verbinden?",
       "title": "KI-Agenten hierher weiterleiten",
-      "description": "Fügen Sie diese URL in Ihren MCP-Client (Claude.ai, ChatGPT, Cursor, …) ein. Sie werden hierher zurückgeleitet, um die Verbindung über OAuth zu autorisieren. Bevorzugen Sie einen API-Schlüssel? Senden Sie einen X-API-Key-Header mit dem Bereich ai:read/ai:write."
+      "description": "Fügen Sie diese URL in Ihren MCP-Client (Claude.ai, ChatGPT, Cursor, …) ein. Sie werden hierher zurückgeleitet, um die Verbindung über OAuth zu autorisieren. Bevorzugen Sie einen API-Schlüssel? Senden Sie einen X-API-Key-Header mit dem Bereich ai:read/ai:write.",
+      "oauthOff": "KI-Programme können sich hier noch nicht anmelden: Die OAuth-Anmeldung ist auf diesem Server ausgeschaltet. Bitten Sie Ihren Serveradministrator, sie einzuschalten.",
+      "oauthOffAdmin": "KI-Programme können sich hier noch nicht anmelden: Die OAuth-Anmeldung ist auf diesem Server ausgeschaltet. Setzen Sie <code>{{setting}}</code> auf dem API-Server, um sie einzuschalten; die Seite „MCP Server“ der Dokumentation nennt, was sonst noch nötig ist.",
+      "checkFailed": "Es konnte nicht geprüft werden, ob sich KI-Programme bei diesem Server anmelden können"
     },
     "progress": {
       "count": "{{current}} von {{total}}",
@@ -289,11 +292,13 @@
     },
     "scope": {
       "system": "System",
-      "partnerWide": "Partnerweit"
+      "partnerWide": "Partnerweit",
+      "platform": "Plattform"
     },
     "toast": {
       "undo": "Rückgängig",
-      "dismiss": "Schließen"
+      "dismiss": "Schließen",
+      "keyHint": "Mit F8 gelangen Sie zu dieser Meldung"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Zeitzonen suchen…",
@@ -305,6 +310,23 @@
       "descending": "Absteigend",
       "sortBy": "Sortieren nach {{label}}",
       "sortByWithDirection": "Sortieren nach {{label}}, {{direction}}"
+    },
+    "siteLimitNotice": {
+      "peripheralPolicies": "Ihr Zugriff ist auf einige Standorte beschränkt. Peripherierichtlinien gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "ruleSets": "Ihr Zugriff ist auf einige Standorte beschränkt. Regelsätze gelten für die ganze Organisation, daher können Sie sie ansehen und testen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "dnsSecurity": "Ihr Zugriff ist auf einige Standorte beschränkt. DNS-Integrationen, Richtlinien und Domänenregeln gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "alertDelivery": "Ihr Zugriff ist auf einige Standorte beschränkt. Kanäle und Eskalationsrichtlinien gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Die Weiterleitungsregeln Ihrer Standorte können Sie weiterhin ändern. Personen ohne Beschränkung auf Standorte können das Übrige ändern.",
+      "customFields": "Ihr Zugriff ist auf einige Standorte beschränkt. Benutzerdefinierte Felder gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "aiForOffice": "Ihr Zugriff ist auf einige Standorte beschränkt. Die Einstellungen von AI for Office gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "promptTemplates": "Ihr Zugriff ist auf einige Standorte beschränkt. Prompt-Vorlagen gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "aiAgents": "Ihr Zugriff ist auf einige Standorte beschränkt. KI-Agenten gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "scriptAuthoring": "Ihr Zugriff ist auf einige Standorte beschränkt. Die Einstellungen zur Skripterstellung gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "identityRecipes": "Ihr Zugriff ist auf einige Standorte beschränkt. Rezepte für das Onboarding oder Offboarding einer Person wirken auf Konten der ganzen Organisation, daher können Sie sie nicht starten. Personen ohne Beschränkung auf Standorte können sie starten.",
+      "aiDataPolicy": "Ihr Zugriff ist auf einige Standorte beschränkt. Die Einstellungen zu KI-Daten und Datenschutz gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "googleWorkspace": "Ihr Zugriff ist auf einige Standorte beschränkt. Die Verbindung zu Google Workspace gilt für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "microsoft365": "Ihr Zugriff ist auf einige Standorte beschränkt. Die Verbindung zu Microsoft 365 gilt für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "signerGroups": "Ihr Zugriff ist auf einige Standorte beschränkt. Unterzeichnergruppen gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "defaultVerdict": "Ihr Zugriff ist auf einige Standorte beschränkt. Das Standardurteil gilt für die ganze Organisation, daher können Sie es ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können es ändern."
     },
     "siteScope": {
       "label": "Standort: {{name}}",
@@ -354,7 +376,14 @@
     "emptyDevices": {
       "title": "Noch keine Geräte registriert",
       "description": "Registrieren Sie Ihr erstes Gerät, um mit der Überwachung Ihres Gerätebestands zu beginnen.",
-      "add": "Gerät hinzufügen"
+      "add": "Gerät hinzufügen",
+      "noneVisible": "Noch keine Geräte, die Sie sehen können. Bitten Sie eine Administratorin oder einen Administrator, eines hinzuzufügen."
+    },
+    "noCards": {
+      "title": "Für Ihre Rolle gibt es auf dem Dashboard nichts",
+      "description": "Die Karten erfordern Berechtigungen, die Ihre Rolle nicht hat. Diese Seiten können Sie öffnen:",
+      "titleBesideTickets": "Sonst gibt es für Ihre Rolle auf dem Dashboard nichts",
+      "descriptionBesideTickets": "Die übrigen Karten erfordern Berechtigungen, die Ihre Rolle nicht hat. Diese Seiten können Sie öffnen:"
     },
     "fleetStatus": {
       "title": "Status des Gerätebestands",
@@ -410,72 +439,11 @@
       "deviceStatusUnavailable": "Gerätestatus nicht verfügbar — Flottenabdeckung kann nicht bestätigt werden.",
       "shownOfTotal": "{{shown}} von {{total}}"
     },
-    "customizer": {
-      "title": "Dashboard-Anpassung",
-      "newName": "Neuer Dashboard-Name",
-      "widgetLibrary": "Widget-Bibliothek",
-      "widgetLibraryHint": "Ziehen Sie Widgets auf das Raster oder tippen Sie zum Hinzufügen darauf.",
-      "emailPlaceholder": "email@company.com",
-      "noSharedUsers": "Noch keine freigegebenen Benutzer.",
-      "grid": "Dashboard-Raster",
-      "gridHint": "Zum Verschieben ziehen. Die Größe lässt sich über den Eckgriff ändern.",
-      "emptyGrid": "Ziehen Sie Widgets hierher, um Ihr Dashboard zu erstellen.",
-      "trendChart": "Trenddiagramm",
-      "revertLayout": "Layout zurücksetzen",
-      "saveDashboards": "Dashboards speichern",
-      "saveFailed": "Speichern fehlgeschlagen",
-      "shareDashboard": "Dashboard freigeben",
-      "widgetsPlaced": "{{count}} Widgets platziert",
-      "widgetsPlaced_one": "{{count}} Widget platziert",
-      "widgetsPlaced_other": "{{count}} Widgets platziert",
-      "dashboardSettings": "Dashboard-Einstellungen",
-      "layout": "Layout",
-      "dashboardName": "Dashboard-Name",
-      "widgetSettings": "Widget-Einstellungen",
-      "widgetTitle": "Titel",
-      "refreshInterval": "Aktualisierungsintervall (Minuten)",
-      "severityFilter": "Schweregradfilter",
-      "chartType": "Diagrammtyp",
-      "timeRange": "Zeitraum",
-      "showTrend": "Gerätetrendlinie anzeigen",
-      "showLegend": "Legende anzeigen",
-      "removeWidget": "Widget entfernen",
-      "selectWidget": "Wählen Sie ein Widget aus, um seine Einstellungen zu konfigurieren.",
-      "summary": "Widgets: {{widgets}} · Freigegeben für: {{shared}}",
-      "preview": {
-        "devices": "{{count}} Geräte",
-        "online": "{{percent}}% online",
-        "activeAlerts": "{{count}} aktive Warnmeldungen",
-        "filter": "Filter: {{filter}}",
-        "lastRefresh": "Zuletzt vor {{minutes}} Min. aktualisiert"
-      },
-      "severity": {
-        "all": "Alle Schweregrade",
-        "critical": "Nur kritisch",
-        "high": "Nur hoch",
-        "medium": "Nur mittel",
-        "low": "Nur niedrig"
-      },
-      "chart": {
-        "line": "Linie",
-        "bar": "Balken",
-        "area": "Fläche"
-      },
-      "ranges": {
-        "24h": "Letzte 24 Stunden",
-        "7d": "Letzte 7 Tage",
-        "30d": "Letzte 30 Tage"
-      },
-      "defaultPerRole": "Standard-Dashboard je Rolle"
-    },
     "attention": {
       "title": "Erfordert Aufmerksamkeit"
     },
     "security": {
       "title": "Sicherheitsstatus",
-      "good": "Guter Zustand",
-      "fair": "Verbesserungsbedarf",
-      "poor": "Gefährdet",
       "empty": "Noch keine Sicherheitsdaten",
       "trendLabel": "Score-Trend der letzten 30 Tage",
       "atRiskCount": "{{count}} gefährdete Geräte",
@@ -657,6 +625,7 @@
       "macExample": "z. B. AA:BB:CC",
       "hostnameExample": "z. B. srv-web-01",
       "softwareExample": "z. B. Chrome",
+      "softwareFullNameExample": "z. B. Google Chrome",
       "enterValue": "Wert eingeben",
       "selectValue": "Wert auswählen",
       "unknownGroup": "Unbekannte Gruppe",
@@ -705,6 +674,7 @@
         "runsOn_one": "Läuft auf {{count}} zugelassenem Gerät.",
         "runsOn_other": "Läuft auf {{count}} zugelassenen Geräten.",
         "runsOnNone": "Läuft auf 0 Geräten, bis Mitglieder zugelassen werden.",
+        "runsOnFiltered": "Läuft auf den zugelassenen Geräten, die den Filtern der Zuweisung entsprechen.",
         "policyRunsOn_one": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf {{count}} zugelassenem Gerät.",
         "policyRunsOn_other": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf {{count}} zugelassenen Geräten.",
         "policyRunsOnNone": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf 0 Geräten, bis Mitglieder zugelassen werden.",
@@ -713,6 +683,18 @@
         "proposed_other": "{{count}} Vorschläge sind nicht zugelassen.",
         "review": "Prüfen"
       }
+    },
+    "categories": {
+      "core": "Gerät",
+      "os": "Betriebssystem",
+      "hardware": "Hardware",
+      "network": "Netzwerk",
+      "metrics": "Metriken",
+      "software": "Software",
+      "hierarchy": "Hierarchie",
+      "custom": "Benutzerdefinierte Felder",
+      "computed": "Berechnet",
+      "patches": "Patches"
     }
   },
   "account": {
@@ -756,6 +738,7 @@
       "description": "Beim Einreichen einer Löschanfrage wird die Administration Ihrer Organisation benachrichtigt. Ihr Konto wird innerhalb von 30 Tagen bearbeitet und gelöscht. Bis dahin können Sie die Anfrage jederzeit stornieren.",
       "warningTitle": "Dies ist eine Anfrage und keine sofortige Löschung.",
       "warningDescription": "Nach dem Einreichen wird die Administration Ihrer Organisation per E-Mail benachrichtigt. Ihr Konto wird innerhalb von 30 Tagen bearbeitet. Bis dahin können Sie sich anmelden und die Anfrage jederzeit stornieren.",
+      "noPassword": "Ihr Konto hat kein Passwort, weil Sie sich über Single Sign-on anmelden. Diese Seite kann die Anfrage daher nicht bestätigen. Bitten Sie eine Administratorin oder einen Administrator, Ihr Konto zu löschen.",
       "confirmPassword": "Passwort bestätigen",
       "typePrefix": "Geben Sie",
       "typeSuffix": "zur Bestätigung ein",
@@ -784,6 +767,10 @@
       "description": "Mobiltelefone und Tablets, die Sie mit der Breeze Mobile-App gekoppelt haben. Diese Geräte können in Ihrem Namen MCP-Anfragen mit hohem Risiko genehmigen. Widerrufen Sie nicht mehr verwendete Geräte.",
       "empty": "Keine gekoppelten Geräte",
       "emptyDescription": "Installieren Sie die Breeze Mobile-App und melden Sie sich an, um ein Gerät zu koppeln. Genehmigungen werden anschließend auf Ihrem Mobilgerät angezeigt.",
+      "appStore": "Breeze RMM aus dem App Store installieren",
+      "opensInNewTab": "(wird in einem neuen Tab geöffnet)",
+      "android": "Android: noch nicht bei Google Play veröffentlicht.",
+      "ownServer": "Wenn Breeze auf Ihrem eigenen Server läuft, wählen Sie in der App „Custom server“ und geben Sie diese Adresse ein:",
       "loadFailed": "Ihre vertrauenswürdigen Geräte konnten nicht geladen werden",
       "thisDevice": "Dieses Gerät",
       "unknownDevice": "Unbekanntes Gerät",
@@ -815,10 +802,13 @@
       "onlyAppTitle": "Dies ist Ihre einzige autorisierte App.",
       "onlyAppDescription": "Nach dem Widerrufen müssen Sie erneut autorisieren, bevor ein KI-Client in Ihrem Mandanten handeln kann.",
       "reasonPlaceholder": "Nicht mehr benötigt, verdächtige Aktivität, …",
-      "revokeAction": "Zugriff widerrufen"
+      "revokeAction": "Zugriff widerrufen",
+      "revokeNamed": "Widerrufen: {{app}}",
+      "saveNamed": "Werkzeugliste speichern: {{app}}"
     }
   },
   "layout": {
+    "skipToContent": "Zum Inhalt springen",
     "logoAlt": "Logo von {{brand}}",
     "breadcrumb": "Brotkrümelnavigation",
     "scope": {
@@ -828,7 +818,7 @@
     },
     "org": {
       "allOrganizations": "Alle Organisationen",
-      "selectTitle": "Organisation auswählen (Cmd+O)",
+      "selectTitle": "Organisation auswählen ({{shortcut}})",
       "switching": "Wird gewechselt…",
       "organizations": "Organisationen",
       "noneAvailable": "Keine Organisationen verfügbar",
@@ -872,10 +862,10 @@
       "menu": "Menü",
       "openMenu": "Navigationsmenü öffnen",
       "ai": "Breeze AI",
-      "aiTitle": "Breeze AI (⌘⇧A)",
+      "aiTitle": "Breeze AI ({{keys}})",
       "help": "Hilfe und Dokumentation",
       "ticketReply": "Ticketantwort",
-      "helpTitle": "Hilfe und Dokumentation (Cmd+Shift+H)",
+      "helpTitle": "Hilfe und Dokumentation ({{keys}})",
       "theme": "Design",
       "themeOptions": {
         "light": "Hell",
@@ -903,7 +893,6 @@
       "opening": "Wird geöffnet…",
       "billing": "Abrechnung",
       "contactSupport": "Support kontaktieren",
-      "activityLog": "Aktivitätsprotokoll",
       "signingOut": "Wird abgemeldet…",
       "signOut": "Abmelden",
       "billingErrors": {
@@ -991,6 +980,10 @@
       "clearAll": "Alle löschen",
       "loading": "Benachrichtigungen werden geladen…",
       "empty": "Noch keine Benachrichtigungen.",
+      "loadFailed": "Die Benachrichtigungen konnten nicht geladen werden",
+      "unknown": "Benachrichtigungen konnten nicht geprüft werden",
+      "changeFailed": "Die Benachrichtigungen konnten nicht geändert werden",
+      "clearFailed": "Die Benachrichtigungen konnten nicht gelöscht werden",
       "recently": "Kürzlich",
       "markUnread": "Als ungelesen markieren",
       "markRead": "Als gelesen markieren",
@@ -1016,6 +1009,7 @@
       "collapseSections": "Alle Bereiche einklappen",
       "closeMenu": "Menü schließen",
       "recent": "Zuletzt",
+      "recentHistory": "Verlauf: {{name}}",
       "hideRecent": "Zuletzt geöffnete ausblenden",
       "showRecent": "Zuletzt geöffnete anzeigen",
       "pinned": "Angeheftet",
@@ -1032,7 +1026,7 @@
     "orgRequired": {
       "title": "Organisation auswählen",
       "description": "Diese Seite zeigt jeweils eine Organisation.",
-      "moreHint": "Eine andere Organisation? Nutzen Sie den Umschalter oben (⌘O)."
+      "moreHint": "Eine andere Organisation? Nutzen Sie den Umschalter oben ({{shortcut}})."
     },
     "orgLoadFailed": {
       "title": "Organisationen konnten nicht geladen werden",
@@ -1050,6 +1044,7 @@
       "cycleSidebar": "Seitenleisten-Modus wechseln",
       "help": "Hilfebereich öffnen",
       "showThis": "Diese Karte anzeigen",
+      "message": "Zur neuesten Meldung mit einer Schaltfläche springen",
       "orgSwitcher": "Organisationsauswahl öffnen",
       "aiSidebar": "Breeze AI ein- oder ausblenden",
       "close": "Dialog oder Menü schließen",
@@ -1065,7 +1060,7 @@
         "script": "Neues Skript"
       },
       "charKeysOn": "Einzeltasten-Kürzel sind aktiviert.",
-      "charKeysOff": "Einzeltasten-Kürzel sind deaktiviert. Nur Strg/Cmd-Kürzel funktionieren.",
+      "charKeysOff": "Einzeltasten-Kürzel sind deaktiviert. Strg/Cmd-Kürzel, die Pfeiltasten, Pos1, Ende und die Eingabetaste funktionieren weiterhin.",
       "charKeysManage": "In den Profileinstellungen ändern",
       "queueTitle": "Ticketwarteschlange",
       "queueHint": "Auf der Ticketseite, außerhalb eines Textfelds.",
@@ -1088,6 +1083,18 @@
     "cta": "Anleitung zur Migration"
   },
   "longTail": {
+    "sensitiveData": {
+      "patterns": {
+        "socialSecurity": "US-Sozialversicherungsnummer",
+        "email": "E-Mail-Adresse",
+        "cardNumber": "Zahlungskartennummer",
+        "medicalRecord": "Patientenakte oder Diagnose",
+        "awsAccessKey": "AWS-Zugriffsschlüssel",
+        "privateKey": "Privater Schlüssel",
+        "secretInText": "Passwort, Token oder Schlüssel im Text",
+        "bankAccount": "Bankkontonummer oder Bankleitzahl"
+      }
+    },
     "catalog": {
       "CatalogEnrichButton": {
         "aiEstimate": "KI-Schätzung: {{guidance}}{{suffix}}",
@@ -2140,7 +2147,11 @@
           "stopFailed": "Timer konnte nicht gestoppt werden."
         },
         "ticketFallback": "Ticket",
+        "running": "Timer läuft, {{duration}}",
         "stopTimer": "Stoppen Sie den Timer",
+        "alreadyStopped": "Dieser Timer wurde bereits gestoppt.",
+        "stoppedElsewhere": "Dieser Timer wurde bereits gestoppt, daher wurde dieser Text nicht gespeichert. Kopieren Sie ihn, wenn Sie ihn für den Zeiteintrag brauchen.",
+        "stoppedUnanswered": "Der Timer ist gestoppt. Dieser Text ist möglicherweise schon gespeichert: Prüfen Sie zuerst den Zeiteintrag und kopieren Sie den Text, falls er dort fehlt.",
         "longTimer": "Zeiteintrag gespeichert. Der Timer lief {{duration}}. Falls Sie früher aufgehört haben, korrigieren Sie das Ende.",
         "openEntry": "Eintrag öffnen",
         "descriptionPlaceholder": "Woran haben Sie gearbeitet?",
@@ -2157,7 +2168,10 @@
           "entryDrawnByBlock": "Dieser Eintrag wurde von einem Kontingent vorausbezahlter Stunden abgezogen. Nur seine Beschreibung kann noch geändert werden.",
           "notOwnEntryDelete": "Sie können nur Ihre eigenen Zeiteinträge löschen.",
           "entryDeleteLost": "Der Eintrag wurde während des Löschens geändert. Neu laden und erneut versuchen.",
-          "entryNotFound": "Dieser Eintrag existiert nicht mehr."
+          "entryNotFound": "Dieser Eintrag existiert nicht mehr.",
+          "ticketCurrency": "Der Kunde dieses Tickets wird in einer anderen Währung abgerechnet. Die Zeit kann daher nicht dorthin verschoben werden.",
+          "ticketMerged": "Dieses Ticket wurde mit einem anderen zusammengeführt. Wählen Sie das Ticket, in dem es aufgegangen ist.",
+          "workTypeArchived": "Diese Arbeitsart ist archiviert. Wählen Sie eine andere."
         },
         "errors": {
           "bulkApprovalFailed": "Die Massengenehmigung ist fehlgeschlagen. Wiederholen.",
@@ -2177,6 +2191,7 @@
           "entryUpdated": "Eintrag aktualisiert",
           "entryMoved": "Eintrag aktualisiert. Er steht jetzt unter {{day}}, in der Woche vom {{week}}.",
           "entryMovedNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde. Falls ja, steht der Eintrag jetzt unter {{day}}, in der Woche vom {{week}}. Sehen Sie dort nach, bevor Sie es erneut versuchen.",
+          "timeLoggedIn": "Zeit protokolliert. Sie steht unter {{day}}, in der Woche vom {{week}}.",
           "entryListed": "Eintrag aktualisiert. Der Stundenzettel führt ihn unter {{day}}.",
           "approvalRemoved": "Die Genehmigung wurde entfernt, daher muss er erneut genehmigt werden.",
           "entryDeleted": "Eintrag gelöscht"
@@ -2252,7 +2267,9 @@
         "deleteConfirmTitle": "Zeiteintrag löschen?",
         "deleteConfirmMessage": "Damit wird der Eintrag über {{duration}} im Ticket {{ticket}} endgültig entfernt. Dies kann nicht rückgängig gemacht werden.",
         "deleteConfirmMessageNoTicket": "Damit wird der Eintrag über {{duration}} endgültig entfernt. Dies kann nicht rückgängig gemacht werden.",
-        "noteInvoiceCue": "Kunden sehen diese Notiz auf ihrer Rechnung, sofern Ihre Abrechnungseinstellungen Notizen nicht ausblenden."
+        "noteInvoiceCue": "Kunden sehen diese Notiz auf ihrer Rechnung, sofern Ihre Abrechnungseinstellungen Notizen nicht ausblenden.",
+        "ticketStays": "Kein anderes Ticket ausgewählt: Die Zeit bleibt auf {{ticket}}.",
+        "ticketRecalculated": "„Abrechnungsfähig“ und der Satz werden beim Speichern für dieses Ticket neu berechnet."
       },
       "sourceBadge": {
         "timer": "Timer",
@@ -2392,12 +2409,12 @@
         "errors": {
           "loadFailed": "Die Flottenstatistiken konnten nicht geladen werden"
         },
-        "title": "Erkenntnisse",
+        "title": "Befunde",
         "description": "Geräteübergreifende Muster, die die Worker gefunden haben – eine Aktion statt vieler",
         "partialWarning": "Einige Daten sind möglicherweise unvollständig. Fehler beim Laden: {{endpoints}}",
         "cards": {
           "policies": "Richtlinien",
-          "deployments": "Bereitstellungen",
+          "activeDeployments": "Aktive Bereitstellungen",
           "failedCount": "{{count}} fehlgeschlagen",
           "patches": "Patches",
           "alerts": "Warnungen",
@@ -2433,11 +2450,20 @@
           "high": "Hoch",
           "medium": "Mittel",
           "low": "Niedrig"
+        },
+        "quickActionPrompts": {
+          "checkCompliance": "Zeige mir eine Übersicht über die Einhaltung aller Konfigurationsrichtlinien",
+          "activeDeployments": "Liste alle aktiven Bereitstellungen und ihren Fortschritt auf",
+          "criticalPatches": "Welche kritischen Patches warten auf Freigabe?",
+          "alertOverview": "Gib mir eine Übersicht über die aktiven Warnungen nach Schweregrad",
+          "maintenanceWindows": "Welche Wartungsfenster sind gerade aktiv?",
+          "runAutomations": "Liste alle aktivierten Automatisierungen und ihre letzten Ausführungen auf",
+          "deviceGroups": "Zeige mir alle Gerätegruppen und die Anzahl ihrer Mitglieder",
+          "generateReport": "Erstelle einen zusammenfassenden Managementbericht für die Flotte"
         }
       },
       "FindingsFeed": {
         "title": "Flotten-Befunde",
-        "description": "Geräteübergreifende Muster, die eine einzige Maßnahme statt vieler verdienen",
         "kinds": {
           "metricAnomalyPattern": "Metrik-Anomalie",
           "logCorrelation": "Log-Korrelation",
@@ -2589,7 +2615,8 @@
           "timeout": "Nach 30 Minuten abgelaufen",
           "dispatchEnqueueFailed": "Nie gesendet – Einreihen in die Warteschlange fehlgeschlagen",
           "notSentInTime": "Nicht rechtzeitig gesendet – bei Bedarf erneut starten",
-          "maintenanceWindow": "Gerät befindet sich in einem Wartungsfenster"
+          "maintenanceWindow": "Gerät befindet sich in einem Wartungsfenster",
+          "unreachable": "Gerät war nicht online"
         },
         "viewProgress": "Fortschritt anzeigen",
         "errors": {
@@ -2618,7 +2645,7 @@
       "HelpPanel": {
         "documentation": "Dokumentation",
         "openInNewTab": "In neuem Tab öffnen",
-        "closeShortcut": "Schließen (Befehl+Umschalt+H)",
+        "closeShortcut": "Schließen ({{keys}})",
         "loadError": "Die Dokumentation im Seitenbereich konnte nicht geladen werden.",
         "embedBlocked": "Eingebettete Dokumente sind auf diesem App-Ursprung blockiert. Öffnen Sie die Seite stattdessen in einem neuen Tab."
       }
@@ -2936,7 +2963,7 @@
         "deny": "Ablehnen",
         "mfaNextStep": "Melden Sie sich zum Genehmigen erneut mit Ihrem zweiten Faktor an oder richten Sie zuerst einen ein:",
         "mfaSetupAction": "Zweiten Faktor einrichten",
-        "revokeHint": "Sie können diesen Zugriff jederzeit über Einstellungen → Verbundene Apps widerrufen.",
+        "revokeHint": "Sie können diesen Zugriff jederzeit unter <appsLink>Konto → Verbundene Apps</appsLink> widerrufen.",
         "scopeIntro": "Dadurch kann die App:",
         "scopes": {
           "mcpRead": "Lesen Sie Ihre Flottendaten (Geräte, Warnungen, Skripte, Automatisierungen)",
@@ -2957,7 +2984,7 @@
           },
           "search": {
             "title": "Alles durchsuchen",
-            "description": "Drücken Sie Cmd+K, um Geräte, Tickets, Skripte, Warnungen oder Einstellungen sofort zu finden."
+            "description": "Drücken Sie {{keys}}, um Geräte, Tickets, Skripte, Warnungen oder Einstellungen sofort zu finden."
           },
           "switchOrgs": {
             "title": "Wechseln Sie die Organisation",
@@ -2965,7 +2992,7 @@
           },
           "aiHelp": {
             "title": "Breeze AI",
-            "description": "Fragen Sie in einfacher Sprache nach Ihrer Flotte, beheben Sie Probleme oder erstellen Sie Berichte. Drücken Sie überall ⌘⇧A."
+            "description": "Fragen Sie in einfacher Sprache nach Ihrer Flotte, beheben Sie Probleme oder erstellen Sie Berichte. Drücken Sie überall {{keys}}."
           }
         },
         "skipTour": "Tour überspringen",
@@ -3038,8 +3065,8 @@
         },
         "targetDevices": {
           "none": "In diesem Vorschlag ist kein Zielgerät enthalten",
-          "one": "Gerät {{id}}",
-          "many": "{{count}} Geräte: {{ids}}"
+          "one": "Ein Gerät",
+          "many": "{{count}} Geräte"
         },
         "errors": {
           "loadFailed": "Die vorgeschlagenen Korrekturen konnten nicht geladen werden",
@@ -3181,6 +3208,18 @@
           "saved": "Als geprüfte Schritte gespeichert",
           "failed": "Geprüfte Schritte konnten nicht gespeichert werden",
           "stepsLabel": "Schritte (einer pro Zeile)"
+        },
+        "builtinActions": {
+          "reboot": "Gerät neu starten",
+          "restart_service": "Dienst neu starten",
+          "kill_process": "Prozess beenden",
+          "disk_cleanup": "Datenträgerbereinigung"
+        },
+        "sources": {
+          "alert": "Diese Warnung",
+          "anomaly": "Diese Anomalie",
+          "correlation": "Diese Gruppe von Warnungen",
+          "rca": "Diese Ursachenanalyse"
         }
       }
     },
@@ -3327,11 +3366,49 @@
     "cta": "MFA erzwingen",
     "dismiss": "Erinnerung an die MFA-Richtlinie für heute schließen"
   },
+  "trustProbationBanner": {
+    "title": {
+      "pending": "Überprüfung ausstehend",
+      "restricted": "Konto eingeschränkt"
+    },
+    "unavailable": {
+      "remote_control": "Die Fernsteuerung ist vorübergehend nicht verfügbar.",
+      "device_execute": "Die Ausführung von Skripten ist vorübergehend nicht verfügbar.",
+      "installer_distribute": "Die Verteilung von Installationsprogrammen ist vorübergehend nicht verfügbar.",
+      "agent_enroll": "Die Registrierung von Agenten ist vorübergehend nicht verfügbar.",
+      "custom_sending_domain": "Die eigene Absenderdomain ist vorübergehend nicht verfügbar.",
+      "trust_page_publish": "Die Veröffentlichung im Vertrauenszentrum ist vorübergehend nicht verfügbar."
+    },
+    "body": {
+      "pending": "Fernsteuerung und Skriptausführung werden freigeschaltet, sobald Ihre erste Kartenzahlung abgeschlossen ist (etwa 24 Stunden) oder wir Ihr Konto überprüft haben.",
+      "restricted": "Ihr Konto wird überprüft. Einige Funktionen sind nicht verfügbar, bis die Überprüfung abgeschlossen ist. Fordern Sie eine Überprüfung an oder buchen Sie ein Gespräch, und wir melden uns bei Ihnen."
+    },
+    "checklist": {
+      "label": "Checkliste für die Überprüfung",
+      "ageOk": "24 Stunden seit der Registrierung",
+      "emailVerified": "E-Mail-Adresse bestätigt",
+      "cardSettled": "Kartenzahlung abgeschlossen",
+      "complete": "erledigt",
+      "pending": "ausstehend"
+    },
+    "requestReview": "Überprüfung anfordern",
+    "requestingReview": "Wird angefordert…",
+    "reviewRequested": "Überprüfung angefordert",
+    "requestFailed": "Die Überprüfung konnte nicht angefordert werden",
+    "bookCall": "Gespräch buchen",
+    "dismiss": "Hinweis zur Überprüfung schließen"
+  },
   "inheritedField": {
     "inheritsFrom": "Erbt von {{source}}",
     "noneConfigured": "Kein {{source}} konfiguriert",
     "overriding": "Überschreibt {{source}}",
     "overridingWithValue": "Überschreibt {{source}} ({{value}})"
+  },
+  "fileField": {
+    "chosen": "Ausgewählte Datei:",
+    "tooLarge": "{{name}} ist größer als {{max}}. Wählen Sie eine kleinere Datei.",
+    "unreadable": "{{name}} konnte nicht gelesen werden. Wählen Sie die Datei erneut aus.",
+    "wrongType": "{{name}} kann hier nicht verwendet werden. Wählen Sie eine Datei dieses Typs: {{types}}"
   },
   "newRecordOrg": {
     "elsewhere": "Dies wird für {{organization}} gespeichert, auch wenn in der Kopfzeile etwas anderes ausgewählt ist. Um das zu ändern, wählen Sie hier eine andere Organisation.",
@@ -3414,6 +3491,27 @@
     "description": "Ein Darstellungsfehler hat die Anzeige dieser Seite verhindert. Versuche es erneut und gib bei wiederholtem Auftreten die folgende Meldung in deiner Fehlermeldung an.",
     "retry": "Erneut versuchen"
   },
+  "listReadErrors": {
+    "partners": "Die Partner konnten nicht geladen werden",
+    "organizations": "Die Organisationen konnten nicht geladen werden",
+    "sites": "Die Standorte konnten nicht geladen werden",
+    "devices": "Die Geräte konnten nicht geladen werden",
+    "devicesStatus": "Die Geräte konnten nicht geladen werden (HTTP {{status}})",
+    "devicesMalformed": "Die Antwort mit den Geräten war unvollständig"
+  },
+  "scopeConfirm": {
+    "oneOrg_one": "{{action}} auf {{count}} Gerät in {{org}}?",
+    "oneOrg_other": "{{action}} auf {{count}} Geräten in {{org}}?",
+    "severalOrgs_one": "{{action}} auf {{count}} Gerät in {{orgs}} Organisationen ({{names}})?",
+    "severalOrgs_other": "{{action}} auf {{count}} Geräten in {{orgs}} Organisationen ({{names}})?",
+    "selectedOrg": "der ausgewählten Organisation"
+  },
+  "extensionHost": {
+    "unavailable": "Diese Erweiterung ist derzeit nicht verfügbar.",
+    "pageNotFound": "Seite nicht gefunden",
+    "pageNotFoundHint": "Diese Seite der Erweiterung gibt es nicht, oder die Erweiterung ist nicht aktiviert.",
+    "chooseOrganization": "Diese Seite der Erweiterung bezieht sich auf eine einzelne Organisation."
+  },
   "featureLock": {
     "lockedLabel": "Gesperrt",
     "upgrade": "Tarife ansehen"
@@ -3434,6 +3532,7 @@
       "pageSelected_one": "Die {{formatted}} Zeile auf dieser Seite ist ausgewählt.",
       "pageSelected_other": "Alle {{formatted}} auf dieser Seite sind ausgewählt.",
       "clear": "Auswahl aufheben",
+      "notShown": "Ausgewählt, hier nicht angezeigt: {{formatted}}",
       "announceSelected": "{{formatted}} ausgewählt",
       "announceSelected_one": "{{formatted}} ausgewählt",
       "announceSelected_other": "{{formatted}} ausgewählt",
@@ -3547,13 +3646,18 @@
     }
   },
   "stateParts": {
+    "code": {
+      "loadFailed": "{{name}} konnte nicht geladen werden",
+      "loadFailedHint": "Breeze wurde möglicherweise aktualisiert, seit diese Seite geöffnet wurde. Wenn es erneut nicht klappt, laden Sie die Seite neu."
+    },
     "loading": "Wird geladen…",
     "error": {
       "title": "Der Inhalt konnte nicht geladen werden",
       "timeoutTitle": "Das Laden hat zu lange gedauert",
       "timeoutHint": "Versuchen Sie es gleich noch einmal.",
       "retry": "Erneut versuchen",
-      "refreshFailed": "Der Inhalt konnte nicht aktualisiert werden. Die angezeigten Daten sind möglicherweise veraltet."
+      "refreshFailed": "Der Inhalt konnte nicht aktualisiert werden. Die angezeigten Daten sind möglicherweise veraltet.",
+      "permissions": "Ihre Berechtigungen konnten nicht geladen werden"
     },
     "noMatch": {
       "titleFor": "Keine Treffer: {{object}}",
@@ -3620,6 +3724,10 @@
     "scrollLeft": "Filter nach links scrollen",
     "scrollRight": "Filter nach rechts scrollen",
     "remove": "Filter entfernen: {{filter}}",
+    "value": "{{field}}: Wert",
+    "valueUnit": "{{name}}, Einheit",
+    "valueFrom": "{{name}}, von",
+    "valueTo": "{{name}}, bis",
     "operator": "Vergleich für {{field}}",
     "or": "oder",
     "values_one": "{{formatted}} Wert",
@@ -3668,16 +3776,27 @@
       "title_one": "{{formatted}} Befund verwerfen?",
       "title_other": "{{formatted}} Befunde verwerfen?",
       "message": "Verworfene Befunde verschwinden aus der Liste der offenen und bestätigten Befunde. Jeder kann später wieder geöffnet werden.",
-      "note": "Notiz (optional)",
-      "noteOnEach": "Die Notiz wird bei jedem verworfenen Befund gespeichert.",
-      "noteOneOrganization": "Die ausgewählten Befunde gehören zu mehreren Organisationen. Eine Notiz ist nur für Befunde einer einzigen Organisation möglich.",
+      "reasonOnEach": "Der Grund wird bei jedem verworfenen Befund gespeichert.",
+      "reasonSeveralOrganizations": "Die ausgewählten Befunde gehören zu mehreren Organisationen, und der Grund wird bei jedem davon gespeichert. Nennen Sie darin keinen Kunden.",
       "onlyActive": "Nur offene und bestätigte Befunde können verworfen werden",
+      "someGone_one": "{{formatted}} ausgewählter Befund ist inzwischen nicht mehr in der Liste oder wurde geschlossen. Er wird nicht verworfen.",
+      "someGone_other": "{{formatted}} ausgewählte Befunde sind inzwischen nicht mehr in der Liste oder wurden geschlossen. Sie werden nicht verworfen.",
+      "allGone": "Es wurde nichts verworfen: Alle ausgewählten Befunde sind inzwischen nicht mehr in der Liste oder wurden geschlossen.",
       "done_one": "{{formatted}} Befund verworfen",
       "done_other": "{{formatted}} Befunde verworfen",
       "partial": "{{dismissed}} von {{total}} Befunden verworfen",
       "noAnswer": "keine Antwort erhalten, daher ist unklar, ob er verworfen wurde",
       "failed": "konnte nicht verworfen werden"
     }
+  },
+  "fleetFindings": {
+    "acknowledged": "Befund bestätigt",
+    "dismissed": "Befund verworfen",
+    "reopened": "Befund wieder geöffnet",
+    "acknowledgeFailed": "Der Befund konnte nicht bestätigt werden",
+    "dismissFailed": "Der Befund konnte nicht verworfen werden",
+    "reopenFailed": "Der Befund konnte nicht wieder geöffnet werden",
+    "mfaRequired": "Die Behebung erfordert Multi-Faktor-Authentifizierung. Aktivieren Sie MFA in Ihren Profil-Sicherheitseinstellungen und versuchen Sie es erneut."
   },
   "recordPage": {
     "moreActions": "Weitere Aktionen",
@@ -3694,12 +3813,37 @@
     "siteObject": "Standort"
   },
   "stepUp": {
-    "codeWrong": "Dieser Code ist falsch. Jeder Code gilt nur einmal. Warten Sie auf den nächsten in Ihrer Authenticator-App und versuchen Sie es erneut."
+    "codeWrong": "Dieser Code ist falsch. Jeder Code gilt nur einmal. Warten Sie auf den nächsten in Ihrer Authenticator-App und versuchen Sie es erneut.",
+    "errors": {
+      "unexpectedResponse": "Unerwartete Antwort des Servers.",
+      "passkeyStart": "Die Passkey-Verifizierung konnte nicht gestartet werden.",
+      "failed": "Die Prüfung ist fehlgeschlagen.",
+      "codeSend": "Es konnte kein Code gesendet werden."
+    }
   },
   "deviceConditionPicker": {
     "search": "Geräte suchen",
     "none": "Keine passenden Geräte",
     "failed": "Geräte konnten nicht geladen werden",
     "label": "Gerät"
+  },
+  "openAfterRead": {
+    "readFirst": "Die Daten konnten nach Ihrer Änderung nicht neu gelesen werden. Deshalb wird der Eintrag nicht mit möglicherweise veralteten Werten geöffnet. Wählen Sie zuerst „Erneut versuchen“ und öffnen Sie ihn dann noch einmal."
+  },
+  "loadErrors": {
+    "unexpected": "Ein unerwarteter Fehler ist aufgetreten. Bitte versuchen Sie es erneut.",
+    "network": "Netzwerkfehler – prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
+    "sessionExpired": "Sitzung abgelaufen – bitte melden Sie sich erneut an.",
+    "forbidden": "Sie sind nicht berechtigt, diese Daten anzuzeigen.",
+    "tooManyRequests": "Zu viele Anfragen – bitte warten Sie einen Moment und versuchen Sie es erneut.",
+    "server": "Serverfehler – bitte versuchen Sie es später erneut.",
+    "invalidResponse": "Vom Server wurde eine ungültige Antwort erhalten."
+  },
+  "aiToolNames": {
+    "operator_plan": "KI-Aufgabenplan",
+    "list_operator_tasks": "KI-Aufgaben auflisten",
+    "get_operator_task": "KI-Aufgabe abrufen",
+    "create_operator_task": "KI-Aufgabe erstellen",
+    "operator_recipe": "KI-Aufgabe"
   }
 }

@@ -15,6 +15,151 @@
 
 export const UTC_TIMEZONE = 'UTC';
 
+// Zones that were renamed: the former name -> the name of today. JavaScript takes
+// them all (and a browser reports some), but PostgreSQL and other runtimes can
+// refuse a former name, so a stored one fails every `AT TIME ZONE`.
+// `timezoneNames.integration.test.ts` in the API finds the next such name.
+//
+// From the links in the file `backward` of the IANA time zone data, version 2026f
+// (https://www.iana.org/time-zones). Left out: the names that `zone.tab` still
+// lists, such as Europe/Oslo, which are links there but current; `Etc/…`, `GMT`,
+// `UTC` and their other names; and `CET`, `EST` and the like, which name no place.
+// Where the file says after `#=` which name a link stands for, that one counts:
+// Iceland is Atlantic/Reykjavik, although its link leads to Africa/Abidjan. Five
+// links lead to another place only because its clock is the same. They have the name
+// that Intl itself takes for them: Timbuktu, Coral_Harbour, South_Pole, Jan_Mayen, Yap.
+export const CURRENT_ZONE_NAMES: Readonly<Record<string, string>> = {
+  'Africa/Timbuktu': 'Africa/Bamako',
+  'America/Argentina/ComodRivadavia': 'America/Argentina/Catamarca',
+  'America/Atka': 'America/Adak',
+  'America/Coral_Harbour': 'America/Atikokan',
+  'America/Ensenada': 'America/Tijuana',
+  'America/Fort_Wayne': 'America/Indiana/Indianapolis',
+  'America/Knox_IN': 'America/Indiana/Knox',
+  'America/Montreal': 'America/Toronto',
+  'America/Nipigon': 'America/Toronto',
+  'America/Pangnirtung': 'America/Iqaluit',
+  'America/Porto_Acre': 'America/Rio_Branco',
+  'America/Rainy_River': 'America/Winnipeg',
+  'America/Rosario': 'America/Argentina/Cordoba',
+  'America/Santa_Isabel': 'America/Tijuana',
+  'America/Shiprock': 'America/Denver',
+  'America/Thunder_Bay': 'America/Toronto',
+  'America/Virgin': 'America/St_Thomas',
+  'America/Yellowknife': 'America/Edmonton',
+  'Antarctica/South_Pole': 'Antarctica/McMurdo',
+  'Asia/Ashkhabad': 'Asia/Ashgabat',
+  'Asia/Choibalsan': 'Asia/Ulaanbaatar',
+  'Asia/Chongqing': 'Asia/Shanghai',
+  'Asia/Chungking': 'Asia/Shanghai',
+  'Asia/Dacca': 'Asia/Dhaka',
+  'Asia/Harbin': 'Asia/Shanghai',
+  'Asia/Istanbul': 'Europe/Istanbul',
+  'Asia/Kashgar': 'Asia/Urumqi',
+  'Asia/Macao': 'Asia/Macau',
+  'Asia/Tel_Aviv': 'Asia/Jerusalem',
+  'Asia/Thimbu': 'Asia/Thimphu',
+  'Asia/Ujung_Pandang': 'Asia/Makassar',
+  'Asia/Ulan_Bator': 'Asia/Ulaanbaatar',
+  'Atlantic/Jan_Mayen': 'Arctic/Longyearbyen',
+  'Australia/ACT': 'Australia/Sydney',
+  'Australia/Canberra': 'Australia/Sydney',
+  'Australia/Currie': 'Australia/Hobart',
+  'Australia/LHI': 'Australia/Lord_Howe',
+  'Australia/NSW': 'Australia/Sydney',
+  'Australia/North': 'Australia/Darwin',
+  'Australia/Queensland': 'Australia/Brisbane',
+  'Australia/South': 'Australia/Adelaide',
+  'Australia/Tasmania': 'Australia/Hobart',
+  'Australia/Victoria': 'Australia/Melbourne',
+  'Australia/West': 'Australia/Perth',
+  'Australia/Yancowinna': 'Australia/Broken_Hill',
+  'Brazil/Acre': 'America/Rio_Branco',
+  'Brazil/DeNoronha': 'America/Noronha',
+  'Brazil/East': 'America/Sao_Paulo',
+  'Brazil/West': 'America/Manaus',
+  'Canada/Atlantic': 'America/Halifax',
+  'Canada/Central': 'America/Winnipeg',
+  'Canada/Eastern': 'America/Toronto',
+  'Canada/Mountain': 'America/Edmonton',
+  'Canada/Newfoundland': 'America/St_Johns',
+  'Canada/Pacific': 'America/Vancouver',
+  'Canada/Saskatchewan': 'America/Regina',
+  'Canada/Yukon': 'America/Whitehorse',
+  'Chile/Continental': 'America/Santiago',
+  'Chile/EasterIsland': 'Pacific/Easter',
+  Cuba: 'America/Havana',
+  Egypt: 'Africa/Cairo',
+  Eire: 'Europe/Dublin',
+  'Europe/Belfast': 'Europe/London',
+  'Europe/Nicosia': 'Asia/Nicosia',
+  'Europe/Tiraspol': 'Europe/Chisinau',
+  'Europe/Uzhgorod': 'Europe/Kyiv',
+  'Europe/Zaporozhye': 'Europe/Kyiv',
+  GB: 'Europe/London',
+  'GB-Eire': 'Europe/London',
+  Hongkong: 'Asia/Hong_Kong',
+  Iceland: 'Atlantic/Reykjavik',
+  Iran: 'Asia/Tehran',
+  Israel: 'Asia/Jerusalem',
+  Jamaica: 'America/Jamaica',
+  Japan: 'Asia/Tokyo',
+  Kwajalein: 'Pacific/Kwajalein',
+  Libya: 'Africa/Tripoli',
+  'Mexico/BajaNorte': 'America/Tijuana',
+  'Mexico/BajaSur': 'America/Mazatlan',
+  'Mexico/General': 'America/Mexico_City',
+  NZ: 'Pacific/Auckland',
+  'NZ-CHAT': 'Pacific/Chatham',
+  Navajo: 'America/Denver',
+  PRC: 'Asia/Shanghai',
+  'Pacific/Johnston': 'Pacific/Honolulu',
+  'Pacific/Samoa': 'Pacific/Pago_Pago',
+  'Pacific/Yap': 'Pacific/Chuuk',
+  Poland: 'Europe/Warsaw',
+  Portugal: 'Europe/Lisbon',
+  ROC: 'Asia/Taipei',
+  ROK: 'Asia/Seoul',
+  Singapore: 'Asia/Singapore',
+  Turkey: 'Europe/Istanbul',
+  'US/Alaska': 'America/Anchorage',
+  'US/Aleutian': 'America/Adak',
+  'US/Arizona': 'America/Phoenix',
+  'US/Central': 'America/Chicago',
+  'US/East-Indiana': 'America/Indiana/Indianapolis',
+  'US/Eastern': 'America/New_York',
+  'US/Hawaii': 'Pacific/Honolulu',
+  'US/Indiana-Starke': 'America/Indiana/Knox',
+  'US/Michigan': 'America/Detroit',
+  'US/Mountain': 'America/Denver',
+  'US/Pacific': 'America/Los_Angeles',
+  'US/Samoa': 'Pacific/Pago_Pago',
+  'W-SU': 'Europe/Moscow',
+  // Names that JavaScript lists itself.
+  'Africa/Asmera': 'Africa/Asmara',
+  'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
+  'America/Catamarca': 'America/Argentina/Catamarca',
+  'America/Cordoba': 'America/Argentina/Cordoba',
+  'America/Godthab': 'America/Nuuk',
+  'America/Indianapolis': 'America/Indiana/Indianapolis',
+  'America/Jujuy': 'America/Argentina/Jujuy',
+  'America/Louisville': 'America/Kentucky/Louisville',
+  'America/Mendoza': 'America/Argentina/Mendoza',
+  'Asia/Calcutta': 'Asia/Kolkata',
+  'Asia/Katmandu': 'Asia/Kathmandu',
+  'Asia/Rangoon': 'Asia/Yangon',
+  'Asia/Saigon': 'Asia/Ho_Chi_Minh',
+  'Atlantic/Faeroe': 'Atlantic/Faroe',
+  'Europe/Kiev': 'Europe/Kyiv',
+  'Pacific/Enderbury': 'Pacific/Kanton',
+  'Pacific/Ponape': 'Pacific/Pohnpei',
+  'Pacific/Truk': 'Pacific/Chuuk',
+};
+
+const currentNameByLowerCase = new Map(
+  Object.entries(CURRENT_ZONE_NAMES).map(([former, current]) => [former.toLowerCase(), current]),
+);
+
 // `Intl.supportedValuesOf('timeZone')` omits UTC, GMT, and the Etc/* zones, so
 // a Set-membership check against that list would reject 'UTC' (the default).
 // Constructing `Intl.DateTimeFormat` throws RangeError on unknown zones and
@@ -29,18 +174,20 @@ export function isValidIanaTimezone(tz: unknown): tz is string {
   }
 }
 
-// Returns `tz` when it is a valid IANA zone, otherwise `fallback`. Use this to
+// Returns the zone under its name of today (see `canonicalizeTimezone`) when `tz`
+// is a valid IANA zone, otherwise `fallback`. Use this to
 // replace the scattered `tz || 'UTC'` / `tz ?? 'UTC'` fallbacks so an invalid
 // stored value can never reach `Intl.DateTimeFormat` and throw at format time.
 export function normalizeTimezone(
   tz: unknown,
   fallback: string = UTC_TIMEZONE,
 ): string {
-  if (isValidIanaTimezone(tz)) return tz;
-  return isValidIanaTimezone(fallback) ? fallback : UTC_TIMEZONE;
+  return canonicalizeTimezone(tz) ?? canonicalizeTimezone(fallback) ?? UTC_TIMEZONE;
 }
 
-// Canonicalize a tz string on write. Intl treats UTC case-insensitively, so a
+// Canonicalize a tz string, on write and on read. A zone that was renamed gets its
+// name of today, in any letter case (`CURRENT_ZONE_NAMES`), so a value that was
+// stored before is right as well. Intl treats UTC case-insensitively, so a
 // caller can persist 'utc' / 'Utc' — but the 'UTC' sentinel logic elsewhere
 // (e.g. `partnerTimezoneFrom`, which uses `column !== 'UTC'` to tell "still at
 // the default" from "explicitly set") does an exact string compare and would
@@ -50,7 +197,11 @@ export function normalizeTimezone(
 // or skip it rather than persisting garbage.
 export function canonicalizeTimezone(tz: unknown): string | null {
   if (!isValidIanaTimezone(tz)) return null;
-  return tz.toUpperCase() === UTC_TIMEZONE ? UTC_TIMEZONE : tz;
+  if (tz.toUpperCase() === UTC_TIMEZONE) return UTC_TIMEZONE;
+  const current = currentNameByLowerCase.get(tz.toLowerCase());
+  // An older runtime may not know the name of today yet: then a name that it
+  // would throw on is worse than the former one.
+  return isValidIanaTimezone(current) ? current : tz;
 }
 
 // Zones to fall back on when `Intl.supportedValuesOf` is unavailable (it is
@@ -85,7 +236,8 @@ let cachedZones: string[] | null = null;
 
 // The full IANA zone list for pickers: `Intl.supportedValuesOf('timeZone')`
 // (~418 zones) with the 'UTC' sentinel prepended, since that call omits it (see
-// the note on `isValidIanaTimezone`). Result is cached — the underlying list is
+// the note on `isValidIanaTimezone`). A zone that was renamed stands there once,
+// under its name of today. Result is cached — the underlying list is
 // constant for the life of the process and building it is not free.
 //
 // Returns a fresh copy each call so a caller sorting/splicing the array in
@@ -98,7 +250,7 @@ export function listIanaTimezones(): string[] {
     // `supportedValuesOf` is ES2022; guard rather than assume, and treat a
     // throwing or empty implementation the same as a missing one.
     if (typeof Intl.supportedValuesOf === 'function') {
-      supported = [...Intl.supportedValuesOf('timeZone')];
+      supported = Intl.supportedValuesOf('timeZone').map((zone) => canonicalizeTimezone(zone) ?? zone);
     }
   } catch {
     supported = [];
@@ -135,11 +287,13 @@ export interface EffectiveTimezoneInput {
 // is inserting the partner timezone between org and the 'UTC' floor, making the
 // partner tz the canonical default and 'UTC' only a true last resort. Each
 // candidate is IANA-validated, so a garbage value at one level is skipped
-// rather than short-circuiting to UTC.
+// rather than short-circuiting to UTC. The result carries the name of today: it
+// is given to SQL.
 export function resolveEffectiveTimezone(input: EffectiveTimezoneInput): string {
   const candidates = [input.explicit, input.siteTz, input.orgTz, input.partnerTz];
   for (const candidate of candidates) {
-    if (isValidIanaTimezone(candidate)) return candidate;
+    const zone = canonicalizeTimezone(candidate);
+    if (zone !== null) return zone;
   }
   return UTC_TIMEZONE;
 }
