@@ -50,7 +50,7 @@
       "deleteConfirm": "Excluir {{formatted}} monitores? As regras de alerta e automações de resposta deles também são removidas.",
       "deleteConfirm_one": "Excluir {{formatted}} monitor? A regra de alerta e a automação de resposta dele também são removidas.",
       "deleteConfirm_other": "Excluir {{formatted}} monitores? As regras de alerta e automações de resposta deles também são removidas.",
-      "disableTitle_one": "Desativar este monitor?",
+      "disableTitle_one": "Desativar o monitor {{name}}?",
       "disableTitle_other": "Desativar {{formatted}} monitores?",
       "disableMessage": "Um monitor desativado não gera alertas até ser ativado de novo.",
       "attached_one": "{{formatted}} deles está anexado a políticas de configuração: os alertas dele param nos dispositivos dessas políticas.",
@@ -62,10 +62,14 @@
     "builtInHint": "Provisionado pelo Breeze. Edite os limites, desative ou exclua — ele não voltará.",
     "recommended": {
       "title": "Recomendados",
-      "description": "Anexe os monitores integrados a uma política de configuração."
+      "description": "Anexe os monitores integrados a uma política de configuração.",
+      "notAttachedFor": "Não anexados para: {{names}}",
+      "notAttachedForMore_one": "Não anexados para: {{names}} e {{formatted}} outra organização",
+      "notAttachedForMore_other": "Não anexados para: {{names}} e {{formatted}} outras organizações"
     },
     "attachedOne_one": "Está anexado a {{formatted}} política de configuração: os alertas dele param nos dispositivos dessa política.",
     "attachedOne_other": "Está anexado a {{formatted}} políticas de configuração: os alertas dele param nos dispositivos dessas políticas.",
+    "attachedUnknown": "Não foi possível verificar a quantas políticas de configuração ele está anexado: os alertas dele param nos dispositivos de cada uma delas.",
     "readOnly": "Você não tem permissão para alterar monitores.",
     "attachedOne": "Está anexado a {{formatted}} políticas de configuração: os alertas dele param nos dispositivos dessas políticas."
   },
@@ -241,6 +245,7 @@
       "site": "Local",
       "noSite": "Sem local",
       "sitesFailed": "Não foi possível carregar os locais.",
+      "noSiteToTest": "Você não tem nenhum local nesta organização, portanto não há alerta para testar.",
       "manage": "Gerenciar entrega",
       "draft": "A prévia usa os valores atuais do editor.",
       "skipped": "Ignorado {{name}}: {{reason}}",
@@ -286,8 +291,7 @@
     },
     "load": {
       "notFound": "Este monitor não foi encontrado. Ele pode ter sido excluído.",
-      "noAccess": "Você não tem acesso a este monitor.",
-      "reloadFailed": "Não foi possível recarregar o monitor. Suas alterações continuam no formulário."
+      "noAccess": "Você não tem acesso a este monitor."
     },
     "pickers": {
       "scriptsFailed": "Não foi possível carregar os scripts.",
@@ -505,7 +509,10 @@
       "loadPolicies": "Não foi possível carregar as políticas de configuração."
     },
     "partnerWideGroups": "Todas as org. (de todo o parceiro)",
-    "organizationGroups": "Grupos da organização"
+    "organizationGroups": "Grupos da organização",
+    "inactiveOption": "{{name}} ({{owner}}, inativa)",
+    "inactivePolicy": "Esta política de configuração está inativa. Nada é acompanhado até que ela esteja ativa.",
+    "openPolicy": "Abrir a política de configuração"
   },
   "policyTab": {
     "title": "Monitores",
@@ -534,6 +541,8 @@
     "title": "Regras de alerta legadas",
     "description": "Regras de alerta independentes que não são gerenciadas por um monitor. Converta-as para reunir respostas, entrega e escalonamento em um só lugar.",
     "empty": "Nenhuma regra de alerta independente precisa de conversão.",
+    "object": "regras de alerta legadas",
+    "searchScope": "Pesquisar regras de alerta por nome, modelo ou organização",
     "columns": {
       "name": "Nome",
       "template": "Modelo",
@@ -548,6 +557,8 @@
       "device": "Dispositivo"
     },
     "convert": "Converter em monitor",
+    "convertNamed": "Converter em monitor: {{name}}",
+    "partnerWideLocked": "Esta regra se aplica a todas as organizações. Só uma pessoa com acesso a todas pode convertê-la.",
     "converted": "Convertida",
     "notConvertible": "As condições desta regra não podem ser expressas como um único monitor.",
     "systemManaged": "Regra gerenciada pelo sistema. O Breeze gera este alerta por conta própria, então não há nada para converter.",
@@ -557,9 +568,17 @@
     },
     "truncated": "Nem todas as regras são listadas. Converta as regras mostradas aqui e abra esta lista novamente para ver as demais."
   },
+  "ruleLists": {
+    "filterNotHere": "Esta lista só pode ser filtrada por uma gravidade e um status de cada vez.",
+    "cut": "Nem todos os alertas integrados estão listados. Selecione uma organização para ver todos os dela.",
+    "noneInPart": "Nenhuma das regras lidas corresponde. Nem todas as regras foram lidas.",
+    "sortCut": "Só uma parte das regras foi lida, por isso elas não podem ser ordenadas."
+  },
   "builtInRules": {
     "title": "Alertas integrados",
     "description": "Alertas que o Breeze gera por conta própria. Desative um para interromper esse alerta na organização dele; os alertas já abertos continuam abertos até você resolvê-los.",
+    "object": "alertas integrados",
+    "searchScope": "Pesquisar alertas integrados por nome ou organização",
     "columns": {
       "name": "Nome",
       "organization": "Organização",
@@ -581,7 +600,7 @@
     "title": "Dispositivos",
     "count": "Dispositivos ({{formatted}})",
     "countAtLeast": "Dispositivos ({{formatted}} ou mais)",
-    "limit": "Esta lista pode não estar completa: ela contém no máximo {{formatted}} dispositivos e o monitor pode cobrir mais. Os números são apenas dos dispositivos listados.",
+    "limit": "Esta lista pode não estar completa: no máximo {{formatted}} dispositivos são verificados por monitor, e há outros que ele pode cobrir. Os números são apenas dos dispositivos listados.",
     "unavailable": "Removido ou indisponível",
     "unavailableTitle": "Removidos ou indisponíveis ({{formatted}})",
     "unavailableHint": "O monitor ainda tem um estado para estes dispositivos. Nenhuma ação pode ser executada neles.",
@@ -592,6 +611,7 @@
       "source": "Política de origem"
     },
     "empty": "Nenhum dispositivo é coberto por este monitor ainda.",
+    "noneOfFirst": "Nenhum dos primeiros {{formatted}} dispositivos é coberto por este monitor. Há outros dispositivos que não foram verificados.",
     "openPolicy": "Abrir política",
     "errors": {
       "fetch": "Falha ao carregar os dispositivos"
@@ -647,6 +667,12 @@
         "failed": "Falhou",
         "skippedPaused": "Ignorado (respostas pausadas)",
         "skippedNoResponse": "Ignorado (nenhuma resposta configurada)"
+      },
+      "columns": {
+        "startedAt": "Início",
+        "endReason": "Fim",
+        "response": "Resposta",
+        "alert": "Alerta"
       }
     }
   },

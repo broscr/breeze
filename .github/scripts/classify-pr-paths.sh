@@ -283,10 +283,14 @@ while IFS= read -r path; do
     apps/api/src/services/filterFieldCatalog.ts) web=true ;;
     # auditFormat.test.ts reads the server's activity labels, so a new one gets its name in the web app.
     apps/api/src/services/deviceEventFeed.ts) web=true ;;
+    # queuedActionName.test.tsx reads which commands can wait, so a new one gets its name in the web app.
+    apps/api/src/services/commandOfflinePolicy.ts) web=true ;;
     # orgMergeGroups.test.ts reads the merge registry, so a new table gets a group in the merge preview.
     apps/api/src/services/orgMergeRegistry.ts) web=true ;;
     # security/antivirusProviders.apiParity.test.ts reads the API provider catalog to keep the web copy in step.
     apps/api/src/routes/security/schemas.ts) web=true ;;
+    # lib/passwordRule.test.ts compares the password rule of the web forms with the server's.
+    apps/api/src/services/password.ts) web=true ;;
     # patches/patchSkipReasonCoverage.test.ts reads the codes a skipped patch job result can carry, so a new one gets a sentence.
     apps/api/src/jobs/patchJobExecutor.ts|\
     apps/api/src/jobs/patchSchedulerWorker.ts|\

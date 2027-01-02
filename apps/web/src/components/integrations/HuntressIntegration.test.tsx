@@ -7,17 +7,25 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { i18n, loadLocale } from "@/lib/i18n";
 import HuntressIntegration from "./HuntressIntegration";
 import { fetchWithAuth } from "../../stores/auth";
 import { getJwtClaims } from "../../lib/authScope";
 import { useOrgStore } from "../../stores/orgStore";
+import { expectReady, expectWaiting, held } from "../../testUtils/waitingButton";
 
 vi.mock("../../stores/auth", () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
   resolveApiOrigin: vi.fn(() => "https://us.2breeze.app"),
 }));
 
+// Each row is also drawn as a card for a phone: mappingCards.test.tsx.
+vi.mock("../shared/ResponsiveTable", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../shared/ResponsiveTable")>()),
+  ResponsiveTable: ({ table }: { table: React.ReactNode }) => table,
+}));
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: vi.fn(),
   useJwtClaims: () => ({ status: "resolved", claims: getJwtClaims() }),
@@ -191,9 +199,10 @@ describe("HuntressIntegration", () => {
     expect(screen.getByText("Organization mapping")).toBeInTheDocument();
     expect(screen.getByText("Acme Huntress")).toBeInTheDocument();
     expect(fetchWithAuthMock).toHaveBeenCalledWith("/huntress/integration");
-    expect(fetchWithAuthMock).toHaveBeenCalledWith("/huntress/status");
+    expect(fetchWithAuthMock).toHaveBeenCalledWith("/huntress/status", { orgIdOverride: null });
     expect(fetchWithAuthMock).toHaveBeenCalledWith(
       "/huntress/incidents?limit=5",
+      { orgIdOverride: null },
     );
     expect(fetchWithAuthMock).toHaveBeenCalledWith("/huntress/organizations");
     expect(fetchWithAuthMock).toHaveBeenCalledWith("/orgs/organizations?page=1&limit=100", undefined);
@@ -244,7 +253,8 @@ describe("HuntressIntegration", () => {
       expect(screen.getByText("Sync status")).toBeInTheDocument(),
     );
     expect(fetchWithAuthMock).toHaveBeenCalledWith("/huntress/integration");
-    expect(fetchWithAuthMock).toHaveBeenCalledWith("/huntress/status");
+    // That route answers the partner only.
+    expect(fetchWithAuthMock.mock.calls.map(([url]) => url)).not.toContain("/huntress/status");
     expect(fetchWithAuthMock).toHaveBeenCalledWith(
       "/huntress/incidents?limit=5",
     );
@@ -301,6 +311,16 @@ describe("HuntressIntegration", () => {
       apiKey: "hk_14b7a762d4770fe29e47:hs_9d3e49c689f781a453d028374ff665ab",
       isActive: true,
     });
+  });
+
+  it("ties the four secret fields to their labels (#12858)", async () => {
+    mockPartnerLoad();
+
+    render(<HuntressIntegration />);
+
+    for (const name of [/^Deployment Account Key/, /^API Key/, /^API Secret/, /^Webhook Secret/]) {
+      expect((await screen.findByLabelText(name)).tagName).toBe("INPUT");
+    }
   });
 
   it("blocks a half-credential (key without secret): shows an error, disables Save, and never POSTs", async () => {
@@ -416,22 +436,13 @@ describe("HuntressIntegration", () => {
   });
 
   it("warns when live status fails to load instead of rendering an all-clear", async () => {
-    getJwtClaimsMock.mockReturnValue(orgClaims);
-    fetchWithAuthMock.mockImplementation(async (url) => {
-      if (url === "/huntress/integration")
-        return makeResponse({ data: existingIntegration });
-      if (url === "/huntress/status")
-        return makeResponse({ error: "upstream error" }, false, 502);
-      if (url === "/huntress/incidents?limit=5")
-        return makeResponse({ data: [] });
-      return makeResponse({}, false, 404);
-    });
+    mockPartnerLoad({ integration: existingIntegration, statusOk: false });
 
     render(<HuntressIntegration />);
 
     await waitFor(() =>
       expect(
-        screen.getByText(/Live Huntress status could not be fully loaded/),
+        screen.getByText(/The numbers and incidents of Huntress could not be loaded/),
       ).toBeInTheDocument(),
     );
   });
@@ -453,6 +464,7 @@ describe("HuntressIntegration", () => {
       screen.getByDisplayValue("Select organization"),
       breezeOrg.id,
     );
+    await user.click(screen.getByRole("button", { name: /^Save: / }));
 
     await waitFor(() => {
       expect(
@@ -764,6 +776,7 @@ describe("HuntressIntegration", () => {
     render(<HuntressIntegration />);
     const unmapButton = await screen.findByRole("button", { name: /Unmap/ });
     fireEvent.click(unmapButton);
+    fireEvent.click(await screen.findByTestId("huntress-org-move-confirm"));
 
     await waitFor(() =>
       expect(
@@ -782,26 +795,39 @@ describe("HuntressIntegration", () => {
     });
   });
 
-  it("paginates the mapping table beyond the page size", async () => {
+  const shownOrgs = () => screen.getAllByText(/^ID h-/).map((id) => id.textContent!.replace("ID ", "").split(" ")[0]);
+
+  it("has pages in the mapping table, and a search starts at the first one", async () => {
     useOrgStore.setState({ currentOrgId: null });
-    const many = Array.from({ length: 30 }, (_, i) => ({
-      ...discoveredHuntressOrg,
-      huntressOrgId: `h${i}`,
-      huntressOrgName: `Org ${String(i).padStart(2, "0")}`,
-      mappedOrgId: null,
-      mappedOrgName: null,
-    }));
-    mockPartnerLoad({ integration: existingIntegration, mappings: many });
+    mockPartnerLoad({ integration: existingIntegration, mappings: Array.from({ length: 60 }, (_, i) => ({
+      ...discoveredHuntressOrg, huntressOrgId: `h-${i}`, huntressOrgName: `Org ${i}`,
+    })) });
 
     render(<HuntressIntegration />);
-    await waitFor(() => expect(screen.getByText("Org 00")).toBeInTheDocument());
-    expect(screen.getByText("Org 24")).toBeInTheDocument();
-    expect(screen.queryByText("Org 25")).not.toBeInTheDocument();
-    expect(screen.getByText(/Page 1 of 2/)).toBeInTheDocument();
+    await screen.findByText("Org 0");
+    expect(shownOrgs()).toHaveLength(50);
+    fireEvent.click(screen.getByTestId("huntress-orgs-pager-next"));
+    expect(shownOrgs()).toHaveLength(10);
+    fireEvent.change(screen.getByRole("textbox", { name: "Search Huntress or Breeze organizations" }), { target: { value: "org" } });
+    expect(shownOrgs()[0]).toBe("h-0");
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByText("Org 25")).toBeInTheDocument();
-    expect(screen.queryByText("Org 24")).not.toBeInTheDocument();
+  it("sorts the mapping table; organizations without a mapping stand last", async () => {
+    useOrgStore.setState({ currentOrgId: null });
+    mockPartnerLoad({ integration: existingIntegration, mappings: [
+      { ...discoveredHuntressOrg, huntressOrgId: "h-b", huntressOrgName: "Bravo", agentsCount: 10, incidentsCount: 0, mappedOrgId: "o-1", mappedOrgName: "Zulu" },
+      { ...discoveredHuntressOrg, huntressOrgId: "h-a", huntressOrgName: "Alpha", agentsCount: 9, incidentsCount: 7 },
+      { ...discoveredHuntressOrg, huntressOrgId: "h-c", huntressOrgName: "Charlie", agentsCount: 1, incidentsCount: 3, mappedOrgId: "o-2", mappedOrgName: "Acme" },
+    ] });
+    render(<HuntressIntegration />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sort by Huntress org" }));
+    expect(shownOrgs()).toEqual(["h-a", "h-b", "h-c"]);
+    fireEvent.click(screen.getByTestId("huntress-orgs-sort-agents"));
+    expect(shownOrgs()).toEqual(["h-c", "h-a", "h-b"]);
+    fireEvent.click(screen.getByTestId("huntress-orgs-sort-incidents"));
+    expect(shownOrgs()).toEqual(["h-b", "h-c", "h-a"]);
+    fireEvent.click(screen.getByTestId("huntress-orgs-sort-org"));
+    expect(shownOrgs()).toEqual(["h-c", "h-b", "h-a"]);
   });
 
   it("polls the sync to a terminal state and reports the result counts", async () => {
@@ -1052,5 +1078,128 @@ describe("HuntressIntegration", () => {
         expect(screen.queryByText("Disconnect Huntress?")).not.toBeInTheDocument(),
       );
     });
+  });
+});
+
+describe("HuntressIntegration: the secret fields", () => {
+  it("have their label as their name, each its own", async () => {
+    getJwtClaimsMock.mockReturnValue(partnerClaims);
+    mockPartnerLoad({ integration: existingIntegration, mappings: [] });
+    render(<HuntressIntegration />);
+    const fields = [
+      await screen.findByLabelText(/^Deployment account key/i),
+      screen.getByLabelText(/^API key/i),
+      screen.getByLabelText(/^API secret/i),
+      screen.getByLabelText(/^Webhook secret/i),
+    ];
+    expect(new Set(fields).size).toBe(4);
+    for (const field of fields) expect(field).toHaveAttribute("type", "password");
+  });
+});
+
+describe("HuntressIntegration in another language", () => {
+  beforeEach(async () => {
+    await loadLocale("de-DE");
+    await i18n.changeLanguage("de-DE");
+  });
+  afterEach(async () => { await i18n.changeLanguage("en"); });
+
+  it("names the button that shows and hides a secret", async () => {
+    getJwtClaimsMock.mockReturnValue(partnerClaims);
+    mockPartnerLoad({ integration: existingIntegration, mappings: [] });
+    render(<HuntressIntegration />);
+    const show = await screen.findAllByRole("button", { name: / anzeigen$/ });
+    fireEvent.click(show[0]!);
+    expect(screen.getByRole("button", { name: / ausblenden$/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(Show|Hide) / })).not.toBeInTheDocument();
+  });
+});
+
+describe("HuntressIntegration: the connection's buttons keep the focus while they work", () => {
+  const posts = (path: string) => fetchWithAuthMock.mock.calls.filter(([url, init]) => url === path && init?.method === "POST");
+  /** The answer to one request comes when the test says so; the others as before. */
+  const hold = (path: string, method = "POST") => {
+    const waiting = held<Response>();
+    const base = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url, init) =>
+      url === path && (init?.method ?? "GET") === method ? waiting.promise : base(url, init));
+    return waiting.answer;
+  };
+  const press = (button: HTMLElement) => {
+    act(() => button.focus());
+    fireEvent.click(button);
+    fireEvent.click(button);
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getJwtClaimsMock.mockReturnValue(partnerClaims);
+    useOrgStore.setState({ currentOrgId: null });
+  });
+
+  it.each([
+    ["saved", () => makeResponse({ id: "huntress-1" })],
+    ["refused", () => makeResponse({ error: "No access" }, false, 400)],
+  ])("Update: two presses send one request, and it can be pressed again once it was %s", async (_name, answer) => {
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<HuntressIntegration />);
+    const save = await screen.findByRole("button", { name: /Update/ });
+    const release = hold("/huntress/integration");
+    press(save);
+    expectWaiting(save);
+    await act(async () => release(answer()));
+    await waitFor(() => expectReady(save));
+    expect(save).toHaveFocus();
+    expect(posts("/huntress/integration")).toHaveLength(1);
+  });
+
+  it("the first connection: the emptied key does not switch the button off before the connection was read", async () => {
+    mockPartnerLoad();
+    render(<HuntressIntegration />);
+    fireEvent.change(await screen.findByPlaceholderText("Partner Huntress"), { target: { value: "Production" } });
+    fireEvent.change(screen.getByPlaceholderText("hk_..."), { target: { value: "hk_key" } });
+    fireEvent.change(screen.getByPlaceholderText("hs_..."), { target: { value: "hs_secret" } });
+    const save = screen.getByRole("button", { name: /Save & Connect/ });
+    const release = hold("/huntress/integration", "GET");
+    press(save);
+    await waitFor(() => expect(screen.getByPlaceholderText("hk_...")).toHaveValue(""));
+    expectWaiting(save);
+    await act(async () => release(makeResponse({ data: existingIntegration })));
+    await waitFor(() => expectReady(save));
+    expect(save).toHaveFocus();
+  });
+
+  it("Sync: two presses send one request, and a refusal leaves the focus on it", async () => {
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<HuntressIntegration />);
+    const sync = await screen.findByRole("button", { name: /Sync Now/ });
+    const release = hold("/huntress/sync");
+    press(sync);
+    expectWaiting(sync);
+    await act(async () => release(makeResponse({ error: "No access" }, false, 400)));
+    await waitFor(() => expectReady(sync));
+    expect(sync).toHaveFocus();
+    expect(posts("/huntress/sync")).toHaveLength(1);
+  });
+
+  it("the results of Update and Sync are put into regions that were there before them", async () => {
+    mockPartnerLoad({ integration: existingIntegration });
+    render(<HuntressIntegration />);
+    const save = await screen.findByRole("button", { name: /Update/ });
+    const saved = screen.getByTestId("huntress-save-message");
+    const synced = screen.getByTestId("huntress-sync-message");
+    for (const region of [saved, synced]) {
+      expect(region).toHaveAttribute("role", "status");
+      expect(region).toBeEmptyDOMElement();
+    }
+    const release = hold("/huntress/integration");
+    fireEvent.click(save);
+    await act(async () => release(makeResponse({ error: "No access" }, false, 400)));
+    await waitFor(() => expect(saved).toHaveTextContent("No access"));
+    const answer = hold("/huntress/sync");
+    fireEvent.click(screen.getByRole("button", { name: /Sync Now/ }));
+    await act(async () => answer(makeResponse({ error: "Not now" }, false, 400)));
+    await waitFor(() => expect(synced).toHaveTextContent("Not now"));
+    expect(saved).toBeInTheDocument();
+    expect(synced).toBeInTheDocument();
   });
 });

@@ -1,14 +1,13 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useRef, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Bot, Coins, DollarSign, MessageSquare, Zap } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
-import { EntityLink } from '../shared/EntityLink';
 import { PageHeader } from '../shared/PageHeader';
-import { LoadingState, OrgRequiredState, ReadRegion, readBody, useRead } from '../shared/states';
+import { LoadingState, ReadRegion, readBody, useRead } from '../shared/states';
 import AiUsageBreakdown from './aiModels/AiUsageBreakdown';
-import AiUsageSessions, { sessionsUrl, type SessionSort, type SessionsAnswer } from './AiUsageSessions';
+import AiUsageSessions from './AiUsageSessions';
 import BuyCreditsLink from '../ai/BuyCreditsLink';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { formatCurrency, formatNumber } from '@/lib/i18n/format';
@@ -19,6 +18,7 @@ import {
   type AiBudgetField,
   type EffectiveAiBudget,
 } from '@/lib/aiBudget';
+import { OrgName } from './OrgName';
 
 /**
  * Literal keys per alert period, so the i18n key scanner can see them (a
@@ -64,6 +64,7 @@ interface EffectiveSettings {
 
 /** Where the partner-wide copies of these fields are edited. */
 const PARTNER_AI_BUDGETS_HREF = '/settings/partner#ai-budgets';
+const PARTNER_AI_APPROVALS_HREF = '/settings/partner#ai-approvals';
 
 /**
  * Literal label keys per budget field and per approval mode, for the same
@@ -97,7 +98,6 @@ const SOURCE_LABEL_KEYS = {
 
 export default function AiUsagePage() {
   const { t } = useTranslation('settings');
-  const [showFlaggedOnly, setShowFlaggedOnly] = useState(false);
   const { currentOrgId } = useOrgStore();
   const orgName = useOrgStore((s) => s.organizations?.find((org) => org.id === currentOrgId)?.name);
 
@@ -106,16 +106,6 @@ export default function AiUsagePage() {
   const scope = currentOrgId ?? 'all';
   const usageRead = useRead<UsageData>(`usage:${scope}`, async (_key, signal) =>
     readBody(await fetchWithAuth('/ai/usage', { signal })));
-  // The table reads a new order itself; this is for the next first part. It comes with the
-  // answer, so that the table knows the order of the rows it is given.
-  const sessionSort = useRef<SessionSort>(null);
-  const sessionsRead = useRead<SessionsAnswer & { sort: SessionSort }>(
-    `sessions:${scope}:${showFlaggedOnly}`,
-    async (_key, signal) => {
-      const sort = sessionSort.current;
-      return { ...await readBody<SessionsAnswer>(await fetchWithAuth(sessionsUrl(showFlaggedOnly, sort), { signal })), sort };
-    },
-  );
   // Absent on All organizations: there is no org to merge the budget for.
   const settingsRead = useRead<EffectiveSettings>(
     currentOrgId ? `/orgs/organizations/${currentOrgId}/effective-settings` : null,
@@ -180,7 +170,7 @@ export default function AiUsagePage() {
         <PageHeader title={t('aiUsagePage.aIUsageBudget')} description={t('aiUsagePage.monitorAIAssistantUsage')} />
         {currentOrgId && orgName && (
           <p className="mt-1 text-sm" data-testid="ai-usage-organization">
-            {t('common:labels.organization')}: <EntityLink kind="org" id={currentOrgId} name={orgName} />
+            {t('common:labels.organization')}: <OrgName id={currentOrgId} name={orgName} />
           </p>
         )}
         {usage?.billedTo === 'partner_key' && (
@@ -279,7 +269,7 @@ export default function AiUsagePage() {
                     : 'bg-muted text-muted-foreground';
               const href =
                 source === 'partner'
-                  ? PARTNER_AI_BUDGETS_HREF
+                  ? field === 'approvalMode' ? PARTNER_AI_APPROVALS_HREF : PARTNER_AI_BUDGETS_HREF
                   : source === 'organization' && currentOrgId
                     ? `/settings/organizations/${currentOrgId}#ai`
                     : null;
@@ -321,37 +311,9 @@ export default function AiUsagePage() {
       <AiUsageBreakdown orgId={currentOrgId ?? null} />
 
       {/* Session history */}
-      <div className="rounded-lg border bg-card">
-        <div className="border-b px-6 py-4 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{t('aiUsagePage.recentSessions')}</h2>
-          <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer">
-            <input
-              type="checkbox"
-              checked={showFlaggedOnly}
-              onChange={(e) => setShowFlaggedOnly(e.target.checked)}
-              className="rounded border-border"
-            />
-            {t('aiUsagePage.showFlaggedOnly')}</label>
-        </div>
-        <ReadRegion
-          read={sessionsRead}
-          label={t('aiUsagePage.recentSessions')}
-          errorTitle={t('aiUsagePage.sessionsLoadFailed')}
-          layout="rows"
-          testId="ai-usage-sessions"
-        >
-          {({ data: rows = [], organizationRequired, sort }) =>
-            organizationRequired ? (
-              <OrgRequiredState description={t('aiUsagePage.selectOrgForSessions')} testId="ai-usage-sessions-org-required" />
-            ) : rows.length === 0 ? (
-              <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-                {showFlaggedOnly ? t('aiUsagePage.noFlaggedSessions') : t('aiUsagePage.noAISessionsYet')}
-              </p>
-            ) : (
-              <AiUsageSessions key={sessionsRead.loadedAt?.getTime()} first={rows} flaggedOnly={showFlaggedOnly} sort={sort} onSorted={(next) => { sessionSort.current = next; }} />
-            )
-          }
-        </ReadRegion>
+      <div className="space-y-3">
+        <h2 className="text-lg font-semibold">{t('aiUsagePage.recentSessions')}</h2>
+        <AiUsageSessions scope={scope} />
       </div>
     </div>
   );

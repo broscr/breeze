@@ -8,7 +8,7 @@ import { SearchBox } from '../shared/filter/SearchBox';
 import HashLink from '../shared/HashLink';
 import { ObjectList, type ListColumn, type ObjectAction } from '../shared/list';
 import { RowActions } from '../shared/list/RowActions';
-import { EmptyState, MissingValue } from '../shared/states';
+import { EmptyState, MissingValue, type LoadError } from '../shared/states';
 import { formatDiscoveryHash } from './discoveryHash';
 import { flatFilterSupports } from './discoveryListFilter';
 import { formatDateTime, type NetworkBaseline } from './networkTypes';
@@ -18,6 +18,9 @@ interface NetworkBaselineListProps {
   /** The server has more than these. */
   cut: boolean;
   loading: boolean;
+  /** Reading the rows again failed: they may be old. */
+  staleError: LoadError | null;
+  onRetry: () => unknown;
   /** Which organization and site are listed: another one starts at its first page. */
   listKey: string;
   siteNames: ReadonlyMap<string, string>;
@@ -33,7 +36,7 @@ interface NetworkBaselineListProps {
   onDelete: (baseline: NetworkBaseline) => void;
 }
 
-const DEFAULT_COLUMNS = ['subnet', 'site', 'schedule', 'lastScan', 'knownDevices'];
+const DEFAULT_COLUMNS = ['subnet', 'schedule', 'knownDevices', 'site', 'lastScan'];
 
 function alertNames(baseline: NetworkBaseline, t: TFunction): string {
   const { newDevice, disappeared, changed, rogueDevice } = baseline.alertSettings;
@@ -60,11 +63,7 @@ function columnsOf(t: TFunction, siteNames: ReadonlyMap<string, string>, timezon
         </>
       ),
     },
-    {
-      id: 'site', sortKey: 'site', label: t('common:labels.site'),
-      exportValue: (baseline) => siteNames.get(baseline.siteId) ?? baseline.siteId,
-      cell: (baseline) => <EntityLink kind="site" id={baseline.siteId} name={siteNames.get(baseline.siteId) ?? baseline.siteId} />,
-    },
+    // The schedule and the count before the rest: the actions cover the end of the row beside the form.
     {
       id: 'schedule', sortKey: 'schedule', label: t('discovery:networkBaselinesPanel.columns.schedule'),
       // By how often it scans; a paused one has no interval.
@@ -93,21 +92,32 @@ function columnsOf(t: TFunction, siteNames: ReadonlyMap<string, string>, timezon
       ),
     },
     {
-      id: 'lastScan', sortKey: 'lastScan', label: t('discovery:networkBaselinesPanel.columns.lastScan'),
-      exportValue: (baseline) => baseline.lastScanAt,
-      cell: (baseline) => (baseline.lastScanAt ? formatDateTime(baseline.lastScanAt, timezone) : <MissingValue reason="notApplicable" />),
-    },
-    {
       id: 'knownDevices', sortKey: 'knownDevices', label: t('discovery:networkBaselinesPanel.columns.knownDevices'),
       exportValue: (baseline) => baseline.knownDevices.length,
       cell: (baseline) => baseline.knownDevices.length,
+    },
+    {
+      id: 'site', sortKey: 'site', label: t('common:labels.site'),
+      // A name that the person may not see stays away, and so does the link: its address is the id.
+      exportValue: (baseline) => siteNames.get(baseline.siteId) ?? t('common:filters.value.unknownSite'),
+      cell: (baseline) => {
+        const name = siteNames.get(baseline.siteId);
+        return name
+          ? <div className="sm:max-w-48"><EntityLink kind="site" id={baseline.siteId} name={name} /></div>
+          : <span className="text-muted-foreground">{t('common:filters.value.unknownSite')}</span>;
+      },
+    },
+    {
+      id: 'lastScan', sortKey: 'lastScan', label: t('discovery:networkBaselinesPanel.columns.lastScan'),
+      exportValue: (baseline) => baseline.lastScanAt,
+      cell: (baseline) => (baseline.lastScanAt ? formatDateTime(baseline.lastScanAt, timezone) : <MissingValue reason="notApplicable" />),
     },
   ];
 }
 
 /** The baselines that are loaded, with the way to the changes of each. */
 export default function NetworkBaselineList({
-  baselines, cut, loading, listKey, siteNames, currentSiteId, timezone, mayManage, refused, onRunNow, onEdit, onDelete,
+  baselines, cut, loading, staleError, onRetry, listKey, siteNames, currentSiteId, timezone, mayManage, refused, onRunNow, onEdit, onDelete,
 }: NetworkBaselineListProps) {
   const { t } = useTranslation(['discovery', 'common']);
   const supports = useMemo(() => flatFilterSupports({}, t('discovery:networkBaselinesPanel.filterNotHere')), [t]);
@@ -140,7 +150,7 @@ export default function NetworkBaselineList({
       columns={columns}
       defaultColumns={DEFAULT_COLUMNS}
       source={{
-        kind: 'static', rows: baselines, ...(cut ? {} : { whole: true as const }), supports, loading,
+        kind: 'static', rows: baselines, whole: !cut, supports, loading, staleError, onRetry,
         matches: (baseline, { search }) => {
           const needle = search.trim().toLowerCase();
           return needle === '' || [baseline.subnet, siteNames.get(baseline.siteId) ?? ''].some((text) => text.toLowerCase().includes(needle));

@@ -14,14 +14,17 @@ import type { FilterFieldDefinition } from '@breeze/shared';
 
 import { accountingMappingFilterFields } from '../integrations/AccountingMappingList';
 import { pax8CompanyFilterFields } from '../integrations/Pax8CompanyList';
+import { pax8SubscriptionFilterFields } from '../integrations/Pax8SubscriptionList';
 import { runFilterFields } from '../aiAgents/runFilterCatalog';
 import { alertFilterFields } from '../alerts/alertFilterCatalog';
 import { alertGroupFilterFields } from '../alerts/alertGroupFilter';
+import { jobFilterFields } from '../automations/AutomationList';
 import { backupJobFilterFields } from '../backup/backupJobFilterCatalog';
 import { hypervVmFilterFields } from '../backup/hypervVmFilter';
 import { recoveryTokenFilterFields } from '../backup/recoveryTokenFilter';
 import { instanceFilterFields } from '../backup/mssqlInstances';
 import { vaultFilterFields } from '../backup/vaultRows';
+import { slaEventFilterFields } from '../backup/slaEventFilter';
 import { packageCatalogFilterFields } from '../admin/packageCatalogFilter';
 import { patchAdvisoryFilterFields } from '../admin/patchAdvisoryFilter';
 import { monitorDeviceFilterFields } from '../monitoring/monitorDeviceFilter';
@@ -30,6 +33,7 @@ import { networkCheckFilterFields } from '../monitors/networkCheckFilter';
 import { peripheralEventFilterFields } from '../peripherals/peripheralEvents';
 import { peripheralPolicyFilterFields } from '../peripherals/peripheralPolicyFilter';
 import { snmpTemplateFilterFields } from '../snmp/SNMPTemplateList';
+import { ruleFilterFields } from '../monitoring/ruleListFilter';
 import { applicationDeviceFilterFields } from '../software/softwareDeviceList';
 import { policyFilterFields } from '../software/softwarePolicyFilter';
 import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
@@ -104,6 +108,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   recoveryTokenFilterFields: { factory: recoveryTokenFilterFields, ns: 'backup' },
   instanceFilterFields: { factory: instanceFilterFields, ns: 'backup' },
   vaultFilterFields: { factory: vaultFilterFields, ns: 'backup' },
+  slaEventFilterFields: { factory: slaEventFilterFields, ns: 'backup' },
   packageCatalogFilterFields: { factory: packageCatalogFilterFields, ns: 'admin' },
   patchAdvisoryFilterFields: { factory: patchAdvisoryFilterFields, ns: 'admin' },
   catalogItemFilterFields: { factory: catalogItemFilterFields, ns: 'settings' },
@@ -116,6 +121,8 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   peripheralEventFilterFields: { factory: (t) => peripheralEventFilterFields(t, null), ns: 'peripherals' },
   peripheralPolicyFilterFields: { factory: peripheralPolicyFilterFields, ns: 'peripherals' },
   snmpTemplateFilterFields: { factory: snmpTemplateFilterFields, ns: 'common' },
+  ruleFilterFields: { factory: ruleFilterFields, ns: 'monitoring' },
+  jobFilterFields: { factory: jobFilterFields, ns: 'scripts' },
   applicationDeviceFilterFields: { factory: applicationDeviceFilterFields, ns: 'policies' },
   policyFilterFields: { factory: policyFilterFields, ns: 'policies' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
@@ -166,6 +173,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   organizationFilterFields: { factory: organizationFilterFields, ns: 'organizations' },
   vendorUpdatesFilterFields: { factory: vendorUpdatesFilterFields, ns: 'patches' },
   pax8CompanyFilterFields: { factory: pax8CompanyFilterFields, ns: 'integrations' },
+  pax8SubscriptionFilterFields: { factory: pax8SubscriptionFilterFields, ns: 'integrations' },
   patchFilterFields: { factory: patchFilterFields, ns: 'patches' },
   patchJobFilterFields: { factory: patchJobFilterFields, ns: 'patches' },
   patchJobResultFilterFields: { factory: patchJobResultFilterFields, ns: 'patches' },
@@ -187,11 +195,13 @@ const FIELD_HOOKS: Record<string, unknown> = { useDeviceFilterFields };
 /**
  * What a `<FilterBar>` in this source is given that cannot be checked here: its
  * fields must be a name, set from a listed factory (`useMemo(() => xFilterFields(t), …)`,
- * which may take more than `t`) or a listed hook.
+ * which may take more than `t`) or a listed hook. A bar with the search alone says so
+ * with an empty list, which has no label to check.
  */
 function uncheckedBarFields(source: string): string[] {
   return [...source.matchAll(/<FilterBar(?=\s)/g)].flatMap((m) => {
     const name = /\sfields=\{([^}]*)\}/.exec(source.slice(m.index))?.[1]!.trim() ?? 'no fields';
+    if (name === '[]') return [];
     if (!/^\w+$/.test(name)) return [name];
     const set = new RegExp(`const ${name}(?::[^=]+)? = (?:useMemo(?:<[^(]*>)?\\(\\s*\\(\\)\\s*=>\\s*(\\w+)\\(t[,)]|(\\w+)\\(\\))`).exec(source);
     const known = set && ((set[1] && set[1] in FACTORIES) || (set[2] && set[2] in FIELD_HOOKS));
@@ -307,6 +317,10 @@ describe('every page builds its filter fields from a listed factory', () => {
     ['a hook that is not listed', 'const fields = useTicketFilterFields();\n<FilterBar fields={fields} />'],
   ])('refuses a bar with %s', (_case, source) => {
     expect(uncheckedBarFields(source)).toHaveLength(1);
+  });
+
+  it('takes a bar with the search alone', () => {
+    expect(uncheckedBarFields('<FilterBar state={s} fields={[]} testId="b" />')).toEqual([]);
   });
 
   it('takes a bar with a listed factory or hook', () => {

@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { eventTypeConfig, formatDateTime, type NetworkChangeEvent } from './networkTypes';
 import { CHIP_TONE } from '../shared/chipTones';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { EntityLink } from '../shared/EntityLink';
 import { MissingValue } from '../shared/states';
 import { usePermissions } from '../../lib/permissions';
+import { deviceLabelWithHostname } from '../../lib/deviceDisplayLabel';
+import { typeConfig, type DiscoveredAssetType } from '../networkAssets/assetTypes';
 import NetworkChangeStates from './NetworkChangeStates';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
@@ -68,16 +71,30 @@ export default function NetworkChangeDetailModal({
     (startAtLink ? linkPart : closeButton).current?.focus();
   }, [open, startAtLink, eventId]);
 
-  const selectedDeviceLabel = useMemo(() => {
-    if (!event?.linkedDeviceId) return null;
-    const device = deviceOptions.options.find((option) => option.id === event.linkedDeviceId);
-    return (device?.displayName ?? device?.hostname) || event.linkedDeviceId;
-  }, [deviceOptions.options, event?.linkedDeviceId]);
+  // Read apart from the picker, which follows its search and what is chosen in it,
+  // and which a person who may not link devices does not have.
+  const linkedDevice = useDeviceOptions({
+    orgId: event?.orgId,
+    includeIds: linkedDeviceId ? [linkedDeviceId] : [],
+    limit: 1,
+    enabled: open && linkedDeviceId !== '',
+  }).options.find(({ id }) => id === linkedDeviceId);
+
+  const canAcknowledgeThisEvent = canAcknowledge && event !== null && !event.acknowledged;
+  // `working` also lasts while the list is read again. The event says when the answer itself is there.
+  const unanswered = (working === 'ack' && !event?.acknowledged) || (working === 'link' && linkedDeviceId !== selectedDeviceId);
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: open && canAcknowledgeThisEvent && ackNotes.trim() !== '',
+    busy: unanswered,
+    onClose,
+  });
 
   if (!event) return null;
 
   const typeInfo = eventTypeConfig[event.eventType];
-  const canAcknowledgeThisEvent = canAcknowledge && !event.acknowledged;
+  const assetType = event.assetType && Object.hasOwn(typeConfig, event.assetType)
+    ? t(/* i18n-dynamic */ typeConfig[event.assetType as DiscoveredAssetType].labelKey)
+    : event.assetType ?? t('common:states.unknown');
 
   const handleAcknowledge = async () => {
     setWorking('ack');
@@ -111,7 +128,8 @@ export default function NetworkChangeDetailModal({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title={event.hostname || event.ipAddress} maxWidth="4xl" className="p-6">
+    <>
+    <Dialog open={open} onClose={requestClose} title={event.hostname || event.ipAddress} maxWidth="4xl" className="p-6">
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
@@ -144,7 +162,7 @@ export default function NetworkChangeDetailModal({
           <button
             ref={closeButton}
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
           >
             {t('common:actions.close')}
@@ -168,11 +186,21 @@ export default function NetworkChangeDetailModal({
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <dt className="text-muted-foreground">{t('networkChangeDetailModal.fields.assetType')}</dt>
-                  <dd className="font-medium">{event.assetType ?? t('common:states.unknown')}</dd>
+                  <dd className="font-medium">{assetType}</dd>
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <dt className="text-muted-foreground">{t('networkChangeDetailModal.fields.linkedDevice')}</dt>
-                  <dd className="font-medium">{selectedDeviceLabel ?? t('networkChangeDetailModal.notLinked')}</dd>
+                  <dd className="min-w-0 font-medium">
+                    {linkedDeviceId
+                      ? (
+                        <EntityLink
+                          kind="device"
+                          id={linkedDeviceId}
+                          name={deviceLabelWithHostname(linkedDevice?.displayName, linkedDevice?.hostname, t('networkChangeDetailModal.openDevice'))}
+                        />
+                      )
+                      : t('networkChangeDetailModal.notLinked')}
+                  </dd>
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <dt className="text-muted-foreground">{t('networkChangeDetailModal.fields.alert')}</dt>
@@ -277,5 +305,7 @@ export default function NetworkChangeDetailModal({
           </div>
         </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

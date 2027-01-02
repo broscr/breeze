@@ -8,6 +8,7 @@
  * `ImpactMeasuredBand` is for, and the two are visually separated for exactly
  * that reason.
  */
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { BellOff, Clock, Coins, ListChecks, Send, Ticket, TrendingUp, Wrench } from 'lucide-react';
@@ -21,6 +22,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { useChartWidth } from '@/hooks/usePrinting';
 import { formatCurrency, formatNumber, formatPercent } from '@/lib/i18n/format';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { EmptyState } from '../shared/EmptyState';
@@ -37,7 +39,8 @@ import type { AiAgentImpactDto, ImpactWeights } from '@breeze/shared';
 // ImpactPage, which renders this component.
 import type { ImpactChartRow } from './ImpactPage';
 import { countedRunsHref } from './runFilterQuery';
-import { useSiteLimit } from './useSiteLimit';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
+import { useSiteLimit } from '@/lib/siteLimit';
 
 /** The day under a bar; the buckets are UTC days. */
 const chartDay = (day: string) => formatDate(day, { timeZone: 'UTC', month: 'short', day: 'numeric' });
@@ -120,6 +123,8 @@ export interface ImpactEstimateBandProps {
   /** Gates ONLY the chart panel, never the tile groups. */
   hasChartOutcome: boolean;
   weights: ImpactWeights;
+  /** What the spend figure went on (#16113): right under the figures it explains. */
+  spend: ReactNode;
 }
 
 export default function ImpactEstimateBand({
@@ -129,14 +134,18 @@ export default function ImpactEstimateBand({
   hasAnyOutcome,
   hasChartOutcome,
   weights,
+  spend,
 }: ImpactEstimateBandProps) {
   const { t } = useTranslation('settings');
+  const chartWidth = useChartWidth();
   // The list leaves out what a person limited to certain sites may not see; the figure does not.
-  const mayLink = useSiteLimit(dto.totals.ticketsTriaged > 0) === false && dto.totals.ticketsTriaged > 0;
+  const mayLink = useSiteLimit() === 'none';
   const firstDay = dto.series[0]?.day;
-  const triagedHref = mayLink && firstDay
-    ? countedRunsHref({ counter: 'ticketsTriaged', from: firstDay, to: dto.through }, orgId)
+  /** The runs behind a figure, of one organization or of all; no link for a 0. */
+  const triagedRuns = (count: number, ofOrg: string | null) => mayLink && firstDay && count > 0
+    ? countedRunsHref({ counter: 'ticketsTriaged', from: firstDay, to: dto.through }, ofOrg)
     : undefined;
+  const triagedHref = triagedRuns(dto.totals.ticketsTriaged, orgId);
 
   return (
     <>
@@ -250,6 +259,8 @@ export default function ImpactEstimateBand({
     </div>
   )}
 
+  {hasAnyOutcome && spend}
+
   {/* Freshness now lives in the header, beside the window switcher —
       see ai-impact-freshness-wrap. Positive feedback is a separate
       signal (supervision rate, not data recency) and keeps its own
@@ -275,7 +286,7 @@ export default function ImpactEstimateBand({
         <h2 className="mb-3 text-sm font-semibold">{t('aiAgentsPage.impact.chart.title')}</h2>
         <div className="ai-impact-chart-fills h-72" data-testid="ai-impact-chart">
           <style>{AI_IMPACT_CHART_FILL_CSS}</style>
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer width={chartWidth} height="100%">
             <BarChart data={chartRows}>
               <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
               <XAxis
@@ -295,24 +306,28 @@ export default function ImpactEstimateBand({
                   in the product. */}
               <Bar
                 stackId="outcomes"
+                isAnimationActive={false}
                 dataKey="noiseFlagged"
                 name={t('aiAgentsPage.impact.chart.noiseFlagged')}
                 fill="hsl(var(--ai-impact-chart-noise))"
               />
               <Bar
                 stackId="outcomes"
+                isAnimationActive={false}
                 dataKey="alertsJudgedNet"
                 name={t('aiAgentsPage.impact.chart.alertsJudgedNet')}
                 fill="hsl(var(--ai-impact-chart-judged))"
               />
               <Bar
                 stackId="outcomes"
+                isAnimationActive={false}
                 dataKey="ticketsTriaged"
                 name={t('aiAgentsPage.impact.chart.ticketsTriaged')}
                 fill="hsl(var(--ai-impact-chart-tickets))"
               />
               <Bar
                 stackId="outcomes"
+                isAnimationActive={false}
                 dataKey="fixesExecuted"
                 name={t('aiAgentsPage.impact.chart.fixesExecuted')}
                 fill="hsl(var(--ai-impact-chart-fixes))"
@@ -393,7 +408,9 @@ export default function ImpactEstimateBand({
             </tr>
           </thead>
           <tbody className="divide-y">
-            {dto.byOrg.map((row) => (
+            {dto.byOrg.map((row) => {
+              const rowTriagedHref = triagedRuns(row.ticketsTriaged, row.orgId);
+              return (
               <tr
                 key={row.orgId}
                 data-testid={`ai-impact-by-org-row-${row.orgId}`}
@@ -402,7 +419,9 @@ export default function ImpactEstimateBand({
                 <td className="min-w-32 max-w-64 px-4 py-3 font-medium" title={row.orgName}><EntityLink kind="org" id={row.orgId} name={row.orgName} /></td>
                 <td className="px-4 py-3 tabular-nums">{formatNumber(row.alertsJudged)}</td>
                 <td className="px-4 py-3 tabular-nums">
-                  {formatNumber(row.ticketsTriaged)}
+                  {rowTriagedHref
+                    ? <a href={rowTriagedHref} onClick={(event) => claimSamePageHashClick(event)} className="text-primary hover:underline">{formatNumber(row.ticketsTriaged)}</a>
+                    : formatNumber(row.ticketsTriaged)}
                 </td>
                 <td className="px-4 py-3 tabular-nums">
                   {formatNumber(row.fixesExecuted)}
@@ -414,7 +433,8 @@ export default function ImpactEstimateBand({
                   {formatCurrency(row.llmCents / 100)}
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

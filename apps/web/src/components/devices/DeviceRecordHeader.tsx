@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { EntityLink } from "@/components/shared/EntityLink";
 import type { RecordHeaderSpec } from "@/components/shared/record";
+import { useOpensRecords } from "@/hooks/useOpensRecords";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { formatTimeAgo } from "@/lib/formatTime";
 import DeviceBackupActivityBadge from "../backup/DeviceBackupActivityBadge";
@@ -9,6 +10,7 @@ import { STATUS_PILL, type StatusPillRole } from "../billing/shared/statusPillRo
 import MacOSPermissionsBanner from "./MacOSPermissionsBanner";
 import PossibleReplacementBanner from "./PossibleReplacementBanner";
 import CancelRestartButton from "./CancelRestartButton";
+import QuarantineNotice from "./QuarantineNotice";
 import RebootScheduledBadge from "./RebootScheduledBadge";
 import ReinstalledBadge from "./ReinstalledBadge";
 import UninstallStateBadge from "./UninstallStateBadge";
@@ -16,6 +18,7 @@ import { connectionStatus, maintenanceEnd, showsMaintenance, useRedrawAtMaintena
 import type { Device, DeviceStatus } from "./deviceTypes";
 import { formatOsLabel } from "./formatOsLabel";
 import { DeviceIsolationBadge } from "./networkIsolation/IsolationBadge";
+import { useDeviceTimezone } from "./deviceTimezone";
 
 // Record links in the location line: foreground colour plus a quiet resting
 // underline, so they are distinguishable from the plain text beside them
@@ -46,6 +49,8 @@ export interface DeviceHeaderOptions {
   /** The record is in another organization than the one the user works in (#9027). */
   scopeMismatch: boolean;
   onSwitchToDeviceOrg?: () => void;
+  /** Reads the device again, after a decision on its quarantine. */
+  onDeviceChanged?: () => void;
   /** The one-line identity strip (`DeviceHeaderFacts`). */
   identityStrip: ReactNode;
   /** `DeviceActions`, which draws its own buttons and menu. */
@@ -55,9 +60,13 @@ export interface DeviceHeaderOptions {
 /** The device as the shared record header shows it. */
 export function useDeviceHeader(
   device: Device,
-  { scopeMismatch, onSwitchToDeviceOrg, identityStrip, actions }: DeviceHeaderOptions,
+  { scopeMismatch, onSwitchToDeviceOrg, onDeviceChanged, identityStrip, actions }: DeviceHeaderOptions,
 ): RecordHeaderSpec<Device> {
   const { t } = useTranslation("devices");
+  const timezone = useDeviceTimezone();
+  const opens = useOpensRecords();
+  const orgLinkId = opens.org ? device.orgId : "";
+  const siteLinkId = opens.site ? device.siteId : "";
   const name = deviceName(device);
   // "Offline · last seen 25 minutes ago": state first when the machine is gone.
   const connection = connectionStatus(device);
@@ -100,7 +109,7 @@ export function useDeviceHeader(
     // The location line below says whose it is, organization and site in one sentence.
     scope: { orgId: null },
     facts: [
-      <p data-testid="device-header-location" className="basis-full text-sm text-muted-foreground">
+      <p data-testid="device-header-location" className="min-w-0 basis-full text-sm text-muted-foreground">
         <Trans
           t={t}
           i18nKey="deviceDetails.locatedIn"
@@ -108,25 +117,25 @@ export function useDeviceHeader(
             org: (
               <EntityLink
                 kind="org"
-                id={device.orgId}
+                id={orgLinkId}
                 name={device.orgName}
-                className={device.orgId ? LOCATION_LINK : undefined}
+                className={orgLinkId ? LOCATION_LINK : undefined}
               />
             ),
             site: (
               <EntityLink
                 kind="site"
-                id={device.siteId}
+                id={siteLinkId}
                 name={device.siteName}
-                className={device.siteId ? LOCATION_LINK : undefined}
+                className={siteLinkId ? LOCATION_LINK : undefined}
               />
             ),
           }}
         />
       </p>,
       maintenanceUntil && (
-        <p data-testid="device-maintenance-window" className="basis-full text-sm break-words text-muted-foreground">
-          {t("deviceRecord.maintenanceUntil", { date: formatDateTime(maintenanceUntil) })}
+        <p data-testid="device-maintenance-window" className="min-w-0 basis-full text-sm break-words text-muted-foreground">
+          {t("deviceRecord.maintenanceUntil", { date: formatDateTime(maintenanceUntil, { timeZone: timezone }) })}
           {device.maintenanceReason && (
             <> {t("deviceRecord.maintenanceReason", { reason: device.maintenanceReason })}</>
           )}
@@ -136,9 +145,9 @@ export function useDeviceHeader(
       scopeMismatch && (
         <p
           data-testid="device-scope-cue"
-          className="flex basis-full flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground"
+          className="flex min-w-0 basis-full flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground"
         >
-          <span>{t("deviceDetails.scopeCue.viewing", { org: device.orgName })}</span>
+          <span className="min-w-0 break-words">{t("deviceDetails.scopeCue.viewing", { org: device.orgName })}</span>
           {onSwitchToDeviceOrg && (
             <>
               <span aria-hidden="true">·</span>
@@ -146,7 +155,7 @@ export function useDeviceHeader(
                 type="button"
                 data-testid="device-scope-switch"
                 onClick={onSwitchToDeviceOrg}
-                className="font-medium text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
+                className="min-w-0 break-words text-left font-medium text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
               >
                 {t("deviceDetails.scopeCue.switch", { org: device.orgName })}
               </button>
@@ -185,6 +194,8 @@ export function useDeviceHeader(
       <div className="min-w-0 basis-full empty:hidden">{identityStrip}</div>,
     ],
     banners: [
+      // Always in the list: it keeps the focus when its own content goes, and the others keep their place.
+      <QuarantineNotice device={device} onDecided={onDeviceChanged} />,
       ...(device.os === "macos" ? [<MacOSPermissionsBanner deviceId={device.id} osType={device.os} />] : []),
       // Collision enrollment review (#2764).
       ...(device.possibleReplacementOfDeviceId

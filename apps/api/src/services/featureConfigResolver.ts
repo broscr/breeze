@@ -13,7 +13,7 @@ import {
   type DevicePolicySet,
   type PolicyCandidate,
 } from './devicePolicySet';
-import { loadDevicePolicySets } from './devicePolicySetBatch';
+import { loadDevicePolicySets, POLICY_SET_BATCH_SIZE } from './devicePolicySetBatch';
 import {
   configurationPolicies,
   configPolicyEffectiveFeatureLinks,
@@ -77,7 +77,7 @@ import {
   storedGroupIdsForDevice,
   storedGroupIdsForDevices,
 } from './executionGroupMembers';
-import { executionCandidatesWithLink } from './executionGatedAssignments';
+import { executionCandidatesWithLink, withAdmittedGroups } from './executionGatedAssignments';
 import { applyContainmentRestriction } from './containmentRestriction';
 import { notHoldingOrgCondition, notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { hypervMethodFromTargets } from './hypervBackupMethod';
@@ -412,7 +412,9 @@ async function listFeatureCandidates(
     .orderBy(
       configPolicyAssignments.level,
       configPolicyAssignments.priority,
-      configPolicyAssignments.createdAt
+      configPolicyAssignments.createdAt,
+      // A full tie goes to the lowest id, as in the batch resolver.
+      ...(featureType === 'automation' ? [configPolicyAssignments.id] : []),
     );
 
   return sortByHierarchy(rows);
@@ -531,6 +533,101 @@ export async function resolveAutomationsForDeviceWithPolicy(
 ): Promise<ResolvedDeviceAutomations | null> {
   const winner = await resolveAutomationAssignmentForDevice(deviceId, executor, options);
   return winner ? { ...winner, automations: winner.automations.filter((automation) => !automation.retiredAt) } : null;
+}
+
+/** `automation` reaches a device from its organization's policies and its partner's, except in an unassigned pool. */
+const AUTOMATION_RULE: ApplicabilityRule = {
+  ownership: 'orgOrPartnerUnlessUnassignedPool', partnerTarget: 'partnerUnlessUnassignedPool', roleOs: 'sql',
+};
+
+/**
+ * {@link resolveAutomationsForDeviceWithPolicy} for many devices, with a fixed
+ * number of statements per chunk instead of several per device. `scan` is
+ * shared across chunks. Every requested id has an entry: null for a device
+ * that does not exist or that no automation link reaches, which callers treat
+ * as "skip this device". automationWinnersBatch.integration.test.ts pins it
+ * against the per-device resolver on real Postgres.
+ */
+export async function resolveAutomationsForDevicesWithPolicy(
+  deviceIds: readonly string[], options: { scan?: ExecutionTargetScan } = {},
+): Promise<Map<string, ResolvedDeviceAutomations | null>> {
+  const resolved = new Map<string, ResolvedDeviceAutomations | null>();
+  const unique = [...new Set(deviceIds)];
+  const scan = options.scan ?? createExecutionTargetScan();
+  for (let i = 0; i < unique.length; i += POLICY_SET_BATCH_SIZE) {
+    const chunk = unique.slice(i, i + POLICY_SET_BATCH_SIZE);
+    const winners = await resolveAutomationWinnerChunk(chunk, scan);
+    // Sets are keyed by the id as the database spells it.
+    for (const id of chunk) resolved.set(id, winners.get(id.toLowerCase()) ?? null);
+  }
+  return resolved;
+}
+
+async function resolveAutomationWinnerChunk(
+  deviceIds: readonly string[], scan: ExecutionTargetScan,
+): Promise<Map<string, ResolvedDeviceAutomations>> {
+  const reaching = [...(await loadDevicePolicySets(deviceIds, ['automation'])).values()].map((set) => ({
+    set, candidates: candidatesWithLink(withAdmittedGroups(set), 'automation', AUTOMATION_RULE),
+  }));
+  const linkIds = [...new Set(reaching.flatMap(({ candidates }) => candidates.map(({ link }) => link.id)))];
+  if (linkIds.length === 0) return new Map();
+  const candidateLinkIds = new Set((await db
+    .selectDistinct({ id: configPolicyEffectiveFeatureLinks.id })
+    .from(configPolicyEffectiveFeatureLinks)
+    .where(and(
+      inArray(configPolicyEffectiveFeatureLinks.id, linkIds),
+      automationLinkIsCandidate(configPolicyEffectiveFeatureLinks.id),
+    ))).map(({ id }) => id));
+
+  const ranked = reaching.map(({ set, candidates }) => ({
+    set,
+    rows: sortByHierarchy(candidates.filter(({ link }) => candidateLinkIds.has(link.id)).map(({ candidate, link }) => ({
+      featureLinkId: link.id,
+      assignmentLevel: candidate.level,
+      assignmentPriority: candidate.priority,
+      assignmentCreatedAt: candidate.assignmentCreatedAt,
+      assignmentTargetId: candidate.targetId,
+      policyId: candidate.policyId,
+      policyOrgId: candidate.policyOrgId,
+      policyPartnerId: candidate.policyPartnerId,
+    }))),
+  }));
+  const grouped = ranked.filter(({ rows }) => rows.some((row) => row.assignmentLevel === 'device_group'));
+  const groupsByDevice = await executionGroupsForDevices(grouped.map(({ set }) => set.deviceId), {
+    scope: 'group',
+    scan,
+    candidateGroupIds: [...new Set(grouped.flatMap(({ rows }) => rows
+      .filter((row) => row.assignmentLevel === 'device_group')
+      .map((row) => row.assignmentTargetId.toLowerCase())))],
+  });
+
+  const winners = ranked.flatMap(({ set, rows }) => {
+    const groups = groupsByDevice.get(set.deviceId);
+    const runs = new Set(groups?.executionGroupIds.map((id) => id.toLowerCase()));
+    const fromRefusedGroup = (row: (typeof rows)[number]) =>
+      row.assignmentLevel === 'device_group' && !runs.has(row.assignmentTargetId.toLowerCase());
+    if (groups && groups.refusedGroups.length > 0) auditRefusedAutomationGroups(rows.filter(fromRefusedGroup), groups.refusedGroups);
+    const winner = rows.find((row) => !fromRefusedGroup(row));
+    return winner ? [{ set, winner }] : [];
+  });
+  if (winners.length === 0) return new Map();
+
+  const byLink = new Map<string, ResolvedDeviceAutomations['automations']>();
+  for (const automation of await db
+    .select()
+    .from(configPolicyAutomations)
+    .where(and(
+      inArray(configPolicyAutomations.featureLinkId, [...new Set(winners.map(({ winner }) => winner.featureLinkId))]),
+      isNull(configPolicyAutomations.retiredAt),
+    ))
+    .orderBy(asc(configPolicyAutomations.sortOrder))) {
+    byLink.set(automation.featureLinkId, [...(byLink.get(automation.featureLinkId) ?? []), automation]);
+  }
+  return new Map(winners.map(({ set, winner }) => [set.deviceId, {
+    configPolicyId: winner.policyId,
+    deviceOrgId: set.hierarchy.orgId,
+    automations: byLink.get(winner.featureLinkId) ?? [],
+  }]));
 }
 
 /**
@@ -674,6 +771,38 @@ export async function resolveDeviceTimezone(
     ? opts.partnerTz
     : await resolvePartnerTimezoneForDeviceRow(row?.partnerId ?? null);
 
+  return deviceTimezoneFrom(row, partnerTz);
+}
+
+/**
+ * `resolveDeviceTimezone` for many devices of ONE partner: one read, in the
+ * CALLER'S context like the single-device read. Every requested id gets an
+ * entry; an id the caller cannot see resolves to the partner timezone.
+ */
+export async function resolveDeviceTimezones(
+  deviceIds: string[],
+  partnerTz: string | null,
+): Promise<Map<string, string>> {
+  if (deviceIds.length === 0) return new Map();
+  const rows = await db
+    .select({
+      deviceId: devices.id,
+      siteTimezone: sites.timezone,
+      orgSettings: organizations.settings,
+    })
+    .from(devices)
+    .innerJoin(organizations, eq(devices.orgId, organizations.id))
+    .leftJoin(sites, eq(devices.siteId, sites.id))
+    .where(sql`${devices.id} = ANY(${sql.param(deviceIds)}::uuid[])`);
+  const rowById = new Map(rows.map((row) => [row.deviceId, row]));
+  return new Map(deviceIds.map((id) => [id, deviceTimezoneFrom(rowById.get(id), partnerTz)]));
+}
+
+/** The row-to-timezone step, shared so the single and bulk reads cannot drift. */
+function deviceTimezoneFrom(
+  row: { siteTimezone: string | null; orgSettings: unknown } | undefined,
+  partnerTz: string | null,
+): string {
   const orgTimezone =
     row?.orgSettings && typeof row.orgSettings === 'object'
       ? (row.orgSettings as Record<string, unknown>).timezone
@@ -3096,16 +3225,14 @@ export async function resolveAllBackupAssignedDevices(
   // serialized inside a held transaction (which would trip the
   // DB_CONTEXT_HELD_WARN_MS tripwire on large orgs). Device expansion above
   // already happened in the caller's context, so RLS still decided which devices
-  // are in `seen`, and the per-device site/org reads stay caller-scoped.
+  // are in `seen`, and the one bulk site/org read stays caller-scoped.
   const entries = Array.from(seen.values());
   if (entries.length === 0) return [];
 
   const partnerTz = await resolvePartnerTimezoneForOrg(orgId);
-  const timezones = await Promise.all(
-    entries.map((entry) => resolveDeviceTimezone(entry.deviceId, { partnerTz })),
-  );
+  const timezones = await resolveDeviceTimezones(entries.map((entry) => entry.deviceId), partnerTz);
 
-  return entries.map((entry, i) => ({ ...entry, resolvedTimezone: timezones[i]! }));
+  return entries.map((entry) => ({ ...entry, resolvedTimezone: timezones.get(entry.deviceId)! }));
 }
 
 export async function resolveBackupProtectionForDevice(

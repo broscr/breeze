@@ -7,11 +7,12 @@ import { runAction, ActionError } from '@/lib/runAction';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { usePermissions } from '@/lib/permissions';
 import { showToast } from '../../shared/Toast';
+import { MailAddress } from '../../shared/MailAddress';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { focusLost } from '../../shared/overlayFocus';
-import { ListPager } from '../../shared/list/ListPager';
-import { SortableTh } from '../../shared/SortableTh';
-import { useSortedPages } from '../useSortedPages';
+import { ObjectList } from '../../shared/list/ObjectList';
+import type { ActionTargets, ListColumn, ObjectAction } from '../../shared/list/types';
+import type { SettledRows } from '../../shared/list/useListSelection';
 import type {
   PortalAccessRequestDecideResult,
   PortalAccessRequestListItem,
@@ -53,19 +54,23 @@ const GOOGLE_RESULT_LABEL_KEYS: Record<string, string> = {
 };
 const RESULT_FAILED_KEY = 'portalAccessRequests.results.failed';
 
-type DenyTarget = { kind: 'one'; request: PortalAccessRequestListItem } | { kind: 'bulk' };
+type DenyTarget = { kind: 'one'; request: PortalAccessRequestListItem } | { kind: 'bulk'; ids: string[] };
 
 /** `POST …/decide` accepts at most this many ids; a larger selection is sent in batches. */
 const DECIDE_BATCH = 100;
 
 const base = (orgId: string) => `/orgs/organizations/${orgId}/portal-access-requests`;
-const NONE: PortalAccessRequestListItem[] = [];
+const COLUMNS = ['person', 'source', 'requested'];
+const tickedIds = (targets: ActionTargets<unknown>) => (targets.mode === 'ids' ? targets.ids : []);
+/** W6 D11 / W7 D8: approve would be refused, so it is off with the reason shown. */
+const domainUnverified = (r: PortalAccessRequestListItem) => (r.source === 'self' || r.source === 'google') && r.domainVerified === false;
 const unauthorized = () => void navigateTo('/login', { replace: true });
 
 export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; onChanged?: () => void }) {
   const { t } = useTranslation('settings');
   const [requests, setRequests] = useState<PortalAccessRequestListItem[] | null>(null);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  // What was sent, to be unticked; ticks set meanwhile stay.
+  const [settled, setSettled] = useState<SettledRows<unknown> | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [denyTarget, setDenyTarget] = useState<DenyTarget | null>(null);
   const [busy, setBusy] = useState(false);
@@ -92,7 +97,6 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
       setHasMore(body.hasMore === true);
       setLoadError(false);
       const ids = new Set(rows.map((r) => r.id));
-      setSelected((prev) => new Set([...prev].filter((id) => ids.has(id))));
       setRowErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => ids.has(id))));
     } catch (err) {
       if (mine !== seq.current) return;
@@ -103,28 +107,15 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
 
   useEffect(() => {
     setRequests(null);
-    setSelected(new Set());
     setRowErrors({});
     setLoadError(false);
+    setDenyTarget(null);
     void load();
   }, [load]);
 
   const sourceLabel = (r: PortalAccessRequestListItem): string => (r.source === 'google' && r.googleHostedDomain
     ? t('portalAccessRequests.sources.googleWithDomain', { domain: r.googleHostedDomain })
     : t(/* i18n-dynamic */ SOURCE_LABEL_KEYS[r.source]));
-  const list = useSortedPages({
-    rows: requests ?? NONE,
-    complete: !hasMore,
-    testId: 'portal-access-requests',
-    // The address of Organization settings names the open tab and nothing else.
-    inAddress: false,
-    valueOf: {
-      person: (r) => r.email,
-      source: sourceLabel,
-      requested: (r) => Date.parse(r.lastRequestedAt),
-    },
-  });
-
   /** Decided requests go at once; the list is read behind them. */
   const headingRef = useRef<HTMLHeadingElement>(null);
   const tookOut = useRef(false);
@@ -171,8 +162,7 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
     }
   };
 
-  const decideSelected = async (decision: 'approve' | 'deny') => {
-    const ids = [...selected];
+  const decideSelected = async (ids: string[], decision: 'approve' | 'deny') => {
     if (ids.length === 0) return;
     setBusy(true);
     try {
@@ -213,8 +203,7 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
         }
       }
       setRowErrors(errors);
-      // Ticks set while the decision ran stay.
-      setSelected((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
+      setSettled({ rowIds: ids });
       if (succeeded === ids.length) {
         showToast({ type: 'success', message: t('portalAccessRequests.toasts.bulkDone', { count: succeeded }) });
       } else {
@@ -249,18 +238,87 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
 
   if (!requests || requests.length === 0) return null;
 
-  const onPage = new Set(list.pageRows.map((r) => r.id));
-  const selectedElsewhere = requests.filter((r) => selected.has(r.id) && !onPage.has(r.id)).length;
-  const failedElsewhere = requests.filter((r) => rowErrors[r.id] && !onPage.has(r.id)).map((r) => r.email);
+  const failed = requests.filter((r) => rowErrors[r.id]);
+  const person = (r: PortalAccessRequestListItem) => (
+    <>
+      <div className="break-words"><MailAddress email={r.email} /></div>
+      {r.name && <div className="text-xs text-muted-foreground">{r.name}</div>}
+      {r.accountExists && (
+        <div className="text-xs text-amber-600">{t('portalAccessRequests.accountExists')}</div>
+      )}
+      {domainUnverified(r) && (
+        <div className="mt-1">
+          <span
+            data-testid="access-request-domain-unverified"
+            className="inline-flex rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+          >
+            {t('portalAccessRequests.domainUnverified')}
+          </span>
+          <div className="mt-1 text-xs text-muted-foreground">
+            {t('portalAccessRequests.domainUnverifiedReason')}
+          </div>
+        </div>
+      )}
+      {rowErrors[r.id] && (
+        <span
+          role="status"
+          data-testid={`portal-access-request-error-${r.id}`}
+          className="mt-1 inline-flex rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive"
+        >
+          {t(/* i18n-dynamic */ rowErrors[r.id])}
+        </span>
+      )}
+    </>
+  );
+  const decisions = (r: PortalAccessRequestListItem) => (
+    <div className="flex justify-end gap-2">
+      <button
+        type="button"
+        data-testid={`portal-access-request-approve-${r.id}`}
+        disabled={busy || r.accountExists || domainUnverified(r)}
+        title={domainUnverified(r) ? t('portalAccessRequests.domainUnverifiedReason') : undefined}
+        onClick={() => void decideOne(r, 'approve')}
+        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted/50 disabled:opacity-50"
+      >
+        {t('portalAccessRequests.actions.approve')}
+      </button>
+      <button
+        type="button"
+        data-testid={`portal-access-request-deny-${r.id}`}
+        disabled={busy}
+        onClick={() => setDenyTarget({ kind: 'one', request: r })}
+        className="rounded-md border px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-500/10 disabled:opacity-50"
+      >
+        {t('portalAccessRequests.actions.deny')}
+      </button>
+    </div>
+  );
+
   // A list that the server cut stays in the server's order.
-  const header = (key: 'person' | 'source' | 'requested', label: string) => (hasMore
-    ? <th className="py-2 pr-4 font-medium">{label}</th>
-    : <SortableTh {...list.column(key, label)} className="py-2 pr-4" />);
-  const allSelected = requests.every((r) => selected.has(r.id));
-  const toggle = (id: string) => setSelected((prev) => {
-    const next = new Set(prev);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
+  const sortable = (key: string) => (hasMore ? {} : { sortKey: key });
+  const columns: ListColumn<PortalAccessRequestListItem>[] = [
+    { id: 'person', label: t('portalAccessRequests.columns.person'), ...sortable('person'), locked: true, card: 'title', cell: person, exportValue: (r) => r.email },
+    {
+      id: 'source', label: t('portalAccessRequests.columns.source'), ...sortable('source'), exportValue: sourceLabel,
+      cell: (r) => <span data-testid={`portal-access-request-source-${r.id}`}>{sourceLabel(r)}</span>,
+    },
+    {
+      id: 'requested', label: t('portalAccessRequests.columns.requested'), ...sortable('requested'), exportValue: (r) => Date.parse(r.lastRequestedAt),
+      cell: (r) => <span className="whitespace-nowrap">{formatDate(r.lastRequestedAt)}</span>,
+    },
+  ];
+  const bulk = (decision: 'approve' | 'deny', run: (ids: string[]) => unknown): ObjectAction<PortalAccessRequestListItem, unknown> => ({
+    id: decision,
+    label: decision === 'approve' ? t('portalAccessRequests.actions.approve') : t('portalAccessRequests.actions.deny'),
+    confirm: decision === 'deny' ? 'destructive' : 'none',
+    surfaces: ['bulk'],
+    matching: false,
+    appliesTo: () => true,
+    ...(busy ? { blockedReason: t('common:states.saving') } : {}),
+    run: async (targets) => {
+      const ticked = new Set(tickedIds(targets));
+      await run(requests.filter((r) => ticked.has(r.id)).map((r) => r.id));
+    },
   });
 
   return (
@@ -284,134 +342,48 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
         </p>
       )}
 
-      {selected.size > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            data-testid="portal-access-requests-bulk-approve"
-            disabled={busy}
-            onClick={() => void decideSelected('approve')}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
-          >
-            {t('portalAccessRequests.actions.approveSelected', { count: selected.size })}
-          </button>
-          <button
-            type="button"
-            data-testid="portal-access-requests-bulk-deny"
-            disabled={busy}
-            onClick={() => setDenyTarget({ kind: 'bulk' })}
-            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted/50 disabled:opacity-50"
-          >
-            {t('portalAccessRequests.actions.denySelected', { count: selected.size })}
-          </button>
-          {selectedElsewhere > 0 && (
-            <span data-testid="portal-access-requests-selected-elsewhere" className="text-xs text-muted-foreground">
-              {t('portalAccessRequests.selectedElsewhere', { count: selectedElsewhere })}
-            </span>
-          )}
-        </div>
-      )}
-
-      {failedElsewhere.length > 0 && (
-        <p role="status" data-testid="portal-access-requests-failed-elsewhere" className="break-words text-sm text-destructive">
-          {t('portalAccessRequests.failedElsewhere', { people: failedElsewhere.join(', ') })}
-        </p>
-      )}
-
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left text-xs text-muted-foreground">
-              {mayDecide && <th className="w-8 py-2">
-                <input
-                  type="checkbox"
-                  aria-label={t('portalAccessRequests.selectAll')}
-                  checked={allSelected}
-                  onChange={() => setSelected(allSelected ? new Set() : new Set(requests.map((r) => r.id)))}
-                />
-              </th>}
-              {header('person', t('portalAccessRequests.columns.person'))}
-              {header('source', t('portalAccessRequests.columns.source'))}
-              {header('requested', t('portalAccessRequests.columns.requested'))}
-              {mayDecide && <th className="sticky right-0 bg-card py-2 font-medium"><span className="sr-only">{t('common:labels.actions')}</span></th>}
-            </tr>
-          </thead>
-          <tbody>
-            {list.pageRows.map((r) => {
-              // W6 D11 / W7 D8: approve would be refused, so it is off with the reason shown.
-              const domainUnverified = (r.source === 'self' || r.source === 'google') && r.domainVerified === false;
-              return (
-                <tr key={r.id} data-testid={`portal-access-request-row-${r.id}`} className="border-b last:border-0 align-top">
-                  {mayDecide && <td className="py-2">
-                    <input
-                      type="checkbox"
-                      aria-label={t('portalAccessRequests.selectOne', { email: r.email })}
-                      checked={selected.has(r.id)}
-                      onChange={() => toggle(r.id)}
-                    />
-                  </td>}
-                  <td className="py-2 pr-4">
-                    <div>{r.email}</div>
-                    {r.name && <div className="text-xs text-muted-foreground">{r.name}</div>}
-                    {r.accountExists && (
-                      <div className="text-xs text-amber-600">{t('portalAccessRequests.accountExists')}</div>
-                    )}
-                    {domainUnverified && (
-                      <div className="mt-1">
-                        <span
-                          data-testid="access-request-domain-unverified"
-                          className="inline-flex rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
-                        >
-                          {t('portalAccessRequests.domainUnverified')}
-                        </span>
-                        <div id={`portal-access-request-domain-reason-${r.id}`} className="mt-1 text-xs text-muted-foreground">
-                          {t('portalAccessRequests.domainUnverifiedReason')}
-                        </div>
-                      </div>
-                    )}
-                    {rowErrors[r.id] && (
-                      <span
-                        role="status"
-                        data-testid={`portal-access-request-error-${r.id}`}
-                        className="mt-1 inline-flex rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive"
-                      >
-                        {t(/* i18n-dynamic */ rowErrors[r.id])}
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-2 pr-4" data-testid={`portal-access-request-source-${r.id}`}>{sourceLabel(r)}</td>
-                  <td className="whitespace-nowrap py-2 pr-4">{formatDate(r.lastRequestedAt)}</td>
-                  {mayDecide && <td className="sticky right-0 bg-card py-2 pl-2">
-                    <div className="flex flex-col items-end justify-end gap-2 sm:flex-row sm:items-start">
-                      <button
-                        type="button"
-                        data-testid={`portal-access-request-approve-${r.id}`}
-                        disabled={busy || r.accountExists || domainUnverified}
-                        title={domainUnverified ? t('portalAccessRequests.domainUnverifiedReason') : undefined}
-                        aria-describedby={domainUnverified ? `portal-access-request-domain-reason-${r.id}` : undefined}
-                        onClick={() => void decideOne(r, 'approve')}
-                        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted/50 disabled:opacity-50"
-                      >
-                        {t('portalAccessRequests.actions.approve')}
-                      </button>
-                      <button
-                        type="button"
-                        data-testid={`portal-access-request-deny-${r.id}`}
-                        disabled={busy}
-                        onClick={() => setDenyTarget({ kind: 'one', request: r })}
-                        className="rounded-md border px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-500/10 disabled:opacity-50"
-                      >
-                        {t('portalAccessRequests.actions.deny')}
-                      </button>
-                    </div>
-                  </td>}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      {list.pager && <ListPager {...list.pager} />}
+      <ObjectList<PortalAccessRequestListItem>
+        listId="settings.portal-access-requests"
+        // The address of Organization settings names the open tab and nothing else.
+        inAddress={false}
+        label={t('portalAccessRequests.title')}
+        object={t('portalAccessRequests.title')}
+        columns={columns}
+        defaultColumns={COLUMNS}
+        source={{ kind: 'static', whole: true, rows: requests }}
+        sourceKey={orgId}
+        getRowId={(r) => r.id}
+        getRowLabel={(r) => r.email}
+        rowSelection={mayDecide}
+        selectAllRows={{ label: t('portalAccessRequests.selectAll') }}
+        settledRows={settled}
+        actions={mayDecide ? [
+          bulk('approve', (ids) => decideSelected(ids, 'approve')),
+          bulk('deny', (ids) => setDenyTarget({ kind: 'bulk', ids })),
+        ] : []}
+        renderRowActions={mayDecide ? decisions : undefined}
+        bulkBarInList
+        toolbar={({ selection, pageRowIds = [] }) => {
+          const onPage = new Set(pageRowIds);
+          const ticked = selection.mode === 'ids' ? selection.rowIds.filter((id) => !onPage.has(id)).length : 0;
+          const failedElsewhere = failed.filter((r) => !onPage.has(r.id)).map((r) => r.email);
+          return (
+            <div className="min-w-0 flex-1 space-y-1">
+              {ticked > 0 && (
+                <p data-testid="portal-access-requests-selected-elsewhere" className="text-xs text-muted-foreground">
+                  {t('portalAccessRequests.selectedElsewhere', { count: ticked })}
+                </p>
+              )}
+              {failedElsewhere.length > 0 && (
+                <p role="status" data-testid="portal-access-requests-failed-elsewhere" className="break-words text-sm text-destructive">
+                  {t('portalAccessRequests.failedElsewhere', { people: failedElsewhere.join(', ') })}
+                </p>
+              )}
+            </div>
+          );
+        }}
+        testId="portal-access-requests-list"
+      />
 
       <ConfirmDialog
         open={denyTarget !== null}
@@ -421,13 +393,13 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
           if (!target) return;
           setDenyTarget(null);
           if (target.kind === 'one') void decideOne(target.request, 'deny');
-          else void decideSelected('deny');
+          else void decideSelected(target.ids, 'deny');
         }}
         title={t('portalAccessRequests.denyDialog.title')}
         message={denyTarget?.kind === 'one'
           ? t('portalAccessRequests.denyDialog.message', { email: denyTarget.request.email })
           : denyTarget?.kind === 'bulk'
-            ? t('portalAccessRequests.denyDialog.bulkMessage', { count: selected.size })
+            ? t('portalAccessRequests.denyDialog.bulkMessage', { count: denyTarget.ids.length })
             : ''}
         confirmLabel={t('portalAccessRequests.actions.deny')}
         variant="destructive"

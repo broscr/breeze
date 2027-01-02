@@ -8,11 +8,13 @@ import type { EpisodeAction, MetricAnomalyEpisodeDto } from '@breeze/shared';
 import { ActionError, runAction, handleActionError } from '../../lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { usePermissions } from '@/lib/permissions';
 import { useRecordOrgId } from '@/hooks/useRecordOrg';
 import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import RemediationSuggestionsPanel from '../remediation/RemediationSuggestionsPanel';
 import AnomalyEpisodeMembers from './AnomalyEpisodeMembers';
 import { formatEpisodeSentence, ordinal } from './anomalyEpisodeSentence';
+import { useDeviceTimezone } from './deviceTimezone';
 import '../../lib/i18n';
 
 export type AnomalyEpisodeCardProps = {
@@ -41,15 +43,22 @@ const CLOSE_REASON_LABEL_KEY: Record<string, string> = {
   snoozed: 'deviceAnomaliesPanel.closeReason.snoozed',
 };
 
-function formatWhen(value: string): string {
-  return formatDateTime(new Date(value), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const ANOMALY_KINDS = new Set(['spike', 'drop', 'trend', 'memory_growth', 'disk_growth', 'network_egress', 'process_runaway']);
+
+/** The kind of an anomaly in the language of the page; one that this build does not know, as it is. */
+export function anomalyKindLabel(kind: string, t: TFunction): string {
+  return ANOMALY_KINDS.has(kind) ? t(/* i18n-dynamic */ `devices:deviceAnomaliesPanel.kind.${kind}`) : kind.replace(/_/g, ' ');
+}
+
+function formatWhen(value: string, timeZone: string | undefined): string {
+  return formatDateTime(new Date(value), { timeZone, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 /** Closed-chip text. Expiry and detection_off stand alone; the rest show the window. */
-function closedChipLabel(episode: MetricAnomalyEpisodeDto, t: TFunction): string {
+function closedChipLabel(episode: MetricAnomalyEpisodeDto, t: TFunction, timezone: string | undefined): string {
   if (episode.closeReason === 'expired_offline' && episode.deviceLastSeenAt) {
     // A9: W02's deviceLastSeenAt says how long the device has been silent.
-    return t('deviceAnomaliesPanel.closeReason.expiredOfflineSince', { when: formatWhen(episode.deviceLastSeenAt) });
+    return t('deviceAnomaliesPanel.closeReason.expiredOfflineSince', { when: formatWhen(episode.deviceLastSeenAt, timezone) });
   }
   if (episode.closeReason === 'expired_offline' || episode.closeReason === 'expired_no_data' || episode.closeReason === 'detection_off') {
     // i18n-dynamic: the key is looked up from CLOSE_REASON_LABEL_KEY by a
@@ -59,14 +68,18 @@ function closedChipLabel(episode: MetricAnomalyEpisodeDto, t: TFunction): string
   }
   // Resolve and dismiss both close with closeReason 'user'; status tells them apart.
   const reason = (episode.closeReason ?? 'user') === 'user' && episode.status === 'dismissed' ? 'userDismissed' : episode.closeReason ?? 'user';
-  return `${formatWhen(episode.firstSeenAt)} – ${formatWhen(episode.lastSeenAt)} · ${t(/* i18n-dynamic */ CLOSE_REASON_LABEL_KEY[reason]!)}`;
+  return `${formatWhen(episode.firstSeenAt, timezone)} – ${formatWhen(episode.lastSeenAt, timezone)} · ${t(/* i18n-dynamic */ CLOSE_REASON_LABEL_KEY[reason]!)}`;
 }
 
 export default function AnomalyEpisodeCard({
   deviceId, episode, focused = false, compact = false, onChanged, onStale,
 }: AnomalyEpisodeCardProps) {
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
   const mlFlags = useMlFeatureFlags(useRecordOrgId());
+  // PATCH of an episode asks for alerts:write, whatever the action.
+  const { can, permissions } = usePermissions();
+  const mayAct = can('alerts', 'write') && !compact;
   const [updating, setUpdating] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const remediationEnabled = mlFlags.flags['ml.remediation_suggestions.enabled']?.enabled === true;
@@ -75,6 +88,7 @@ export default function AnomalyEpisodeCard({
   const { headline, attributionLine } = formatEpisodeSentence(episode, t);
 
   async function applyAction(action: EpisodeAction) {
+    if (updating) return;
     setUpdating(true);
     try {
       const result = await runAction<EpisodeActionResponse>({
@@ -108,12 +122,13 @@ export default function AnomalyEpisodeCard({
   return (
     <div
       data-testid={`anomaly-episode-${episode.id}`}
+      data-focus-row={episode.id}
       className={`rounded-md border p-4 ${focused ? 'border-primary/60 bg-primary/5 ring-2 ring-primary/20' : ''}`}
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning">
           <AlertTriangle className="h-3.5 w-3.5" />
-          {episode.anomalyType.replace(/_/g, ' ')}
+          {anomalyKindLabel(episode.anomalyType, t)}
         </span>
         {focused && (
           <span className="inline-flex rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
@@ -129,11 +144,11 @@ export default function AnomalyEpisodeCard({
         {episode.ongoing ? (
           <span data-testid="anomaly-episode-chip-ongoing" className="inline-flex items-center gap-1 rounded-full border bg-muted px-2 py-0.5 text-muted-foreground">
             <Clock className="h-3 w-3" />
-            {t('deviceAnomaliesPanel.ongoingSince', { when: formatWhen(episode.firstSeenAt) })}
+            {t('deviceAnomaliesPanel.ongoingSince', { when: formatWhen(episode.firstSeenAt, timezone) })}
           </span>
         ) : (
           <span data-testid="anomaly-episode-chip-closed" className="inline-flex items-center gap-1 rounded-full border bg-muted px-2 py-0.5 text-muted-foreground">
-            {closedChipLabel(episode, t)}
+            {closedChipLabel(episode, t, timezone)}
           </span>
         )}
         {episode.recurrenceCount >= 1 && (
@@ -143,14 +158,20 @@ export default function AnomalyEpisodeCard({
         )}
         {episode.snoozed && episode.snoozedUntil && (
           <span className="inline-flex rounded-full border bg-muted px-2 py-0.5 text-muted-foreground">
-            {t('deviceAnomaliesPanel.dismissedSnoozedUntil', { when: formatWhen(episode.snoozedUntil) })}
+            {t('deviceAnomaliesPanel.dismissedSnoozedUntil', { when: formatWhen(episode.snoozedUntil, timezone) })}
           </span>
         )}
-        {episode.promoted && episode.linkedAlertId && (
-          <a href={`/alerts/${episode.linkedAlertId}`} className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-medium text-primary hover:underline">
+        {episode.promoted && episode.linkedAlertId && can('alerts', 'read') && (
+          <a href={`/alerts/${episode.linkedAlertId}`} aria-label={t('deviceAnomaliesPanel.openAlertNamed', { anomaly: headline })}
+            className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-medium text-primary hover:underline">
             <ExternalLink className="h-3 w-3" />
             {t('deviceAnomaliesPanel.openAlert')}
           </a>
+        )}
+        {episode.promoted && episode.linkedAlertId && permissions && !can('alerts', 'read') && (
+          <span className="inline-flex rounded-full border bg-muted px-2 py-0.5 text-muted-foreground">
+            {t('deviceAnomaliesPanel.anomalyPromotedToAlert')}
+          </span>
         )}
         {!compact && (
           // bucketCount = distinct anomalous 5-minute buckets (W01 deviation 4) —
@@ -159,6 +180,9 @@ export default function AnomalyEpisodeCard({
           <button
             type="button"
             data-testid="anomaly-episode-chip-detections"
+            data-focus-first
+            aria-expanded={membersOpen}
+            aria-label={t('deviceAnomaliesPanel.detectionsCountNamed', { count: episode.bucketCount, anomaly: headline })}
             onClick={() => setMembersOpen((v) => !v)}
             className="rounded-full border px-2 py-0.5 text-muted-foreground hover:bg-muted"
           >
@@ -167,31 +191,35 @@ export default function AnomalyEpisodeCard({
         )}
       </div>
 
-      {!compact && episode.status === 'open' && (
+      {mayAct && episode.status === 'open' && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button type="button" disabled={updating} onClick={() => void applyAction('dismiss')}
-            className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60">
+          <button type="button" aria-disabled={updating} onClick={() => void applyAction('dismiss')}
+            aria-label={t('deviceAnomaliesPanel.dismissFor7DaysNamed', { anomaly: headline })}
+            className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60">
             <XCircle className="h-4 w-4" />
             {t('deviceAnomaliesPanel.dismissFor7Days')}
           </button>
-          <button type="button" disabled={updating} onClick={() => void applyAction('resolve')}
-            className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60">
+          <button type="button" aria-disabled={updating} onClick={() => void applyAction('resolve')}
+            aria-label={t('deviceAnomaliesPanel.resolveNamed', { anomaly: headline })}
+            className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60">
             <CheckCircle className="h-4 w-4" />
             {t('deviceAnomaliesPanel.resolve')}
           </button>
           {!episode.promoted && (
-            <button type="button" disabled={updating} onClick={() => void applyAction('promote')}
-              className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60">
+            <button type="button" aria-disabled={updating} onClick={() => void applyAction('promote')}
+              aria-label={t('deviceAnomaliesPanel.promoteToAlertNamed', { anomaly: headline })}
+              className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60">
               <ExternalLink className="h-4 w-4" />
               {t('deviceAnomaliesPanel.promoteToAlert')}
             </button>
           )}
         </div>
       )}
-      {!compact && episode.status === 'dismissed' && episode.snoozed && (
+      {mayAct && episode.status === 'dismissed' && episode.snoozed && (
         <div className="mt-3">
-          <button type="button" disabled={updating} onClick={() => void applyAction('unsnooze')}
-            className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60">
+          <button type="button" aria-disabled={updating} onClick={() => void applyAction('unsnooze')}
+            aria-label={t('deviceAnomaliesPanel.stopSnoozingNamed', { anomaly: headline })}
+            className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60">
             <RefreshCw className="h-4 w-4" />
             {t('deviceAnomaliesPanel.stopSnoozing')}
           </button>

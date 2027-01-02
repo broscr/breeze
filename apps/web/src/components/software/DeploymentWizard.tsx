@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle,
+  XCircle,
   ChevronRight,
   Loader2,
   Search,
@@ -147,7 +148,7 @@ export function extractDeployFailure(
     | null
     | undefined,
 ): string | null {
-  if (result?.status === "failed") return result.message ?? "Deployment failed";
+  if (result?.status === "failed") return result.message ?? i18n.t("policies:software.deploymentWizard.deploymentFailed");
   return null;
 }
 /** A chosen start time that is not ahead any more; the server refuses it. */
@@ -350,6 +351,7 @@ function DeploymentWizardSteps({
   // injects ?orgId= and the API stamps the deployment's org from it), so state
   // that context explicitly instead of leaving the user to infer it.
   const orgScope = useOrgScope();
+  const { eligible: mayDeployToAll } = useFleetDeploymentMode();
   const [fleetGroupIds, setFleetGroupIds] = useState<string[]>([]);
   const [fleetPreview, setFleetPreview] = useState<FleetPreviewState>({ status: "loading" });
   const [fleetPreviewAttempt, setFleetPreviewAttempt] = useState(0);
@@ -368,6 +370,8 @@ function DeploymentWizardSteps({
   const [deploying, setDeploying] = useState(false);
   const [deploymentComplete, setDeploymentComplete] = useState(false);
   const [deploymentId, setDeploymentId] = useState<string>("");
+  /** Why the deployment that was recorded failed at once (#16058); null when it was queued. */
+  const [recordedFailure, setRecordedFailure] = useState<string | null>(null);
   // >1 when a mixed Windows+macOS deploy was split by the API into one
   // deployment per platform (POST /software/deployments always returns a
   // `deployments` array; length is 1 for the common, unsplit case).
@@ -1231,7 +1235,16 @@ function DeploymentWizardSteps({
       // org is unmapped or the integration is disconnected — surface that.
       const failureMessage = extractDeployFailure(result);
       if (failureMessage) {
-        if (!formMoved()) setError(failureMessage);
+        if (!formMoved()) {
+          // An id means the deployment exists, as Failed: show that instead of a form that would record another one.
+          if (result.id) {
+            setDeploymentId(result.id);
+            setRecordedFailure(failureMessage);
+            setDeploymentComplete(true);
+          } else {
+            setError(failureMessage);
+          }
+        }
         showToast({ message: failureMessage, type: "error" });
         return;
       }
@@ -1261,7 +1274,7 @@ function DeploymentWizardSteps({
       }
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
-      const msg = err instanceof Error ? err.message : "Deployment failed";
+      const msg = err instanceof Error ? err.message : i18n.t("policies:software.deploymentWizard.deploymentFailed");
       if (!formMoved()) setError(msg);
       // A refusal can be about the window, so read them again: one that is gone is
       // no longer offered, and the effect above goes back to the schedule. A lost
@@ -1282,6 +1295,7 @@ function DeploymentWizardSteps({
     setTakenOutPackage(null);
     const start = startingPackage(softwareOptions, initialCatalogId, fleetActive);
     setDeploymentComplete(false);
+    setRecordedFailure(null);
     setDeploymentCount(1);
     setActiveStepIndex(0);
     setSelectedSoftwareId(start?.id ?? "");
@@ -1356,14 +1370,29 @@ function DeploymentWizardSteps({
       deploymentId && deploymentId !== "deployment-created" ? deploymentId : "";
     return (
       <div className="rounded-lg border bg-card p-6 text-center shadow-xs space-y-4">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/20">
-          <CheckCircle className="h-8 w-8 text-emerald-500" />
-        </div>
+        {recordedFailure !== null ? (
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-destructive/20">
+            <XCircle className="h-8 w-8 text-destructive" />
+          </div>
+        ) : (
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/20">
+            <CheckCircle className="h-8 w-8 text-emerald-500" />
+          </div>
+        )}
         <h2 className="text-xl font-semibold">
-          {i18n.t("policies:software.deploymentWizard.deploymentCreated")}
+          {recordedFailure !== null
+            ? i18n.t("policies:software.deploymentWizard.deploymentFailed")
+            : i18n.t("policies:software.deploymentWizard.deploymentCreated")}
         </h2>
+        {recordedFailure !== null && (
+          <p className="text-sm" data-testid="deployment-failure-reason">
+            {recordedFailure}
+          </p>
+        )}
         <p className="text-sm text-muted-foreground" data-testid="deployment-summary">
-          {deploymentCount > 1
+          {recordedFailure !== null
+            ? i18n.t("policies:software.deploymentWizard.recordedAsFailed")
+            : deploymentCount > 1
             ? i18n.t(
                 "policies:software.deploymentWizard.yourDeploymentsWereSplitAndQueuedSuccessfully",
                 { count: deploymentCount },
@@ -1775,6 +1804,11 @@ function DeploymentWizardSteps({
               orgId={orgScope.scope === "org" ? orgScope.orgId : undefined}
               onCanSubmitChange={setAdvancedTargetsReady}
             />
+            {targetConfig.type === "groups" && orgScope.scope === "org" && mayDeployToAll && !initialDeviceIds?.length && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                {i18n.t("scripts:scriptExecutionModal.groups.allOrganizationsHint")}
+              </p>
+            )}
             {targetFilterMessage && (
               <div
                 role="alert"

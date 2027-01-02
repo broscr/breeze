@@ -4,7 +4,7 @@ import { act, render, renderHook, screen, fireEvent, waitFor } from '@testing-li
 import '@/lib/i18n';
 const api = vi.hoisted(() => ({ getTrustPageTemplate: vi.fn(), updateTrustPageTemplate: vi.fn() }));
 vi.mock('@/lib/api/trustPageTemplate', () => api);
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('@/components/shared/Toast', () => ({ showToast: toast }));
@@ -48,6 +48,15 @@ describe('TrustTemplateSettings (W02g)', () => {
     render(<TrustTemplateSettings />);
     const select = await screen.findByTestId('trust-template-showManagedBy');
     expect(select).toHaveClass('h-10', 'text-sm');
+  });
+
+  it('the intro counter says that formatting counts', async () => {
+    api.getTrustPageTemplate.mockResolvedValue(loaded({ template: { ...EMPTY, introHtml: '<p>Hi</p>' }, revision: 1 }));
+    render(<TrustTemplateSettings />);
+    expect(await screen.findByTestId('trust-template-intro-counter')).toHaveTextContent('9 of 5,000 characters, formatting included');
+    // An emptied editor is sent as no intro.
+    fireEvent.change(screen.getByTestId('trust-template-intro'), { target: { value: '<p></p>' } });
+    expect(screen.getByTestId('trust-template-intro-counter')).toHaveTextContent(/^0 of 5,000/);
   });
 
   it('a blank field shows the Breeze default it falls through to', async () => {

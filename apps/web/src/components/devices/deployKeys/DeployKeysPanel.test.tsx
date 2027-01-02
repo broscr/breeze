@@ -13,6 +13,7 @@ const { fetchMock, mintMock, toastMock, tierMock, authUser } = vi.hoisted(() => 
 
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: fetchMock,
+  registerOrgIdProvider: vi.fn(),
   useAuthStore: (select: (s: { user: typeof authUser.current }) => unknown) => select({ user: authUser.current }),
 }));
 vi.mock('../../../lib/mfaStepUp', () => ({
@@ -24,6 +25,11 @@ vi.mock('../../../lib/reauthTier', () => ({
   ReauthDiscoveryError: class ReauthDiscoveryError extends Error {
     constructor(readonly twoFactorUnavailable: boolean) { super('discovery'); }
   },
+}));
+// The phone cards draw every row a second time; here the table is enough.
+vi.mock('../../shared/ResponsiveTable', async (original) => ({
+  ...(await original<typeof import('../../shared/ResponsiveTable')>()),
+  ResponsiveTable: ({ table }: { table: unknown }) => table,
 }));
 vi.mock('../../shared/Toast', () => ({ showToast: toastMock }));
 vi.mock('./DeployKeyIssueDialog', () => ({
@@ -95,7 +101,7 @@ const posts = (path: string) => fetchMock.mock.calls
   .map(([, init]) => JSON.parse(String((init as RequestInit).body ?? '{}')));
 
 async function openMenu(user: ReturnType<typeof userEvent.setup>, keyId = KEY) {
-  await user.click(screen.getByTestId(`deploy-key-actions-${keyId}`));
+  await user.click(screen.getByTestId(`deploy-keys-menu-${keyId}`));
 }
 
 beforeEach(() => {
@@ -113,17 +119,17 @@ describe('DeployKeysPanel — list', () => {
     routeFetch({ 'GET /pre-assignment/deploy-keys': () => json(200, listing({ deployKeys: [keyRow(), keyRow({ id: OLD_KEY, name: 'Warehouse' })] })) });
     render(<DeployKeysPanel />);
     expect(await screen.findByTestId('deploy-keys-only')).toHaveTextContent('Shows only the keys named “Front desk”.');
-    expect(screen.getByTestId(`deploy-key-row-${KEY}`)).toBeInTheDocument();
-    expect(screen.queryByTestId(`deploy-key-row-${OLD_KEY}`)).toBeNull();
+    expect(screen.getByTestId(`deploy-keys-table-row-${KEY}`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`deploy-keys-table-row-${OLD_KEY}`)).toBeNull();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Show all keys' }));
-    expect(screen.getByTestId(`deploy-key-row-${OLD_KEY}`)).toBeInTheDocument();
+    expect(screen.getByTestId(`deploy-keys-table-row-${OLD_KEY}`)).toBeInTheDocument();
     expect(window.location.hash).toBe('#deploy-keys');
   });
 
   it('shows each key with its state, uses, parked devices, last use and source networks', async () => {
     routeFetch({ 'GET /pre-assignment/deploy-keys': () => json(200, listing()) });
     render(<DeployKeysPanel />);
-    const row = await screen.findByTestId(`deploy-key-row-${KEY}`);
+    const row = await screen.findByTestId(`deploy-keys-table-row-${KEY}`);
     expect(row.textContent).toContain('Front desk');
     expect(row.textContent).toContain('win11-2026q4');
     expect(screen.getByTestId(`deploy-key-state-${KEY}`).textContent).toContain('Active');
@@ -171,8 +177,8 @@ describe('DeployKeysPanel — list', () => {
     render(<DeployKeysPanel />);
     expect((await screen.findByTestId(`deploy-key-state-${KEY}`)).textContent).toContain('Expired');
     expect(screen.getByTestId(`deploy-key-state-${OLD_KEY}`).textContent).toContain('Revoked');
-    expect(screen.getByTestId(`deploy-key-row-${KEY}`).textContent).toContain('Any network');
-    expect(screen.getByTestId(`deploy-key-row-${KEY}`).textContent).toContain('Never used');
+    expect(screen.getByTestId(`deploy-keys-table-row-${KEY}`).textContent).toContain('Any network');
+    expect(screen.getByTestId(`deploy-keys-table-row-${KEY}`).textContent).toContain('Never used');
   });
 
   it('shows the empty state', async () => {
@@ -224,7 +230,7 @@ describe('DeployKeysPanel — list', () => {
     render(<DeployKeysPanel />);
     expect((await screen.findByTestId('deploy-keys-error')).textContent).toContain('boom');
     await user.click(screen.getByTestId('deploy-keys-retry'));
-    expect(await screen.findByTestId(`deploy-key-row-${KEY}`)).toBeTruthy();
+    expect(await screen.findByTestId(`deploy-keys-table-row-${KEY}`)).toBeTruthy();
   });
 });
 
@@ -242,9 +248,9 @@ describe('DeployKeysPanel — mint and rotate', () => {
     const user = userEvent.setup();
     routeFetch({ 'GET /pre-assignment/deploy-keys': () => json(200, listing()) });
     render(<DeployKeysPanel />);
-    await screen.findByTestId(`deploy-key-row-${KEY}`);
+    await screen.findByTestId(`deploy-keys-table-row-${KEY}`);
     await openMenu(user);
-    await user.click(screen.getByTestId(`deploy-key-rotate-${KEY}`));
+    await user.click(screen.getByTestId(`deploy-keys-action-rotate-${KEY}`));
     expect(screen.getByTestId('issue-dialog-mode').textContent).toBe(`rotate:${KEY}`);
   });
 
@@ -261,7 +267,7 @@ describe('DeployKeysPanel — mint and rotate', () => {
     expect(mint.title).toMatch(/good standing/);
     expect(screen.getByTestId('deploy-keys-ineligible').textContent).toMatch(/good standing/);
     await openMenu(user);
-    const rotate = screen.getByTestId(`deploy-key-rotate-${KEY}`);
+    const rotate = screen.getByTestId(`deploy-keys-action-rotate-${KEY}`);
     expect(rotate.getAttribute('aria-disabled')).toBe('true');
     await user.click(rotate);
     expect(screen.queryByTestId('issue-dialog-stub')).toBeNull();
@@ -284,9 +290,9 @@ describe('DeployKeysPanel — revoke', () => {
       }),
     });
     render(<DeployKeysPanel />);
-    await screen.findByTestId(`deploy-key-row-${KEY}`);
+    await screen.findByTestId(`deploy-keys-table-row-${KEY}`);
     await openMenu(user);
-    await user.click(screen.getByTestId(`deploy-key-revoke-${KEY}`));
+    await user.click(screen.getByTestId(`deploy-keys-action-revoke-${KEY}`));
     const dialog = screen.getByTestId('deploy-key-revoke-dialog');
     expect(dialog.textContent).toMatch(/3 devices it parked/);
     expect(dialog.textContent).toMatch(/cannot be undone/);
@@ -300,9 +306,9 @@ describe('DeployKeysPanel — revoke', () => {
     const user = userEvent.setup();
     routeFetch({ 'GET /pre-assignment/deploy-keys': () => json(200, listing({ deployKeys: [keyRow({ parkedCount: 0 })] })) });
     render(<DeployKeysPanel />);
-    await screen.findByTestId(`deploy-key-row-${KEY}`);
+    await screen.findByTestId(`deploy-keys-table-row-${KEY}`);
     await openMenu(user);
-    await user.click(screen.getByTestId(`deploy-key-revoke-${KEY}`));
+    await user.click(screen.getByTestId(`deploy-keys-action-revoke-${KEY}`));
     const dialog = screen.getByTestId('deploy-key-revoke-dialog');
     expect(dialog.textContent).toMatch(/No device it parked is waiting now/);
     expect(dialog.textContent).not.toMatch(/0 devices/);
@@ -323,15 +329,15 @@ describe('DeployKeysPanel — revoke', () => {
       }),
     });
     render(<DeployKeysPanel />);
-    await screen.findByTestId(`deploy-key-row-${KEY}`);
+    await screen.findByTestId(`deploy-keys-table-row-${KEY}`);
     await openMenu(user);
-    await user.click(screen.getByTestId(`deploy-key-revoke-${KEY}`));
+    await user.click(screen.getByTestId(`deploy-keys-action-revoke-${KEY}`));
     await user.click(screen.getByTestId('deploy-key-revoke-confirm'));
     await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/1 device could not be expired/) })));
     await waitFor(() => expect(screen.getByTestId(`deploy-key-state-${KEY}`).textContent).toContain('Revoked'));
     await openMenu(user);
-    expect(screen.queryByTestId(`deploy-key-rotate-${KEY}`)).toBeNull();
-    expect(screen.getByTestId(`deploy-key-expire-${KEY}`)).toBeTruthy();
+    expect(screen.queryByTestId(`deploy-keys-action-rotate-${KEY}`)).toBeNull();
+    expect(screen.getByTestId(`deploy-keys-action-expire-${KEY}`)).toBeTruthy();
   });
 });
 
@@ -417,13 +423,13 @@ describe('DeployKeysPanel — system scope', () => {
       }),
     });
     render(<DeployKeysPanel partnerId={PARTNER} />);
-    expect(await screen.findByTestId(`deploy-key-row-${KEY}`)).toBeTruthy();
+    expect(await screen.findByTestId(`deploy-keys-table-row-${KEY}`)).toBeTruthy();
 
     await user.click(screen.getByTestId('deploy-key-switch-off'));
     await waitFor(() => expect(posts(`/pre-assignment/switch${Q}`)).toEqual([{ enabled: false }]));
 
     await openMenu(user);
-    await user.click(screen.getByTestId(`deploy-key-revoke-${KEY}`));
+    await user.click(screen.getByTestId(`deploy-keys-action-revoke-${KEY}`));
     await user.click(screen.getByTestId('deploy-key-revoke-confirm'));
     await waitFor(() => expect(posts(`/pre-assignment/deploy-keys/${KEY}/revoke${Q}`)).toHaveLength(1));
 
@@ -435,7 +441,7 @@ describe('DeployKeysPanel — system scope', () => {
     const user = userEvent.setup();
     routeFetch({ 'GET /pre-assignment/deploy-keys': () => json(200, listing()) });
     render(<DeployKeysPanel />);
-    await screen.findByTestId(`deploy-key-row-${KEY}`);
+    await screen.findByTestId(`deploy-keys-table-row-${KEY}`);
     await user.click(screen.getByTestId('deploy-keys-mint'));
     expect(screen.getByTestId('issue-dialog-request-partner').textContent).toBe('');
   });

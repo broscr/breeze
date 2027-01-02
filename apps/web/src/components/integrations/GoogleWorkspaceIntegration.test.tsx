@@ -1,11 +1,13 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { i18n, loadLocale } from "@/lib/i18n";
 import GoogleWorkspaceIntegration from "./GoogleWorkspaceIntegration";
 import { GOOGLE_DWD_SCOPES_CSV } from "@breeze/shared";
 import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 
 vi.mock("../../stores/auth", () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
 }));
@@ -123,7 +125,7 @@ describe("GoogleWorkspaceIntegration", () => {
     ).not.toBeInTheDocument();
     // A connection may be stored behind the failure: no form, only Retry.
     expect(screen.queryByRole("button", { name: /Save & verify/i })).not.toBeInTheDocument();
-    expect(screen.queryByText("Inactive")).toBeNull();
+    expect(screen.queryByText("Not connected")).toBeNull();
     expect(screen.queryByPlaceholderText("example.com")).toBeNull();
     fetchWithAuthMock.mockResolvedValue(makeResponse(CONNECTED));
     fireEvent.click(screen.getByTestId("google-workspace-load-error-retry"));
@@ -209,6 +211,22 @@ describe("GoogleWorkspaceIntegration", () => {
     expect(rendered).not.toContain("gmail.modify");
   });
 
+  it("says Not connected for a connection that was never made and for one that was removed", async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse({ connected: false }));
+    const { unmount } = render(<GoogleWorkspaceIntegration />);
+    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+    expect(screen.queryByText("Inactive")).toBeNull();
+    unmount();
+
+    fetchWithAuthMock.mockResolvedValue(makeResponse(CONNECTED));
+    render(<GoogleWorkspaceIntegration />);
+    fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+    expect(screen.queryByText("Not connected")).toBeNull();
+    fireEvent.click(screen.getByTestId("google-workspace-disconnect-confirm"));
+    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+    expect(screen.queryByText("Inactive")).toBeNull();
+  });
+
   it("acts on the organization it was read for, and drops it as soon as another one is chosen", async () => {
     useOrgStore.setState({ currentOrgId: "org-a" });
     fetchWithAuthMock.mockImplementation(async (_url, init) =>
@@ -221,5 +239,61 @@ describe("GoogleWorkspaceIntegration", () => {
     expect(screen.queryByDisplayValue("acme.test")).toBeNull();
     expect(fetchWithAuthMock.mock.calls.at(-1)![1]).toMatchObject({ orgIdOverride: "org-b" });
     act(() => useOrgStore.setState({ currentOrgId: null }));
+  });
+});
+
+describe("GoogleWorkspaceIntegration: the key field", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useOrgStore.setState({ currentOrgId: "org-1", allOrgs: false });
+  });
+
+  it("blurs a key, and not the hint of the empty field", async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse({ connected: false }));
+    render(<GoogleWorkspaceIntegration />);
+    const field = await screen.findByPlaceholderText("Paste the full service-account JSON key file here");
+    expect(field).not.toHaveClass("blur-[3px]");
+    fireEvent.change(field, { target: { value: "{}" } });
+    expect(field).toHaveClass("blur-[3px]");
+    fireEvent.click(screen.getByRole("button", { name: "Show key" }));
+    expect(field).not.toHaveClass("blur-[3px]");
+  });
+});
+
+describe("GoogleWorkspaceIntegration in another language", () => {
+  beforeEach(async () => {
+    await loadLocale("de-DE");
+    await i18n.changeLanguage("de-DE");
+  });
+  afterEach(async () => { await i18n.changeLanguage("en"); });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useOrgStore.setState({ currentOrgId: "org-1", allOrgs: false });
+  });
+
+  it("says what to paste and that saving asks for MFA", async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse({ connected: false }));
+    render(<GoogleWorkspaceIntegration />);
+    expect(await screen.findByPlaceholderText("Fügen Sie hier die vollständige JSON-Schlüsseldatei des Dienstkontos ein")).toBeInTheDocument();
+    expect(screen.getByText(/Zum Speichern ist eine MFA-Bestätigung erforderlich\.$/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["de-DE", "E-Mail des Superadministrators (in dessen Namen gehandelt wird)"],
+    ["fr-FR", "Email super-admin (au nom duquel Breeze agit)"],
+    ["fr-CA", "Courriel super-admin (au nom duquel Breeze agit)"],
+  ])("%s asks for the super-admin Breeze acts for, not for a forged address", async (locale, label) => {
+    await loadLocale(locale as "de-DE");
+    await i18n.changeLanguage(locale);
+    fetchWithAuthMock.mockResolvedValue(makeResponse({ connected: false }));
+    render(<GoogleWorkspaceIntegration />);
+    expect(await screen.findByText(label)).toBeInTheDocument();
+  });
+
+  it("says that a key is stored", async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse(CONNECTED));
+    render(<GoogleWorkspaceIntegration />);
+    expect(await screen.findByPlaceholderText("•••••••••• (gespeichert, verschlüsselt)")).toBeInTheDocument();
   });
 });

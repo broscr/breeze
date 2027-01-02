@@ -21,6 +21,7 @@ import {
   type TemplateOwnerScope,
 } from '../../lib/api/contractTemplates';
 import ArchiveTemplateDialog from './ArchiveTemplateDialog';
+import { useMayWriteTemplate } from './useMayWriteTemplate';
 import { useAuthStore } from '../../stores/auth';
 import { usePermissions } from '@/lib/permissions';
 import { setHashParams, useHashParam } from '@/lib/useHashParam';
@@ -30,7 +31,7 @@ import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { CHIP_TONE } from '../shared/chipTones';
 import { ENTITY_LINK_CLASS, entityHref } from '../shared/EntityLink';
 import { EmptyState, loadErrorFromStatus } from '../shared/states';
-import { SearchBox } from '../shared/filter/SearchBox';
+import { FilterBar } from '../shared/filter';
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -53,11 +54,9 @@ const STATUS_ROLE = { active: 'success', archived: 'neutral' } as const;
 export default function TemplatesPage({ openCreate = false }: { openCreate?: boolean }) {
   const { t } = useTranslation('billing');
   const jwt = useJwtClaims();
-  const isOrgScope = jwt.status === 'resolved' && jwt.claims.scope === 'organization';
   const isPartnerScope = jwt.status === 'resolved' && jwt.claims.scope === 'partner' && !!jwt.claims.partnerId;
 
-  // UX only: every write route asks for agreements:write, and one on a template
-  // of all organizations for the right to manage those as well.
+  const mayWrite = useMayWriteTemplate();
   const canWrite = usePermissions().can('agreements', 'write');
   const managesAllOrgs = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const offerPartnerWide = isPartnerScope && managesAllOrgs;
@@ -91,7 +90,7 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
     if (!res.ok) throw loadErrorFromStatus(res.status, body);
     if (!body?.data) throw new Error('the agreement templates came without a body');
     return body.data;
-  }, 'contract-templates');
+  });
 
   const loadOrgs = useCallback(async () => {
     setOrgsStatus('loading');
@@ -152,6 +151,7 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
         successMessage: t('contracts.templatesTab.created'),
         onUnauthorized: UNAUTHORIZED,
       });
+      release();
       setDialogOpen(false);
       // No reload — the page is about to unmount into the new template's editor.
       if (created?.data?.id) void navigateTo(`/agreements/templates/${created.data.id}`);
@@ -260,7 +260,6 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
     ];
   }, [t, orgNames, ownerLabel]);
 
-  const mayWrite = (tpl: ContractTemplateWithLatest) => tpl.ownerScope !== 'partner' || (!isOrgScope && managesAllOrgs);
   const actionOn = (
     id: 'archive' | 'restore',
     status: ContractTemplateWithLatest['status'],
@@ -289,8 +288,8 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
   }, [ownerLabel]);
 
   const closeCreate = () => setDialogOpen(false);
-  const { requestClose, discardDialog } = useDiscardGuard({
-    dirty: formName !== '' || formDescription !== '' || formOrgId !== '',
+  const { requestClose, discardDialog, release } = useDiscardGuard({
+    dirty: dialogOpen && (formName !== '' || formDescription !== '' || formOrgId !== ''),
     busy: submitting,
     onClose: closeCreate,
   });
@@ -313,7 +312,6 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
         )}
       />
 
-      {list.staleNotice}
       <ObjectList<ContractTemplateWithLatest, never>
         listId="agreement-templates"
         label={t('agreements.tabs.templates')}
@@ -328,9 +326,7 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
         actions={actions}
         toolbar={(bar) => (
           <>
-            <div className="flex min-w-0 grow basis-64 items-center rounded-lg max-sm:flex-col max-sm:items-stretch sm:max-w-md border bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring">
-              <SearchBox value={bar.search} onChange={bar.setSearch} scope={t('contracts.templatesTab.search')} wait={false} testId="contract-templates-filter-search" />
-            </div>
+            <FilterBar state={bar} fields={[]} search={{ scope: t('contracts.templatesTab.search'), wait: false }} testId="contract-templates-filter" />
             <label className="flex min-h-[24px] items-center gap-1.5 text-sm text-muted-foreground">
               <input
                 type="checkbox"
@@ -416,9 +412,6 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
                   data-testid="contract-template-owner-partner"
                 />
                 {t('contracts.templatesTab.createDialog.allOrganizations')}
-                <span className="text-muted-foreground">
-                  {t('contracts.templatesTab.createDialog.partnerWide')}
-                </span>
               </label>
               <label className="flex items-center gap-2 text-sm">
                 <input
@@ -472,7 +465,7 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
           <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"
-              onClick={() => setDialogOpen(false)}
+              onClick={requestClose}
               disabled={submitting}
               className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted"
             >

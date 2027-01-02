@@ -1,6 +1,7 @@
 import '@/lib/i18n';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { useTranslation } from 'react-i18next';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { variablesForContext } from '@breeze/shared';
 import {
   listCannedResponses,
@@ -9,7 +10,14 @@ import {
   deleteCannedResponse,
   type CannedResponse,
 } from '../../lib/ticketResponseTemplatesApi';
+import Drawer from '../shared/Drawer';
+import MissingFieldsHint from '../shared/MissingFieldsHint';
+import ReadFailed from '../shared/ReadFailed';
+import { useListFocus } from '../shared/list/useListFocus';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { SortedList } from './SortedList';
+import { useDiscardGuard } from './useDiscardGuard';
+import { useUnsavedForm } from './unsavedForms';
 
 interface FormState {
   id: string | null; // null = creating a new one
@@ -22,32 +30,57 @@ const EMPTY_FORM: FormState = { id: null, name: '', category: '', body: '' };
 
 export default function CannedResponsesCard() {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('tickets', 'write', { partnerWide: true });
   const [items, setItems] = useState<CannedResponse[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  // False until the first answer: a list that is read again stays on screen.
+  const [everRead, setEverRead] = useState(false);
+  // Counts the reads that failed since the last good one: each is said anew.
+  const [error, setError] = useState(0);
   const [form, setForm] = useState<FormState | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<CannedResponse | null>(null);
   const [removing, setRemoving] = useState(false);
 
+  // Reads can overlap: only the latest one is shown.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
-    setLoading(true);
-    setError(false);
-    try {
-      setItems(await listCannedResponses());
-    } catch {
-      setError(true);
+    const seq = ++loadSeq.current;
+    const read = await listCannedResponses().catch(() => null);
+    if (seq !== loadSeq.current) return;
+    if (read) {
+      setItems(read);
+      setEverRead(true);
     }
-    setLoading(false);
+    setError((was) => (read ? 0 : was + 1));
   }, []);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const openNew = () => setForm({ ...EMPTY_FORM });
+  // As the form was opened: only what differs from it can be lost.
+  const opened = useRef<FormState | null>(null);
+  const dirty = form !== null && JSON.stringify(form) !== JSON.stringify(opened.current);
+  useUnsavedForm(dirty);
+  // What takes the place of the open form once its text may go.
+  const next = useRef<FormState | null>(null);
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty,
+    busy: saving,
+    onClose: () => {
+      opened.current = next.current;
+      setForm(next.current);
+    },
+  });
+  const show = (target: FormState | null) => {
+    // It is open already, with whatever was typed in it.
+    if (form && target && form.id === target.id) return;
+    next.current = target;
+    requestClose();
+  };
+  const openNew = () => show({ ...EMPTY_FORM });
   const openEdit = (response: CannedResponse) =>
-    setForm({ id: response.id, name: response.name, category: response.category ?? '', body: response.body });
+    show({ id: response.id, name: response.name, category: response.category ?? '', body: response.body });
 
   const save = useCallback(async () => {
     if (!form || !form.name.trim() || !form.body.trim() || saving) return;
@@ -60,11 +93,13 @@ export default function CannedResponsesCard() {
       };
       if (form.id !== null) {
         await updateCannedResponse(form.id, payload);
+        // In the list before the form closes: an edit that is opened now starts from it.
+        setItems((prev) => prev.map((item) => (item.id === form.id ? { ...item, ...payload } : item)));
       } else {
         await createCannedResponse(payload);
       }
       setForm(null);
-      await load();
+      void load();
     } catch {
       // failure already surfaced via runAction toast; keep the form open
     } finally {
@@ -78,8 +113,9 @@ export default function CannedResponsesCard() {
       try {
         await deleteCannedResponse(id);
         setDeleting(null);
+        setItems((prev) => prev.filter((item) => item.id !== id));
         setForm((open) => (open?.id === id ? null : open));
-        await load();
+        void load();
       } catch {
         // surfaced via runAction toast
       } finally {
@@ -89,8 +125,15 @@ export default function CannedResponsesCard() {
     [load],
   );
 
+  // After a delete the focus goes to the row that took the place.
+  const root = useRef<HTMLDivElement>(null);
+  useListFocus(root, t('cannedResponsesCard.cannedResponses'));
+  const missing = form
+    ? [...(form.name.trim() ? [] : [t('cannedResponsesCard.name')]), ...(form.body.trim() ? [] : [t('cannedResponsesCard.body')])]
+    : [];
+
   return (
-    <div className="max-w-3xl" data-testid="canned-responses-card">
+    <div ref={root} className="max-w-3xl" data-testid="canned-responses-card">
       <section className="rounded-lg border p-4">
         <div className="mb-3 flex items-center justify-between">
           <div>
@@ -98,17 +141,26 @@ export default function CannedResponsesCard() {
             <p className="text-xs text-muted-foreground">
               {t('cannedResponsesCard.reusableReplyTemplatesWithMergeVariablesSharedAcrossAllO')}</p>
           </div>
-          <button
+          {mayChange && <button
             type="button"
             onClick={openNew}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white"
+            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
             data-testid="canned-response-new"
           >
-            {t('cannedResponsesCard.new')}</button>
+            {t('cannedResponsesCard.new')}</button>}
         </div>
+        <ReadOnlyNote allowed={mayChange} />
 
         {form && (
-          <div className="mb-4 rounded-md border bg-muted/20 p-3" data-testid="canned-response-form">
+          <Drawer
+            open
+            onClose={() => show(null)}
+            closeDisabled={saving}
+            title={form.id === null ? t('cannedResponsesCard.newTitle') : t('cannedResponsesCard.editTitle')}
+            width="max-w-xl"
+            dataTestId="canned-response-form"
+          >
+          <div className="flex-1 overflow-y-auto px-5 py-4">
             <label className="text-xs font-medium" htmlFor="canned-response-name">
               {t('cannedResponsesCard.name')}</label>
             <input
@@ -141,7 +193,7 @@ export default function CannedResponsesCard() {
               value={form.body}
               disabled={saving}
               onChange={(e) => setForm((f) => (f ? { ...f, body: e.target.value } : f))}
-              rows={4}
+              rows={8}
               className="mt-0.5 block w-full resize-y rounded-md border bg-background px-2.5 py-1.5 text-sm"
               data-testid="canned-response-body"
             />
@@ -163,44 +215,51 @@ export default function CannedResponsesCard() {
               ))}
             </div>
 
-            <div className="mt-3 flex items-center gap-2">
+          </div>
+          <div className="space-y-3 border-t px-5 py-4">
+            <MissingFieldsHint id="canned-response-missing" fields={missing} />
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => void save()}
-                disabled={saving || !form.name.trim() || !form.body.trim()}
-                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+                aria-disabled={saving || missing.length > 0}
+                aria-describedby={missing.length > 0 ? 'canned-response-missing' : undefined}
+                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 data-testid="canned-response-save"
               >
                 {saving ? t('cannedResponsesCard.saving') : t('cannedResponsesCard.save')}
               </button>
               <button
                 type="button"
-                onClick={() => setForm(null)}
-                disabled={saving}
-                className="rounded-md border px-3 py-1.5 text-sm"
+                onClick={() => show(null)}
+                aria-disabled={saving}
+                className="rounded-md border px-3 py-1.5 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 data-testid="canned-response-cancel"
               >
                 {t('cannedResponsesCard.cancel')}</button>
             </div>
           </div>
+          </Drawer>
         )}
 
-        {loading ? (
+        {error > 0 && (
+          <div className="mb-3">
+            <ReadFailed variant="warning" message={<span key={error}>{everRead ? t('common:stateParts.error.refreshFailed') : t('cannedResponsesCard.failedToLoadCannedResponses')}</span>} onRetry={load} testId="canned-responses-error" />
+          </div>
+        )}
+        {!everRead ? error === 0 && (
           <p className="text-center text-sm text-muted-foreground" data-testid="canned-responses-loading">
             {t('cannedResponsesCard.loading')}</p>
-        ) : error ? (
-          <p className="text-center text-sm text-muted-foreground" data-testid="canned-responses-error">
-            {t('cannedResponsesCard.failedToLoadCannedResponses')}{' '}
-            <button type="button" onClick={() => void load()} className="underline hover:text-foreground">
-              {t('cannedResponsesCard.retry')}</button>
-          </p>
         ) : items.length === 0 ? (
           <p className="text-sm text-muted-foreground" data-testid="canned-responses-empty">
             {t('cannedResponsesCard.noCannedResponsesYetCreateOneToSpeedUpReplies')}</p>
         ) : (
-          <ul className="divide-y">
-            {items.map((response) => (
-              <li key={response.id} className="flex items-start justify-between gap-3 py-2" data-testid={`canned-response-row-${response.id}`}>
+          <SortedList rows={items} testId="canned-responses" inAddress={false}
+            valueOf={{ name: (item) => item.name, category: (item) => item.category }}
+            labels={{ name: t('cannedResponsesCard.name'), category: t('cannedResponsesCard.category') }}>
+          {(rows) => <ul className="divide-y">
+            {rows.map((response) => (
+              <li key={response.id} className="flex items-start justify-between gap-3 py-2" data-testid={`canned-response-row-${response.id}`} data-focus-row={response.id}>
                 <div className="min-w-0">
                   <div className="text-sm font-medium">
                     {response.category ? <span className="text-muted-foreground">{response.category} · </span> : null}
@@ -208,10 +267,12 @@ export default function CannedResponsesCard() {
                   </div>
                   <div className="truncate text-xs text-muted-foreground">{response.body}</div>
                 </div>
-                <div className="flex shrink-0 items-center gap-2 text-sm">
+                {mayChange && <div className="flex shrink-0 items-center gap-2 text-sm">
                   <button
                     type="button"
                     onClick={() => openEdit(response)}
+                    data-focus-first=""
+                    aria-label={t('rowAction', { action: t('cannedResponsesCard.edit'), name: response.name })}
                     className="text-muted-foreground hover:text-foreground"
                     data-testid={`canned-response-edit-${response.id}`}
                   >
@@ -219,16 +280,19 @@ export default function CannedResponsesCard() {
                   <button
                     type="button"
                     onClick={() => setDeleting(response)}
+                    aria-label={t('rowAction', { action: t('cannedResponsesCard.delete'), name: response.name })}
                     className="text-muted-foreground hover:text-foreground"
                     data-testid={`canned-response-delete-${response.id}`}
                   >
                     {t('cannedResponsesCard.delete')}</button>
-                </div>
+                </div>}
               </li>
             ))}
-          </ul>
+          </ul>}
+          </SortedList>
         )}
       </section>
+      {discardDialog}
       <ConfirmDialog
         open={deleting !== null}
         onClose={() => { if (!removing) setDeleting(null); }}

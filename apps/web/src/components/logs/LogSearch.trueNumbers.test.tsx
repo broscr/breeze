@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n, loadLocale } from '@/lib/i18n';
 import LogSearch from './LogSearch';
 import { fetchWithAuth } from '../../stores/auth';
-import { tableScreen } from '../history/tableScreen.testUtils';
+import { tableScreen } from '../shared/history/tableScreen.testUtils';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), useAuthStore: (select: (s: unknown) => unknown) => select({ tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.x` } }) }));
 const session = vi.hoisted(() => ({ denied: [] as string[] }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (resource: string) => !session.denied.includes(resource) }) }));
 vi.mock('../../stores/orgStore', () => ({
@@ -58,6 +58,16 @@ describe('LogSearch shows what was found, and nothing that was not', () => {
     expect(await tableScreen.findByText('Message a')).toBeInTheDocument();
     expect(screen.queryByTestId('log-search-error')).toBeNull();
     expect(screen.getByTestId('log-search-count')).toHaveTextContent('1 shown of 1 total');
+  });
+
+  it('a search that reaches no server says so in the words of the page, not of the browser', async () => {
+    fetchMock.mockImplementation(async (url) => {
+      if (url === '/logs/search') throw new TypeError('Failed to fetch');
+      return response({ data: [] });
+    });
+    render(<LogSearch />);
+    expect(await screen.findByTestId('log-search-error')).toHaveTextContent('Failed to search logs');
+    expect(screen.getByTestId('log-search-error')).not.toHaveTextContent('Failed to fetch');
   });
 
   it('an empty answer still says that nothing matched', async () => {

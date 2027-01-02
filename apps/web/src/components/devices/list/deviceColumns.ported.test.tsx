@@ -17,7 +17,12 @@ import { useDeviceAttentionCounts } from '../deviceAttentionCounts';
 import { displayedDisks, type DeviceDiskUsage } from '../diskUsage';
 import { buildDeviceColumns, type DeviceColumnOptions } from './deviceColumns';
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (s: unknown) => unknown) =>
+    select({ user: { permissions: [{ resource: '*', action: '*' }] }, tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.x` } }),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -474,7 +479,7 @@ describe('attention counts (old attention)', () => {
     expect(within(alerts).getByRole('link').getAttribute('href')).toBe(`/devices/${CRIT}#alerts`);
     const tickets = screen.getByTestId(`device-${CRIT}-attention-tickets`);
     expect(tickets.textContent).toBe('3 open tickets');
-    expect(within(tickets).getByRole('link').getAttribute('href')).toBe(`/devices/${CRIT}#tickets`);
+    expect(within(tickets).getByRole('link').getAttribute('href')).toBe(`/devices/${CRIT}#tickets&ticketStatus=group-open`);
     cleanup();
     cell('attention', row({ id: TICKETS_ONLY, rowId: `agent:${TICKETS_ONLY}` }), { attention: result.current });
     expect(screen.getByTestId(`device-${TICKETS_ONLY}-attention-tickets`).textContent).toBe('1 open ticket');
@@ -589,6 +594,8 @@ describe('row links and tone (old polish)', () => {
     const wrapper = screen.getByTestId('org-record-link').closest('span.block') as HTMLElement;
     expect(wrapper.className).not.toContain('max-w-[160px]');
     expect(wrapper).toHaveClass('min-w-0');
+    // Only the table limits it, which `ResponsiveTable` draws from `sm:` on: on the card of a phone the row beside it is empty.
+    expect(wrapper.className.split(/\s+/).filter((name) => name.includes('max-w-'))).toEqual(['sm:max-w-[min(20rem,25vw)]']);
   });
 
   it('draws no pill text below 11px (class, status, pending reboot)', () => {

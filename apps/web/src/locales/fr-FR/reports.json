@@ -44,7 +44,8 @@
       "title": "Analytique",
       "trend": {
         "operationalHealth": "Santé opérationnelle",
-        "weekOf": "Semaine du {{date}}"
+        "weekOf": "Semaine du {{date}}",
+        "weeklyEnrollments": "Inscriptions par semaine"
       },
       "widgets": {
         "alertTable": {
@@ -143,7 +144,7 @@
         "cpuUtilization": "Utilisation du processeur",
         "diskUsage": "Utilisation du disque",
         "memoryUtilization": "Utilisation de la mémoire",
-        "networkThroughput": "Débit réseau, entrant uniquement"
+        "networkThroughput": "Débit réseau, entrant uniquement (octets/s)"
       },
       "metricTypes": {
         "performance": "Performances"
@@ -253,30 +254,6 @@
     }
   },
   "reports": {
-    "dashboardWidgets": {
-      "accessDenied": "Vous n’avez pas la permission de consulter ces données du tableau de bord.",
-      "activeAlerts": "Alertes actives",
-      "averages": "Moyennes",
-      "complianceScore": "Score de conformité",
-      "cpu": "CPU",
-      "criticalCount": "{{count}} critique",
-      "disk": "Disque",
-      "errors": {
-        "loadDashboardData": "Impossible de charger les données du tableau de bord"
-      },
-      "issueCount": "{{count}}",
-      "issueCount_one": "{{count}}",
-      "issueCount_other": "{{count}}",
-      "lastUpdated": "Dernière mise à jour : {{time}}",
-      "memory": "Mémoire",
-      "onlinePercent": "{{percent}} en ligne",
-      "refresh": "Actualiser",
-      "retry": "Réessayer",
-      "topCpuUsage": "Top CPU Utilisation",
-      "topDiskUsage": "Utilisation principale du disque",
-      "topMemoryUsage": "Utilisation principale de la mémoire",
-      "totalDevices": "Nombre total d’appareils"
-    },
     "postureOptions": {
       "requireBackupCoverage": "Exiger une couverture de sauvegarde",
       "requireBackupCoverageHelp": "Lorsqu'elle est facultative, la sauvegarde reste visible comme preuve neutre et ne génère aucune recommandation.",
@@ -815,6 +792,7 @@
         "businessEmailOnly": "Les rapports d'activité sont envoyés uniquement aux adresses e-mail ci-dessous. Les contacts de l'organisation ne peuvent pas être ajoutés.",
         "partnerOwnedEmailOnly": "Ce rapport couvre toutes les organisations, il est donc envoyé uniquement aux adresses e-mail ci-dessous. Les contacts de l'organisation ne peuvent pas être ajoutés.",
         "oneTimeNotEmailed": "Les rapports ponctuels ne sont pas envoyés par e-mail. Choisissez une planification récurrente pour envoyer ce rapport aux contacts.",
+        "emailAddress": "Adresse e-mail",
         "emailAddresses": "Adresses e-mail"
       },
       "reportTypes": {
@@ -1528,7 +1506,9 @@
       "otherOrgs": "d'autres organisations"
     },
     "reportExport": {
-      "deviceGroups": "Groupes d'appareils : {{names}}"
+      "deviceGroups": "Groupes d'appareils : {{names}}",
+      "noData": "Aucune donnée à exporter",
+      "slaSummaryUnreadable": "Cette exécution du rapport SLA n’a pas de résumé lisible ; ses manquements ne peuvent donc pas être exportés."
     }
   }
 }

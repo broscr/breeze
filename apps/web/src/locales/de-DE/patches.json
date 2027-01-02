@@ -48,6 +48,7 @@
       "selectedRing": "(unbenannt)",
       "messageRingOne": "„{{patch}}“ auf {{count}} Gerät in allen Organisationen im Ring {{ring}} freigeben?",
       "messageRingMany": "„{{patch}}“ auf {{count}} Geräten in allen Organisationen im Ring {{ring}} freigeben?",
+      "messageRingUncounted": "„{{patch}}“ für alle Geräte im Ring {{ring}} in allen Organisationen freigeben?",
       "messagePartnerWide": "„{{patch}}“ für alle Organisationen Ihres Partners freigeben?"
     },
     "checkingAccess": "Zugriff wird geprüft..."
@@ -55,6 +56,10 @@
   "patchComplianceView": {
     "emptyValue": "—",
     "empty": "Keine Geräte gefunden.",
+    "counted": {
+      "ring": "Hier zählen nur Patches, die für genau diesen Update-Ring freigegeben sind. Patches, die für alle Ringe oder nur durch die Regeln des Rings freigegeben sind, zählen nicht. Einem Gerät mit „{{ok}}“ können daher noch welche fehlen.",
+      "allRings": "Hier zählt jeder ausstehende Patch, ob freigegeben oder nicht. Als freigegeben zählt eine Freigabe für einen beliebigen Update-Ring oder für alle Ringe, nicht aber eine, die nur die Regeln eines Rings erteilen."
+    },
     "errors": {
       "summary": "Die Summen aller Geräte konnten nicht geladen werden."
     },
@@ -64,6 +69,7 @@
       "view": "Anzeigen"
     },
     "export": {
+      "noPermission": "Ihre Rolle hat dafür keine Berechtigung.",
       "selectOrganization": "Organisation auswählen, um einen Compliance-Bericht zu exportieren",
       "generateFailed": "Bericht konnte nicht erstellt werden",
       "queued": "Compliance-Bericht {{reportId}} wurde in die Warteschlange eingereiht. Download wird vorbereitet...",
@@ -327,13 +333,12 @@
       "deferredUndated": "Zurückgestellt, bis jemand entscheidet"
     },
     "actions": {
-      "deploy": "Bereitstellen",
+      "chooseDevices": "Geräte zum Patchen auswählen",
       "review": "Prüfen",
       "unapprove": "Freigabe aufheben",
       "details": "Details",
       "approveCount": "{{count}} freigeben",
       "declineCount": "{{count}} ablehnen",
-      "deployCount": "{{count}} bereitstellen",
       "clearSelection": "Auswahl aufheben",
       "tryAgain": "Erneut versuchen",
       "change": "Ändern"
@@ -721,14 +726,16 @@
     "placeholders": {
       "name": "z. B. Pilot, breite Bereitstellung",
       "description": "Optional – Zweck dieses Rings",
-      "noDeadline": "Keine Frist"
+      "noDeadline": "Wenn das Zurückhalten endet"
     },
     "help": {
-      "rolloutOrder": "Niedrigere Zahlen werden zuerst ausgerollt."
+      "rolloutOrder": "Legt nur den Platz des Rings in der Liste fest. Soll ein Ring länger warten als ein anderer, schalten Sie „Automatisch freigeben“ ein und geben Sie ihm unter „Nach Veröffentlichung zurückhalten“ mehr Tage.",
+      "deadlineDays": "Tage nach dem Ende der Zeit unter „Nach Veröffentlichung zurückhalten“ oder, wenn nichts zurückgehalten wird, nach der Veröffentlichung. Danach zählt ein freigegebener Patch, der noch fehlt, in der Patch-Compliance als überfällig. Ohne Wert zählt er, sobald er nicht mehr zurückgehalten wird. Ohne Veröffentlichungsdatum (zum Beispiel Linux, winget, Homebrew) gilt der Tag, an dem der Patch auf dem Gerät zum ersten Mal ausstand, als Veröffentlichung. Nach Ablauf der Tage wird nichts von selbst installiert.",
+      "rebootGraceHours": "Wird mit dem Ring gespeichert, aber noch nicht verwendet. Wie lange Benutzer einen Neustart zurückstellen können, legen Sie in den Patch-Einstellungen der Konfigurationsrichtlinie fest."
     },
     "installEnforcement": {
       "title": "Durchsetzung der Installation",
-      "description": "Legt fest, wie lange Geräte freigegebene Patches installieren müssen und wie lange Benutzer den Neustart zurückstellen können. Das Neustartverhalten selbst wird pro Richtlinie auf der Registerkarte „Patch“ festgelegt."
+      "description": "Ab wann freigegebene Patches als überfällig zählen und welche Versionen zurückgehalten werden. Wann Patches installiert und Geräte neu gestartet werden, legen Sie in den Patch-Einstellungen der Konfigurationsrichtlinie fest."
     },
     "featureUpdates": {
       "title": "Windows-Funktionsupdates",
@@ -801,14 +808,14 @@
     "editRing": "{{name}} bearbeiten",
     "deleteRing": "{{name}} löschen",
     "table": {
-      "order": "Reihenfolge",
+      "order": "Nr.",
       "ring": "Updatering",
-      "deferral": "Zurückstellung",
+      "deferral": "Aufschub",
       "deadline": "Frist",
       "devices": "Geräte",
       "updated": "Aktualisiert",
-      "autoApprove": "Automatisch genehmigen",
-      "heldIndefinitely": "Unbegrenzt zurückgehalten"
+      "autoApprove": "Auto-Freigabe",
+      "heldIndefinitely": "Zurückgehalten"
     },
     "badges": {
       "manual": "Manuell",
@@ -838,6 +845,10 @@
     "noMatches": "Keine Übereinstimmungen.",
     "orEnterAPackageIDManually": "Oder geben Sie manuell eine Paket-ID ein",
     "removeRuleFor": "Regel für {{application}} entfernen",
+    "ruleAdded": "Regel für {{application}} hinzugefügt. Sie gilt, sobald der Ring gespeichert ist.",
+    "ruleExists": "Für {{application}} gibt es bereits eine Regel.",
+    "ruleFor": "Regel für {{application}}",
+    "maxVersionFor": "Höchstversion für {{application}}",
     "scopeNote": "Diese Regeln gelten für jedes Gerät, dessen Konfigurationsrichtlinie mit diesem Ring verknüpft ist.",
     "linuxPackage": "Linux-Paket",
     "appPackage": "App-Paket",
@@ -984,12 +995,12 @@
   "heldVersions": {
     "loading": "Gesperrte Versionen werden geladen",
     "loadFailed": "Die gesperrten Versionen konnten nicht geladen werden.",
-    "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Es wird das letzte Ergebnis angezeigt.",
     "description": "Versionen, die Breeze nicht installiert. Eine Version gilt für alle Geräte Ihres Partnerkontos, sofern nicht angegeben ist, dass sie nur für eine Organisation gesperrt ist.",
+    "search": "Gesperrte Versionen suchen...",
+    "object": "gesperrte Versionen",
     "onlyFor": "Nur für {{organization}}. Wird für alle gesperrt, wenn eine zweite Organisation sie meldet.",
     "oneOrganization": "eine Organisation",
     "holdForAll": "Für alle sperren",
-    "holdForAllRow": "{{packageId}} {{version}} für alle Organisationen sperren",
     "holdButton": "Version sperren",
     "empty": "Keine Versionen gesperrt.",
     "release": "Freigeben",
@@ -1000,7 +1011,6 @@
       "version": "Version",
       "why": "Grund",
       "until": "Bis",
-      "actions": "Aktionen",
       "type": "Art"
     },
     "why": {

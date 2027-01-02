@@ -33,6 +33,7 @@ vi.mock('../../lib/api/contractTemplates', async (importOriginal) => {
 import { useAuthStore } from '../../stores/auth';
 import { rowOffers, tableRow } from '@/__tests__/listRowKit';
 import TemplatesPage from './TemplatesPage';
+import { leavingAsks } from '@/__tests__/leavingAsks';
 
 /** The rows of the table; the phone cards beside it hold the same templates. */
 const tableRows = async () => (await screen.findAllByTestId('contract-template-row'))
@@ -108,7 +109,7 @@ describe('TemplatesPage — agreement template library', () => {
     api.getTemplateUsage.mockResolvedValue(resp({ data: { quoteCount: 3, signedCount: 7 } }));
   });
 
-  it('renders a row per template with an "All orgs" badge on partner-owned ones', async () => {
+  it('renders a row per template with an "All organizations" badge on partner-owned ones', async () => {
     render(<TemplatesPage />);
     await screen.findByTestId('contract-templates-tab');
 
@@ -117,9 +118,9 @@ describe('TemplatesPage — agreement template library', () => {
     expect(within(rows[0]).getByText('MSA (All orgs)')).toBeInTheDocument();
     expect(within(rows[1]).getByText('Acme SOW')).toBeInTheDocument();
 
-    // Partner-owned row shows the "All orgs" badge; org-owned one does not.
+    // Partner-owned row shows the "All organizations" badge; org-owned one does not.
     const partnerRow = within(rows[0]);
-    expect(partnerRow.getByTestId('contract-template-all-orgs-badge')).toBeInTheDocument();
+    expect(partnerRow.getByTestId('contract-template-all-orgs-badge')).toHaveTextContent(/^All organizations$/);
     expect(within(rows[1]).queryByTestId('contract-template-all-orgs-badge')).not.toBeInTheDocument();
   });
 
@@ -210,9 +211,15 @@ describe('TemplatesPage — agreement template library', () => {
     await screen.findByTestId('contract-template-create-dialog');
     fireEvent.change(screen.getByTestId('contract-template-name'), { target: { value: 'Partner MSA' } });
     fireEvent.click(screen.getByTestId('contract-template-owner-partner'));
+    expect(leavingAsks()).toBe(true);
+    const asked: boolean[] = [];
+    navigateTo.mockImplementationOnce(() => { asked.push(leavingAsks()); });
     fireEvent.click(screen.getByTestId('contract-template-create-submit'));
 
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/agreements/templates/tpl-new'));
+    expect(asked).toEqual([false]);
+    await waitFor(() => expect(screen.queryByTestId('contract-template-create-dialog')).toBeNull());
+    expect(leavingAsks()).toBe(false);
   });
 
   it('opens the /new dialog once the scope is known, with the partner as the owner', async () => {
@@ -484,6 +491,19 @@ describe('TemplatesPage — agreement template library', () => {
       fireEvent.keyDown(screen.getByRole('dialog', { name: 'New agreement template' }), { key: 'Escape' });
       expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
       expect(screen.getByTestId('contract-template-name')).toHaveValue('Half a name');
+    });
+
+    it('asks the same at "Cancel", and closes at once when nothing was typed', async () => {
+      render(<TemplatesPage />);
+      fireEvent.click(await screen.findByTestId('contract-templates-create-btn'));
+      fireEvent.change(screen.getByTestId('contract-template-name'), { target: { value: 'Half a name' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+      await waitFor(() => expect(screen.queryByTestId('contract-template-name')).toBeNull());
+      fireEvent.click(screen.getByTestId('contract-templates-create-btn'));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByTestId('contract-template-name')).toBeNull());
+      expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
     });
   });
 });

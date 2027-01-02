@@ -1,3 +1,4 @@
+import { minutesText } from './durationUnits';
 import { BackupErrorDetail } from './BackupErrorDetail';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Loader2, ShieldCheck } from 'lucide-react';
@@ -6,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
+import { HttpError } from '../../lib/httpError';
 import { friendlyFetchError } from '../../lib/utils';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -69,13 +71,6 @@ function readinessColor(score: number): string {
   return 'text-destructive';
 }
 
-function formatMinutes(minutes: number): string {
-  if (minutes < 60) return `${Math.round(minutes)}m`;
-  const hours = Math.floor(minutes / 60);
-  const remainder = Math.round(minutes % 60);
-  return remainder > 0 ? `${hours}h ${remainder}m` : `${hours}h`;
-}
-
 const isMinutes = (value?: number | null): value is number => value != null && Number.isFinite(value);
 
 const deviceNameOf = (row: Pick<DeviceReadiness, 'deviceId' | 'deviceName'>) => row.deviceName ?? row.deviceId.slice(0, 8);
@@ -126,7 +121,7 @@ function failureColumnsOf(t: TFunction<'backup'>, limitText: string | null): Lis
 const READINESS_COLUMN_IDS = ['device', 'score', 'rto', 'rpo', 'risks'];
 
 function readinessColumnsOf(t: TFunction<'backup'>): ListColumn<DeviceReadiness>[] {
-  const minutes = (value?: number | null) => (isMinutes(value) ? formatMinutes(value) : <MissingValue reason="notReported" />);
+  const minutes = (value?: number | null) => (isMinutes(value) ? minutesText(value) : <MissingValue reason="notReported" />);
   return [
     {
       id: 'device', label: t('backupVerificationOverview.device'), sortKey: 'device', locked: true, card: 'title',
@@ -198,7 +193,7 @@ export default function BackupVerificationOverview() {
       let incomplete = false;
       const readChecks = async (query: string): Promise<{ rows: Verification[]; total: number | null }> => {
         const response = await fetchWithAuth(`/backup/verifications?${query}&limit=50`);
-        if (!response.ok) throw new Error('Failed to load verification history');
+        if (!response.ok) throw new HttpError(response.status);
         const payload = await response.json();
         if (payload?.readFailed === true) incomplete = true;
         const rows: Verification[] = (Array.isArray(payload?.data) ? payload.data : [])
@@ -213,8 +208,8 @@ export default function BackupVerificationOverview() {
         readChecks('status=passed'),
       ]);
 
-      if (!healthRes.ok) throw new Error('Failed to load fleet health data');
-      if (!readinessRes.ok) throw new Error('Failed to load readiness data');
+      if (!healthRes.ok) throw new HttpError(healthRes.status);
+      if (!readinessRes.ok) throw new HttpError(readinessRes.status);
 
       const healthPayload = await healthRes.json();
       const readinessPayload = await readinessRes.json();

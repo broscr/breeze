@@ -48,6 +48,7 @@
       "selectedRing": "(unnamed)",
       "messageRingOne": "Approve “{{patch}}” on {{count}} device across all organizations in ring {{ring}}?",
       "messageRingMany": "Approve “{{patch}}” on {{count}} devices across all organizations in ring {{ring}}?",
+      "messageRingUncounted": "Approve “{{patch}}” for every device in ring {{ring}}, across all organizations?",
       "messagePartnerWide": "Approve “{{patch}}” for all organizations under your partner?"
     },
     "checkingAccess": "Checking your access..."
@@ -55,6 +56,10 @@
   "patchComplianceView": {
     "emptyValue": "—",
     "empty": "No devices found.",
+    "counted": {
+      "ring": "Only patches approved for this update ring itself count here. Patches approved for all rings, or only by the rules of the ring, do not count, so a device that shows “{{ok}}” can still be missing some.",
+      "allRings": "Every outstanding patch counts here, approved or not. An approval for any update ring or for all rings counts as approved; one that only the rules of a ring give does not."
+    },
     "errors": {
       "summary": "The totals of all devices could not be loaded."
     },
@@ -64,6 +69,7 @@
       "view": "View"
     },
     "export": {
+      "noPermission": "Your role doesn't have the permission for this.",
       "selectOrganization": "Select an organization to export a compliance report",
       "generateFailed": "Failed to generate report",
       "queued": "Compliance report {{reportId}} queued. Preparing download...",
@@ -327,13 +333,12 @@
       "deferredUndated": "Deferred until somebody decides"
     },
     "actions": {
-      "deploy": "Deploy",
+      "chooseDevices": "Choose devices to patch",
       "review": "Review",
       "unapprove": "Unapprove",
       "details": "Details",
       "approveCount": "Approve {{count}}",
       "declineCount": "Decline {{count}}",
-      "deployCount": "Deploy {{count}}",
       "clearSelection": "Clear selection",
       "tryAgain": "Try again",
       "change": "Change"
@@ -721,14 +726,16 @@
     "placeholders": {
       "name": "e.g. Pilot, Broad",
       "description": "Optional — what this ring is for",
-      "noDeadline": "No deadline"
+      "noDeadline": "When the hold ends"
     },
     "help": {
-      "rolloutOrder": "Lower numbers roll out first."
+      "rolloutOrder": "Only sets the place of the ring in the list. To make a ring wait longer than another, turn on “Auto-approve” and give it more days under “Hold after release”.",
+      "deadlineDays": "Days after the time under “Hold after release” ends, or after the release if there is no hold. After that, an approved patch that is still missing counts as overdue in patch compliance. Without a value it counts as soon as the hold ends. Without a release date (for example Linux, winget, Homebrew), the day the device first had the patch pending counts as the release. Nothing is installed by itself when the days pass.",
+      "rebootGraceHours": "Saved with the ring, but not used yet. How long a user can postpone a restart is set in the Patches settings of the configuration policy."
     },
     "installEnforcement": {
       "title": "Install enforcement",
-      "description": "How long devices have to install approved patches, and how long a user can defer the reboot. Reboot behavior itself is set per policy on the Patch tab."
+      "description": "When approved patches count as overdue, and which versions are held back. When patches are installed and devices restart is set in the Patches settings of the configuration policy."
     },
     "featureUpdates": {
       "title": "Windows feature updates",
@@ -838,6 +845,10 @@
     "noMatches": "No matches.",
     "orEnterAPackageIDManually": "Or enter a package ID manually",
     "removeRuleFor": "Remove rule for {{application}}",
+    "ruleAdded": "Rule added for {{application}}. Save the ring to apply it.",
+    "ruleExists": "{{application}} already has a rule.",
+    "ruleFor": "Rule for {{application}}",
+    "maxVersionFor": "Max version for {{application}}",
     "scopeNote": "These rules apply to every device whose configuration policy links this ring.",
     "linuxPackage": "Linux package",
     "appPackage": "App package",
@@ -984,12 +995,12 @@
   "heldVersions": {
     "loading": "Loading held versions",
     "loadFailed": "Held versions could not be loaded.",
-    "refreshFailed": "The list could not be refreshed. Showing the last result.",
     "description": "Versions Breeze will not install. A version applies to every device under your partner account, unless it says it is held for one organization only.",
+    "search": "Search held versions...",
+    "object": "held versions",
     "onlyFor": "Only for {{organization}}. Held for all if a second organization reports it.",
     "oneOrganization": "one organization",
     "holdForAll": "Hold for all",
-    "holdForAllRow": "Hold {{packageId}} {{version}} for all organizations",
     "holdButton": "Hold a version",
     "empty": "No versions are held.",
     "release": "Release",
@@ -1000,7 +1011,6 @@
       "version": "Version",
       "why": "Why",
       "until": "Until",
-      "actions": "Actions",
       "type": "Type"
     },
     "why": {

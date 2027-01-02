@@ -1,10 +1,13 @@
 import type { JSX } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatNumber } from '@/lib/i18n/format';
+import { usePermissions } from '@/lib/permissions';
+import { formatBytes } from '@/lib/utils';
 import { EmptyState } from '../shared/EmptyState';
+import HashLink from '../shared/HashLink';
 import { ObjectList } from '../shared/list/ObjectList';
 import type { ListColumn } from '../shared/list/types';
-import { C2CStatus, DateCell, formatBytes, useStatusLabel } from './c2cCells';
+import { C2CStatus, DateCell, useStatusLabel } from './c2cCells';
 import type { C2CConfig, C2CConnection, C2CJob } from './c2cTypes';
 import { KeptListRegion } from './KeptListRegion';
 import type { KeptList } from './useKeptList';
@@ -29,6 +32,8 @@ export function C2CJobsTab({ jobs, configs, connections }: C2CJobsTabProps): JSX
     return errorLog;
   };
   const namesOf = useJobNames({ configs, connections });
+  // The configuration opens in its form, which takes the right to change it.
+  const mayOpenConfig = usePermissions().can('organizations', 'write');
   const statusLabel = useStatusLabel();
   // Beyond the limit the oldest jobs are missing, so another order would present the wrong ones as first.
   const limited = (jobs.rows?.length ?? 0) >= JOBS_LIMIT;
@@ -42,7 +47,7 @@ export function C2CJobsTab({ jobs, configs, connections }: C2CJobsTabProps): JSX
         const { config, connection } = namesOf(job);
         return [config, connection, shortId(job)].filter(Boolean).join(' ');
       },
-      cell: (job) => <JobCell job={job} names={namesOf(job)} />,
+      cell: (job) => <JobCell job={job} names={namesOf(job)} mayOpen={mayOpenConfig} />,
     },
     {
       id: 'status', label: t('common:labels.status'), ...sortable('status'),
@@ -129,10 +134,14 @@ function useJobNames({ configs, connections }: Omit<C2CJobsTabProps, 'jobs'>) {
   };
 }
 
-function JobCell({ job, names }: { job: C2CJob; names: ReturnType<ReturnType<typeof useJobNames>> }): JSX.Element {
+function JobCell({ job, names, mayOpen }: { job: C2CJob; names: ReturnType<ReturnType<typeof useJobNames>>; mayOpen: boolean }): JSX.Element {
   return (
     <>
-      <p className={names.named ? 'font-medium' : 'text-muted-foreground'}>{names.config}</p>
+      <p className={names.named ? 'font-medium' : 'text-muted-foreground'}>
+        {names.named && mayOpen
+          ? <HashLink hash={`configs&config=${encodeURIComponent(job.configId)}`} className="text-primary hover:underline">{names.config}</HashLink>
+          : names.config}
+      </p>
       {names.connection && <p className="text-xs text-muted-foreground">{names.connection}</p>}
       <p className="font-mono text-xs text-muted-foreground">{shortId(job)}</p>
     </>

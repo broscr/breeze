@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowDown, ArrowUp, HardDrive } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -17,9 +17,11 @@ import { formatDate, formatDateTime, formatTime } from '@/lib/dateTimeFormat';
 import { formatTimeAgo } from '@/lib/formatTime';
 import { fetchWithAuth } from '../../stores/auth';
 import { createCancellableRequest, type CancellableRequest } from '../../lib/cancellableRequest';
+import { useChartWidth } from '@/hooks/usePrinting';
 import { useTabFilters } from './useTabFilters';
 import ProcessDrilldownPanel from './ProcessDrilldownPanel';
 import { formatNumber } from '@/lib/i18n/format';
+import { DeviceZoneNote, isOtherZone, useDeviceTimezone } from './deviceTimezone';
 
 type TimeRange = '24h' | '7d' | '30d';
 
@@ -33,10 +35,17 @@ type MetricPoint = {
   diskWriteBps: number;
   diskReadOps: number;
   diskWriteOps: number;
-  bandwidthInBps: number;
-  bandwidthOutBps: number;
+  bandwidthInBits: number;
+  bandwidthOutBits: number;
 };
 
+// `bandwidthInBps` / `bandwidthOutBps` of the API are BYTES per second, whatever
+// the name suggests (agent/internal/collectors/metrics.go: bytes / elapsed). This
+// chart speaks of Kbps and Mbps, like the bandwidth monitor, so the value is
+// turned into bits here, once, as it arrives. Everything below reads bits.
+const bytesToBits = (bytesPerSec: unknown): number => Number(bytesPerSec ?? 0) * 8;
+
+/** Takes bits per second. */
 function formatBandwidth(bps: number): string {
   if (bps >= 1_000_000_000) return `${formatNumber(bps / 1_000_000_000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} Gbps`;
   if (bps >= 1_000_000) return `${formatNumber(bps / 1_000_000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} Mbps`;
@@ -95,20 +104,22 @@ const rangeIntervals: Record<TimeRange, string> = {
   '30d': '1d'
 };
 
-function formatTimestamp(value: string, range: TimeRange) {
+function formatTimestamp(value: string, range: TimeRange, timeZone: string | undefined) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   if (range === '24h') {
-    return formatTime(date, { hour: '2-digit', minute: '2-digit' });
+    return formatTime(date, { timeZone, hour: '2-digit', minute: '2-digit' });
   }
   if (range === '7d') {
-    return formatDateTime(date, { weekday: 'short', hour: '2-digit' });
+    return formatDateTime(date, { timeZone, weekday: 'short', hour: '2-digit' });
   }
-  return formatDate(date, { month: 'short', day: 'numeric' });
+  return formatDate(date, { timeZone, month: 'short', day: 'numeric' });
 }
 
 export default function DevicePerformanceGraphs({ deviceId, compact = false, offlineSince }: DevicePerformanceGraphsProps) {
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
+  const chartWidth = useChartWidth();
   // The Performance tab keeps its range in the address; the small chart of the
   // Overview is no part of that tab.
   const [filters, setFilters] = useTabFilters('performance', { perfRange: '24h', storageRange: '90d' });
@@ -118,6 +129,8 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [drilldownAt, setDrilldownAt] = useState<string | null>(null);
+  const momentId = useId();
+  const [chosenMoment, setChosenMoment] = useState<string | null>(null);
 
   // The one in-flight metrics request. A new load (range change, device
   // change, retry) cancels the previous one, and unmount cancels whatever is
@@ -161,8 +174,8 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
             diskWriteBps: Number(point.diskWriteBps ?? 0),
             diskReadOps: Number(point.diskReadOps ?? 0),
             diskWriteOps: Number(point.diskWriteOps ?? 0),
-            bandwidthInBps: Number(point.bandwidthInBps ?? 0),
-            bandwidthOutBps: Number(point.bandwidthOutBps ?? 0)
+            bandwidthInBits: bytesToBits(point.bandwidthInBps),
+            bandwidthOutBits: bytesToBits(point.bandwidthOutBps)
           }))
         : [];
       if (request.cancelled) return;
@@ -191,8 +204,13 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
     if (at != null) setDrilldownAt(at);
   }, []);
 
+  // The same answer without a click on the chart. The newest moment first; it
+  // stands in for a chosen one that the range on screen does not have.
+  const moments = useMemo(() => [...new Set(data.map((d) => d.timestamp))].filter((at) => at !== '').reverse(), [data]);
+  const moment = chosenMoment !== null && moments.includes(chosenMoment) ? chosenMoment : moments[0];
+
   const latest = useMemo(() => data[data.length - 1], [data]);
-  const hasBandwidth = useMemo(() => data.some(d => d.bandwidthInBps > 0 || d.bandwidthOutBps > 0), [data]);
+  const hasBandwidth = useMemo(() => data.some(d => d.bandwidthInBits > 0 || d.bandwidthOutBits > 0), [data]);
   const hasDiskActivity = useMemo(
     () => data.some(d => d.diskActivityAvailable || d.diskReadBps > 0 || d.diskWriteBps > 0 || d.diskReadOps > 0 || d.diskWriteOps > 0),
     [data]
@@ -201,7 +219,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
   const bandwidthDomain = useMemo(() => {
     if (!hasBandwidth) return [0, 1000];
     const maxVal = Math.max(
-      ...data.map(d => Math.max(d.bandwidthInBps, d.bandwidthOutBps))
+      ...data.map(d => Math.max(d.bandwidthInBits, d.bandwidthOutBits))
     );
     return [0, Math.ceil(maxVal * 1.1)];
   }, [data, hasBandwidth]);
@@ -290,13 +308,35 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
         </div>
       ) : (
         <>
-      <div className={compact ? 'mt-4 h-56' : 'mt-6 h-80'}>
-        <ResponsiveContainer width="100%" height="100%">
+      {!compact && moment && (
+        <div className="mt-6 flex flex-wrap items-center gap-2 text-sm">
+          <label htmlFor={momentId} className="font-medium">{t('devicePerformanceGraphs.processesAt')}</label>
+          <select
+            id={momentId}
+            aria-describedby={isOtherZone(timezone) ? `${momentId}-zone` : undefined}
+            value={moment}
+            onChange={(event) => setChosenMoment(event.target.value)}
+            className="h-9 min-w-0 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring max-sm:min-h-11"
+          >
+            {moments.map((at) => <option key={at} value={at}>{formatDateTime(at, { timeZone: timezone })}</option>)}
+          </select>
+          <button
+            type="button"
+            onClick={() => setDrilldownAt(moment)}
+            className="h-9 rounded-md border px-3 text-sm font-medium hover:bg-muted max-sm:min-h-11"
+          >
+            {t('devicePerformanceGraphs.showProcesses')}
+          </button>
+          <DeviceZoneNote zone={timezone} id={`${momentId}-zone`} className="basis-full" />
+        </div>
+      )}
+      <div className={compact ? 'mt-4 h-56' : 'mt-4 h-80'}>
+        <ResponsiveContainer width={chartWidth} height="100%">
           <LineChart data={data} onClick={handleChartClick}>
             <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
             <XAxis
               dataKey="timestamp"
-              tickFormatter={(value) => formatTimestamp(value, timeRange)}
+              tickFormatter={(value) => formatTimestamp(value, timeRange, timezone)}
               tick={{ fontSize: 12 }}
               className="text-muted-foreground"
               interval="preserveStartEnd"
@@ -310,13 +350,13 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
             />
             <Tooltip
               wrapperClassName="chart-tooltip"
-              labelFormatter={(value) => formatDateTime(String(value))}
+              labelFormatter={(value) => formatDateTime(String(value), { timeZone: timezone })}
               formatter={(value, name) => [`${value}%`, name]}
             />
             {!compact && <Legend />}
-            <Line type="monotone" dataKey="cpu" stroke="#3b82f6" strokeWidth={2} dot={false} name={t('devicePerformanceGraphs.metrics.cpu')} />
-            <Line type="monotone" dataKey="ram" stroke="#22c55e" strokeWidth={2} dot={false} name={t('devicePerformanceGraphs.metrics.ram')} />
-            <Line type="monotone" dataKey="disk" stroke="#a855f7" strokeWidth={2} dot={false} name={t('devicePerformanceGraphs.metrics.disk')} />
+            <Line type="monotone" isAnimationActive={false} dataKey="cpu" stroke="#3b82f6" strokeWidth={2} dot={false} name={t('devicePerformanceGraphs.metrics.cpu')} />
+            <Line type="monotone" isAnimationActive={false} dataKey="ram" stroke="#22c55e" strokeWidth={2} dot={false} name={t('devicePerformanceGraphs.metrics.ram')} />
+            <Line type="monotone" isAnimationActive={false} dataKey="disk" stroke="#a855f7" strokeWidth={2} dot={false} name={t('devicePerformanceGraphs.metrics.disk')} />
           </LineChart>
         </ResponsiveContainer>
       </div>
@@ -345,7 +385,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
             <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{t('devicePerformanceGraphs.networkBandwidth')}</h3>
           </div>
           <div className={compact ? 'mt-2 h-40' : 'mt-3 h-64'}>
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width={chartWidth} height="100%">
               <AreaChart data={data} onClick={handleChartClick}>
                 <defs>
                   <linearGradient id="bandwidthInGrad" x1="0" y1="0" x2="0" y2="1">
@@ -360,7 +400,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                 <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                 <XAxis
                   dataKey="timestamp"
-                  tickFormatter={(value) => formatTimestamp(value, timeRange)}
+                  tickFormatter={(value) => formatTimestamp(value, timeRange, timezone)}
                   tick={{ fontSize: 12 }}
                   className="text-muted-foreground"
                   interval="preserveStartEnd"
@@ -374,13 +414,14 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                 />
                 <Tooltip
                   wrapperClassName="chart-tooltip"
-                  labelFormatter={(value) => formatDateTime(String(value))}
+                  labelFormatter={(value) => formatDateTime(String(value), { timeZone: timezone })}
                   formatter={(value, name) => [formatBandwidth(typeof value === "number" ? value : Number(value)), name]}
                 />
                 {!compact && <Legend />}
                 <Area
                   type="monotone"
-                  dataKey="bandwidthInBps"
+                  isAnimationActive={false}
+                  dataKey="bandwidthInBits"
                   stroke="#06b6d4"
                   strokeWidth={2}
                   fill="url(#bandwidthInGrad)"
@@ -388,7 +429,8 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                 />
                 <Area
                   type="monotone"
-                  dataKey="bandwidthOutBps"
+                  isAnimationActive={false}
+                  dataKey="bandwidthOutBits"
                   stroke="#f97316"
                   strokeWidth={2}
                   fill="url(#bandwidthOutGrad)"
@@ -405,14 +447,14 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                   <ArrowDown className="h-3.5 w-3.5 text-cyan-500" />
                   <span className="text-sm font-medium">{t('devicePerformanceGraphs.latest.download')}</span>
                 </div>
-                <div className="mt-1 text-2xl font-bold">{formatBandwidth(latest.bandwidthInBps)}</div>
+                <div className="mt-1 text-2xl font-bold">{formatBandwidth(latest.bandwidthInBits)}</div>
               </div>
               <div className="rounded-md border p-4">
                 <div className="flex items-center gap-2">
                   <ArrowUp className="h-3.5 w-3.5 text-orange-500" />
                   <span className="text-sm font-medium">{t('devicePerformanceGraphs.latest.upload')}</span>
                 </div>
-                <div className="mt-1 text-2xl font-bold">{formatBandwidth(latest.bandwidthOutBps)}</div>
+                <div className="mt-1 text-2xl font-bold">{formatBandwidth(latest.bandwidthOutBits)}</div>
               </div>
             </div>
           )}
@@ -426,7 +468,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
             <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{t('devicePerformanceGraphs.diskActivity')}</h3>
           </div>
           <div className={compact ? 'mt-2 h-40' : 'mt-3 h-64'}>
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width={chartWidth} height="100%">
               <AreaChart data={data} onClick={handleChartClick}>
                 <defs>
                   <linearGradient id="diskReadGrad" x1="0" y1="0" x2="0" y2="1">
@@ -441,7 +483,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                 <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                 <XAxis
                   dataKey="timestamp"
-                  tickFormatter={(value) => formatTimestamp(value, timeRange)}
+                  tickFormatter={(value) => formatTimestamp(value, timeRange, timezone)}
                   tick={{ fontSize: 12 }}
                   className="text-muted-foreground"
                   interval="preserveStartEnd"
@@ -455,12 +497,13 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                 />
                 <Tooltip
                   wrapperClassName="chart-tooltip"
-                  labelFormatter={(value) => formatDateTime(String(value))}
+                  labelFormatter={(value) => formatDateTime(String(value), { timeZone: timezone })}
                   formatter={(value, name) => [formatBytesPerSec(typeof value === "number" ? value : Number(value)), name]}
                 />
                 {!compact && <Legend />}
                 <Area
                   type="monotone"
+                  isAnimationActive={false}
                   dataKey="diskReadBps"
                   stroke="#16a34a"
                   strokeWidth={2}
@@ -469,6 +512,7 @@ export default function DevicePerformanceGraphs({ deviceId, compact = false, off
                 />
                 <Area
                   type="monotone"
+                  isAnimationActive={false}
                   dataKey="diskWriteBps"
                   stroke="#0ea5e9"
                   strokeWidth={2}

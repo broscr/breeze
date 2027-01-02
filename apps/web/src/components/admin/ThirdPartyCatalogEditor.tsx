@@ -18,6 +18,7 @@ export type CatalogEditorInitial = {
   breezeTested?: boolean;
   notes?: string | null;
   homepageUrl?: string | null;
+  osvEcosystem?: string | null;
 };
 
 interface Props {
@@ -25,6 +26,16 @@ interface Props {
   onClose: () => void;
   onSaved: () => void;
 }
+
+/**
+ * The package ecosystems of OSV.dev, spelled as its API wants them: the server
+ * hands the value on as it is (`services/osvClient.ts`). The ones of operating
+ * systems are left out, because a catalog entry is an application.
+ */
+const ECOSYSTEMS = [
+  'Bitnami', 'ConanCenter', 'CRAN', 'crates.io', 'GHC', 'GitHub Actions', 'Go', 'Hackage', 'Hex', 'Julia',
+  'Maven', 'npm', 'NuGet', 'opam', 'Packagist', 'Pub', 'PyPI', 'RubyGems', 'SwiftURL', 'VSCode',
+];
 
 const severities = ['critical', 'important', 'moderate', 'low', 'unknown'] as const;
 
@@ -38,11 +49,16 @@ export default function ThirdPartyCatalogEditor({ initial, onClose, onSaved }: P
   const [breezeTested, setBreezeTested] = useState(initial?.breezeTested ?? false);
   const [notes, setNotes] = useState(initial?.notes ?? '');
   const [homepageUrl, setHomepageUrl] = useState(initial?.homepageUrl ?? '');
+  const storedEcosystem = initial?.osvEcosystem ?? '';
+  const [osvEcosystem, setOsvEcosystem] = useState(storedEcosystem);
+  // A stored one that is not on the list stays a choice, so that a save keeps it.
+  const ecosystems = !storedEcosystem || ECOSYSTEMS.includes(storedEcosystem) ? ECOSYSTEMS : [storedEcosystem, ...ECOSYSTEMS];
   const { busy: saving, error, run } = useDialogAction();
   const fieldId = useId();
   const dirty = packageId !== (initial?.packageId ?? '') || vendor !== (initial?.vendor ?? '')
     || friendlyName !== (initial?.friendlyName ?? '') || defaultSeverity !== (initial?.defaultSeverity ?? 'unknown')
-    || breezeTested !== (initial?.breezeTested ?? false) || notes !== (initial?.notes ?? '') || homepageUrl !== (initial?.homepageUrl ?? '');
+    || breezeTested !== (initial?.breezeTested ?? false) || notes !== (initial?.notes ?? '') || homepageUrl !== (initial?.homepageUrl ?? '')
+    || osvEcosystem !== storedEcosystem;
   const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving, onClose });
 
   const canSubmit = packageId.trim() && vendor.trim() && friendlyName.trim();
@@ -58,6 +74,7 @@ export default function ThirdPartyCatalogEditor({ initial, onClose, onSaved }: P
       breezeTested,
       notes: notes.trim() ? notes.trim() : null,
       homepageUrl: homepageUrl.trim() ? homepageUrl.trim() : null,
+      osvEcosystem: osvEcosystem || null,
     };
     const url = editing
       ? `/third-party-catalog/${initial!.id}`
@@ -178,6 +195,24 @@ export default function ThirdPartyCatalogEditor({ initial, onClose, onSaved }: P
           </div>
 
           <div>
+            <label htmlFor={`${fieldId}-osvEcosystem`} className="block text-sm font-medium mb-1">{t('admin.thirdPartyCatalogEditor.fields.osvEcosystem')}</label>
+            <select
+              id={`${fieldId}-osvEcosystem`}
+              data-testid="catalog-editor-ecosystem"
+              value={osvEcosystem}
+              onChange={(e) => setOsvEcosystem(e.target.value)}
+              aria-describedby={`${fieldId}-osvEcosystem-hint`}
+              className="w-full border rounded px-3 py-2 text-sm bg-background text-foreground dark:[color-scheme:dark]"
+            >
+              <option value="">{t('admin.thirdPartyCatalogEditor.osvEcosystemNone')}</option>
+              {ecosystems.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+            <p id={`${fieldId}-osvEcosystem-hint`} className="text-xs text-muted-foreground mt-1">
+              {t('admin.thirdPartyCatalogEditor.osvEcosystemHint')}
+            </p>
+          </div>
+
+          <div>
             <label htmlFor={`${fieldId}-homepageUrl`} className="block text-sm font-medium mb-1">{t('admin.thirdPartyCatalogEditor.fields.homepageUrl')}</label>
             <input
               id={`${fieldId}-homepageUrl`}
@@ -216,7 +251,7 @@ export default function ThirdPartyCatalogEditor({ initial, onClose, onSaved }: P
             data-testid="catalog-editor-submit"
             onClick={() => void submit()}
             disabled={!canSubmit || saving}
-            className="px-3 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+            className="px-3 py-2 text-sm bg-primary text-primary-foreground rounded hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
           >
             {saving && <Loader2 className="w-4 h-4 animate-spin" />}
             {editing ? t('admin.thirdPartyCatalogEditor.saveChanges') : t('admin.thirdPartyCatalogEditor.addPackage')}

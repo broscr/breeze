@@ -24,17 +24,19 @@ import type { StatusPillRole } from '../billing/shared/statusPillRoles';
 import { formatDate } from '../billing/invoiceTypes';
 import { OrgName } from '../scripts/ScriptScope';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
+import { titleWhileCut } from '../shared/titleWhileCut';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { EntityLink } from '../shared/EntityLink';
-import { SearchBox } from '../shared/filter/SearchBox';
+import { EntityLink, WHOLE_ENTITY_NAME } from '../shared/EntityLink';
+import { FilterBar } from '../shared/filter';
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
 import { EmptyState, loadErrorFromStatus, MissingValue } from '../shared/states';
 import { EMBEDDED_PAGE_SIZES } from './SignedAgreementsList';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 const MAX_INLINE_RECIPIENTS = 2;
+const MAX_VOID_RECIPIENTS = 3;
 
 const COLUMNS = ['template', 'organization', 'recipients', 'sent', 'expires', 'status'];
 
@@ -73,7 +75,7 @@ export default function AgreementRequestsTable({
     if (!res.ok) throw loadErrorFromStatus(res.status, body);
     if (!body) throw new Error('the agreement requests came without a body');
     return body.data ?? [];
-  }, 'agreement-requests');
+  });
   const { rows } = list.source;
   const { reload } = list.read;
   const seenReload = useRef(reloadKey);
@@ -206,7 +208,7 @@ export default function AgreementRequestsTable({
           const reason = closedReason(row);
           return (
             <div className="min-w-44 max-w-80" data-testid="agreement-request-row" data-request-id={row.id}>
-              <EntityLink kind="agreementTemplate" id={row.templateId} name={templateLabel(row)} className="[&>span]:whitespace-normal [&>span]:break-words" />
+              <EntityLink kind="agreementTemplate" id={row.templateId} name={templateLabel(row)} className={WHOLE_ENTITY_NAME} />
               {row.label && <div className="text-xs text-muted-foreground">{row.label}</div>}
               {reason && <div className="text-xs text-muted-foreground" data-testid="agreement-request-reason">{reason}</div>}
             </div>
@@ -228,11 +230,12 @@ export default function AgreementRequestsTable({
           const shown = row.recipients.slice(0, MAX_INLINE_RECIPIENTS);
           const more = row.recipients.length - shown.length;
           if (shown.length === 0) return <MissingValue reason="none" />;
+          // The flexible track asks for the whole address where there is room, and gives way down to 10rem where there is none.
           return (
-            <span className="block min-w-40 text-muted-foreground [overflow-wrap:anywhere]">
-              {shown.join(', ')}
-              {more > 0 && <span className="ml-1">{t('agreements.requests.recipientsMore', { count: more })}</span>}
-            </span>
+            <div className="grid min-w-40 grid-cols-[minmax(0,1fr)] text-muted-foreground">
+              {shown.map((email) => <span key={email} className="truncate" onPointerEnter={titleWhileCut}>{email}</span>)}
+              {more > 0 && <span>{t('agreements.requests.recipientsMore', { count: more })}</span>}
+            </div>
           );
         },
       },
@@ -296,11 +299,10 @@ export default function AgreementRequestsTable({
     return needle === '' || [templateLabel(row), row.label, orgNames[row.orgId]].some((text) => text?.toLowerCase().includes(needle));
   }, [templateLabel, orgNames]);
 
-  const { requestClose, discardDialog } = useDiscardGuard({ dirty: voidReason.trim() !== '', busy: voidBusy, onClose: () => setVoiding(null) });
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: voiding !== null && voidReason.trim() !== '', busy: voidBusy, onClose: () => setVoiding(null) });
 
   return (
     <>
-      {list.staleNotice}
       <ObjectList<AgreementRequestRow, never>
         listId={lockedContractId ? 'agreement-requests-contract' : lockedOrgId ? 'agreement-requests-org' : 'agreement-requests'}
         hashPrefix={lockedOrgId || lockedContractId ? 'agreements' : undefined}
@@ -316,9 +318,7 @@ export default function AgreementRequestsTable({
         rowSelection={false}
         actions={actions}
         toolbar={(bar) => (
-          <div className="flex min-w-0 grow basis-64 items-center rounded-lg max-sm:flex-col max-sm:items-stretch sm:max-w-md border bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring">
-            <SearchBox value={bar.search} onChange={bar.setSearch} scope={t('agreements.requests.search')} wait={false} testId="agreement-requests-filter-search" />
-          </div>
+          <FilterBar state={bar} fields={[]} search={{ scope: t('agreements.requests.search'), wait: false }} testId="agreement-requests-filter" />
         )}
         states={{
           empty: (
@@ -372,6 +372,7 @@ export default function AgreementRequestsTable({
         onClose={requestClose}
         title={t('agreements.requests.void.title')}
         labelledBy="agreement-request-void-title"
+        describedBy="agreement-request-void-about"
         maxWidth="md"
         className="p-6"
       >
@@ -379,13 +380,24 @@ export default function AgreementRequestsTable({
           <h3 id="agreement-request-void-title" className="text-base font-semibold text-foreground">
             {t('agreements.requests.void.title')}
           </h3>
-          {voiding && (
-            <div className="mt-2" data-testid="agreement-request-void-name">
-              <p className="text-sm font-medium">{templateLabel(voiding)}</p>
-              {requestContext(voiding)}
-            </div>
-          )}
-          <p className="mt-2 text-sm text-muted-foreground">{t('agreements.requests.void.description')}</p>
+          {/* The focus starts in the field below: this is read out with the name of the window. */}
+          <div id="agreement-request-void-about">
+            {voiding && (
+              <div className="mt-2" data-testid="agreement-request-void-name">
+                <p className="text-sm font-medium">{templateLabel(voiding)}</p>
+                {requestContext(voiding)}
+              </div>
+            )}
+            <p className="mt-2 text-sm text-muted-foreground">{t('agreements.requests.void.description')}</p>
+            {voiding && voiding.recipients.length > 0 && (
+              <ul className="mt-1 list-disc pl-5 text-sm">
+                {voiding.recipients.slice(0, MAX_VOID_RECIPIENTS).map((email) => <li key={email} className="break-all">{email}</li>)}
+                {voiding.recipients.length > MAX_VOID_RECIPIENTS && (
+                  <li>{t('agreements.requests.recipientsMore', { count: voiding.recipients.length - MAX_VOID_RECIPIENTS })}</li>
+                )}
+              </ul>
+            )}
+          </div>
           <label className="mt-4 block">
             <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.requests.void.reasonLabel')}</span>
             <textarea
@@ -401,7 +413,7 @@ export default function AgreementRequestsTable({
           <div className="mt-6 flex justify-end gap-3">
             <button
               type="button"
-              onClick={() => setVoiding(null)}
+              onClick={requestClose}
               disabled={voidBusy}
               className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
             >

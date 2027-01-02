@@ -43,7 +43,7 @@ import OrgAiProcessingToggle from './OrgAiProcessingToggle';
 import OrgMlFeaturesCard from './OrgMlFeaturesCard';
 import OrgAiDataPolicyCard from './OrgAiDataPolicyCard';
 import { OrgApprovalSecurityTab } from './OrgApprovalSecurityTab';
-import OrgEventLogSettings from './OrgEventLogSettings';
+import OrgEventLogSettings, { type LogForwardingData } from './OrgEventLogSettings';
 import OrgModelDefaultsCard from './aiModels/OrgModelDefaultsCard';
 import OrgAiBudgetSettings from './OrgAiBudgetSettings';
 import OrgAiApprovalTimeoutCard from './OrgAiApprovalTimeoutCard';
@@ -66,6 +66,11 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import { usePageItemName } from '../layout/usePageItemName';
+import { EntityLink } from '../shared/EntityLink';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
+import AccessDenied from '../shared/AccessDenied';
+import { useOrgSettingsTabAccess } from './orgSettingsTabAccess';
+import PermissionFieldset, { ReadOnlyNote, ReadOnlySaidAbove, lockedFields, useMayChange, useMayChangeAgentRules, useMayChangeOrganization } from './PermissionFieldset';
 
 type TabKey =
   | 'general' | 'contacts' | 'domains' | 'branding' | 'portal' | 'notifications' | 'security'
@@ -263,6 +268,13 @@ export async function runOrgNameSave(
 
 export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPageProps) {
   usePageHistory();
+  // What the routes behind the cards ask for. The cards with a check of their own
+  // (model defaults, audit retention, remote access, billing …) are not listed.
+  const opens = useOpensRecords();
+  const mayChangeOrg = useMayChangeOrganization();
+  const mayWriteOrg = useMayChange('organizations', 'write');
+  const mayChangeAiPolicy = useMayChange('ai_agents', 'write');
+  const mayChangeAgentRules = useMayChangeAgentRules();
   const { t } = useTranslation('settings');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   // Seeded SSR-safe with the default tab; the hash is applied client-side in
@@ -276,6 +288,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     jwt.status === 'unresolved'
       ? 'unresolved'
       : jwt.claims.scope === 'partner' || jwt.claims.scope === 'system' ? 'allowed' : 'denied';
+
+  const tabAccess = useOrgSettingsTabAccess(activeTab);
 
   // The cards of the open tab that hold unsaved edits, by name.
   const [dirtyCards, setDirtyCards] = useState<ReadonlySet<string>>(NO_CARDS);
@@ -304,6 +318,10 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   const [effectiveNotifications, setEffectiveNotifications] = useState<NonNullable<OrgDetails['settings']>['notifications']>(undefined);
   const [effectiveDefaults, setEffectiveDefaults] = useState<Record<string, unknown> | undefined>(undefined);
   const [effectiveSecurity, setEffectiveSecurity] = useState<Record<string, unknown> | undefined>(undefined);
+  // Unset while it is being read; only an answer that was read makes it true.
+  // A later read that fails keeps what is known.
+  const [partnerSettingsRead, setPartnerSettingsRead] = useState<boolean>();
+  const [effectiveEventLogs, setEffectiveEventLogs] = useState<Partial<LogForwardingData> | undefined>(undefined);
   // #6475: the resolved interactive AI-approval timeout (org override, else
   // partner default, else product default), for OrgAiApprovalTimeoutCard's
   // "Inherit (…)" label. Null while unresolved (not yet fetched, or an older
@@ -312,6 +330,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   const [aiApprovalTimeout, setAiApprovalTimeout] = useState<ResolvedAiApprovalTimeout | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  // The organization whose settings were refused.
+  const [deniedOrgId, setDeniedOrgId] = useState<string | null>(null);
   const [copiedOrgId, setCopiedOrgId] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [savingName, setSavingName] = useState(false);
@@ -387,6 +407,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
 
   const { currentOrgId, organizations } = useOrgStore();
   const effectiveOrgId = propOrgId || currentOrgId;
+  const shownOrgId = useRef(effectiveOrgId);
+  shownOrgId.current = effectiveOrgId;
 
   // Two settings tabs moved onto the organization record: contracts to its
   // Contracts & Billing tab (#5075 W03) and contacts to its Contacts tab
@@ -428,12 +450,20 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     }
 
     try {
-      if (!silent) setLoading(true);
+      if (!silent) {
+        setLoading(true);
+        setDeniedOrgId(null);
+      }
       setError(undefined);
+      setPartnerSettingsRead(known => known || undefined);
       const response = await fetchWithAuth(`/orgs/organizations/${effectiveOrgId}`);
       if (!response.ok) {
         if (response.status === 401) {
           void navigateTo('/login', { replace: true });
+          return;
+        }
+        if (response.status === 403 && !silent) {
+          if (shownOrgId.current === effectiveOrgId) setDeniedOrgId(effectiveOrgId);
           return;
         }
         throw new Error(stableT('orgSettingsPage.errors.fetchDetails'));
@@ -457,6 +487,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         setEffectiveDefaults(effData.effective?.defaults);
         setEffectiveNotifications(effData.effective?.notifications);
         setEffectiveSecurity(effData.effective?.security);
+        setEffectiveEventLogs(effData.effective?.eventLogs);
+        setPartnerSettingsRead(true);
         setAiApprovalTimeout(effData.aiApprovalTimeout ?? null);
         // Issue #2124: pins are inherit-with-override, NOT enforced-locked (see the
         // assertNotLocked exemption in the org PATCH), so since #9762 they are
@@ -507,6 +539,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     } catch (err) {
       setError(err instanceof Error ? err.message : stableT('orgSettingsPage.errors.generic'));
     } finally {
+      // Refused, timed out or unreadable: whatever ended the read, it was not read.
+      setPartnerSettingsRead(known => known ?? false);
       setLoading(false);
     }
   }, [effectiveOrgId, stableT]);
@@ -680,8 +714,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     }
     // Nothing can actually be saved on an archived org (see isArchived above),
     // so never let a child editor's edits show a false "unsaved changes" pill.
-    // Approval Security is the partner's rule, not this org's: it does save here.
-    if (isArchived && card !== 'approval-security') return;
+    if (isArchived) return;
     if (dirty === true) reportedCards.current.add(card);
     else editCounts.current.set(card, editCount(card) + 1);
     setDirtyCards(prev => (prev.has(card) ? prev : new Set(prev).add(card)));
@@ -697,6 +730,11 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         </div>
       </div>
     );
+  }
+
+  if (deniedOrgId !== null && deniedOrgId === effectiveOrgId) {
+    const ofCustomer = jwt.status === 'resolved' && jwt.claims.scope === 'organization';
+    return <AccessDenied testId="org-settings-denied" message={ofCustomer ? t('orgSettingsPage.errors.providerOnly') : undefined} />;
   }
 
   // No organization selected
@@ -735,6 +773,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
       case 'branding':
         return (
           <OrgBrandingEditor
+            allowed={mayChangeOrg}
             organizationName={displayOrg.name}
             orgId={effectiveOrgId}
             legacyLogoUrl={orgDetails?.settings?.branding?.logoUrl}
@@ -770,18 +809,20 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               onSaving={() => markSaving('sign-in')}
               onSave={() => markSaved('sign-in')}
             />
-            <OrgPortalUsersEditor orgId={effectiveOrgId} />
+            <OrgPortalUsersEditor orgId={effectiveOrgId} onDirty={handleDirty('portal-users')} />
           </>
         ) : null;
       case 'notifications':
         return (
-          <OrgNotificationSettings
-            notifications={orgDetails?.settings?.notifications}
-            onDirty={handleDirty('notifications')}
-            onSave={(changes) => handleSaveSettings('notifications', changes)}
-            locked={locked}
-            effective={effectiveNotifications}
-          />
+          <PermissionFieldset allowed={mayChangeOrg}>
+            <OrgNotificationSettings
+              notifications={orgDetails?.settings?.notifications}
+              onDirty={handleDirty('notifications')}
+              onSave={(changes) => handleSaveSettings('notifications', changes)}
+              locked={locked}
+              effective={effectiveNotifications}
+            />
+          </PermissionFieldset>
         );
       case 'security':
         return (
@@ -808,11 +849,13 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
                 of the surrounding form's dirty/save cycle, so consent is never
                 flipped as a side effect of saving an unrelated field. */}
             <div className="mt-4">
-              <OrgAiProcessingToggle
-                orgId={effectiveOrgId}
-                value={orgDetails?.aiExternalProcessing ?? false}
-                onSaved={() => void fetchOrgDetails({ silent: true })}
-              />
+              <PermissionFieldset allowed={mayChangeOrg}>
+                <OrgAiProcessingToggle
+                  orgId={effectiveOrgId}
+                  value={orgDetails?.aiExternalProcessing ?? false}
+                  onSaved={() => void fetchOrgDetails({ silent: true })}
+                />
+              </PermissionFieldset>
             </div>
             {/* Caller verification (#6354): tighten-only override of the
                 partner baseline; self-saving, hidden unless the flag is on. */}
@@ -820,17 +863,13 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               <CallerVerificationPolicyForm
                 owner={{ ownerScope: 'organization', orgId: effectiveOrgId }}
                 onDirty={handleDirty('caller-verification')}
+                readOnly={!mayWriteOrg}
               />
             </div>
           </>
         );
       case 'approval-security':
-        return (
-          <OrgApprovalSecurityTab
-            onDirty={handleDirty('approval-security')}
-            canOpenPartnerSettings={domainsAccess === 'allowed'}
-          />
-        );
+        return <OrgApprovalSecurityTab canOpenPartnerSettings={domainsAccess === 'allowed'} />;
       case 'ai':
         // Most of these cards save themselves. Their onDirty also says when a
         // card is clean again, so none can strand the page as unsaved (#3432).
@@ -838,34 +877,45 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
           <>
             {/* AI model registry W04 (#7602): org override of the partner's per-feature model defaults (tighten-only). */}
             <OrgModelDefaultsCard orgId={effectiveOrgId} onDirty={handleDirty('ai-models')} />
-            <OrgAiBudgetSettings orgId={effectiveOrgId} onDirty={handleDirty('ai-budget')} />
+            <PermissionFieldset allowed={mayWriteOrg}>
+              <OrgAiBudgetSettings orgId={effectiveOrgId} onDirty={handleDirty('ai-budget')} />
+            </PermissionFieldset>
             {/* Approval mode: stored with the budget fields (PUT /ai/budget)
                 but not a budget, so it renders as its own card ahead of the
                 approval timeout. */}
-            <OrgAiBudgetSettings orgId={effectiveOrgId} section="approvals" onDirty={handleDirty('ai-approval-mode')} />
+            <PermissionFieldset allowed={mayWriteOrg}>
+              <OrgAiBudgetSettings orgId={effectiveOrgId} section="approvals" onDirty={handleDirty('ai-approval-mode')} />
+            </PermissionFieldset>
             {/* #6475 — a separate card, not folded into OrgAiBudgetSettings:
                 that one saves through PUT /ai/budget with different
                 semantics (its own lock model). This goes through the page's
                 section save instead. */}
-            <OrgAiApprovalTimeoutCard
-              initialData={orgDetails?.settings?.aiApprovals}
-              effective={aiApprovalTimeout}
-              onSave={(changes) => void handleSaveSettings('aiApprovals', changes)}
-              onDirty={handleDirty('aiApprovals')}
-            />
+            <PermissionFieldset allowed={mayChangeOrg}>
+              <OrgAiApprovalTimeoutCard
+                initialData={orgDetails?.settings?.aiApprovals}
+                effective={aiApprovalTimeout}
+                onSave={(changes) => void handleSaveSettings('aiApprovals', changes)}
+                onDirty={handleDirty('aiApprovals')}
+              />
+            </PermissionFieldset>
             {/* A choice saves at once, so there is no unsaved state. Home for the org-level ML override; the
                 partner default lives on Partner settings → AI Features. */}
-            <OrgMlFeaturesCard
-              orgId={effectiveOrgId}
-              settings={(orgDetails?.settings ?? {}) as Record<string, unknown>}
-              onSave={(changes) => handleSaveSettings('ml', changes)}
-            />
-            <OrgAiDataPolicyCard orgId={effectiveOrgId} />
+            <PermissionFieldset allowed={mayChangeOrg}>
+              <OrgMlFeaturesCard
+                orgId={effectiveOrgId}
+                settings={(orgDetails?.settings ?? {}) as Record<string, unknown>}
+                onSave={(changes) => handleSaveSettings('ml', changes)}
+              />
+            </PermissionFieldset>
+            <PermissionFieldset allowed={mayChangeAiPolicy}>
+              <OrgAiDataPolicyCard orgId={effectiveOrgId} onDirty={handleDirty('ai-data-policy')} />
+            </PermissionFieldset>
           </>
         );
       case 'event-logs':
         return (
           <OrgEventLogSettings
+            allowed={mayChangeAgentRules}
             orgId={effectiveOrgId}
             onDirty={handleDirty('event-logs')}
             onSaving={() => markSaving('event-logs')}
@@ -874,6 +924,11 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               void fetchOrgDetails({ silent: true });
             }}
             locked={locked}
+            effective={effectiveEventLogs}
+            partnerUnread={!partnerSettingsRead}
+            partnerLoading={partnerSettingsRead === undefined}
+            onRetryPartner={() => void fetchOrgDetails({ silent: true })}
+            canOpenPartnerSettings={domainsAccess === 'allowed'}
           />
         );
       case 'audit-retention':
@@ -934,14 +989,14 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
       default:
         return (
           <div className="space-y-6">
-            <section className="rounded-lg border bg-card p-6 shadow-xs">
+            <section className={`rounded-lg border bg-card p-6 shadow-xs ${lockedFields(mayChangeOrg)}`}>
               <div className="space-y-2">
                 <h2 className="text-lg font-semibold">{t('orgSettingsPage.overview.title')}</h2>
                 <p className="text-sm text-muted-foreground">
                   {t('orgSettingsPage.overview.description')}
                 </p>
               </div>
-              <dl className="mt-6 grid gap-4 text-sm sm:grid-cols-2">
+              <dl className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-4 text-sm sm:grid-cols-2">
                 <div className="rounded-md border bg-muted/40 p-4">
                   <dt className="text-xs uppercase text-muted-foreground">{t('orgSettingsPage.overview.organizationName')}</dt>
                   <dd className="mt-2 flex items-center gap-2">
@@ -957,7 +1012,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
                           void handleSaveName();
                         }
                       }}
-                      disabled={isArchived}
+                      disabled={isArchived || !mayChangeOrg}
                       className="min-w-0 flex-1 rounded-md border bg-background px-3 py-1.5 text-base font-semibold focus:outline-hidden focus:ring-2 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
                       placeholder={t('orgSettingsPage.overview.organizationName')}
                       aria-label={t('orgSettingsPage.overview.organizationName')}
@@ -966,7 +1021,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
                       type="button"
                       data-testid="org-name-save"
                       onClick={() => void handleSaveName()}
-                      disabled={isArchived || savingName || !nameDraft.trim() || nameDraft.trim() === orgDetails?.name}
+                      disabled={isArchived || !mayChangeOrg || savingName || !nameDraft.trim() || nameDraft.trim() === orgDetails?.name}
                       className="inline-flex items-center rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {savingName ? t('common:states.saving') : t('orgSettingsPage.actions.save')}
@@ -994,7 +1049,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
                       data-testid="org-type-select"
                       value={typeDraft}
                       onChange={(e) => setTypeDraft(e.target.value)}
-                      disabled={isArchived}
+                      disabled={isArchived || !mayChangeOrg}
                       className="min-w-0 flex-1 rounded-md border bg-background px-3 py-1.5 text-base font-semibold focus:outline-hidden focus:ring-2 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
                       aria-label={t('orgSettingsPage.overview.organizationType')}
                     >
@@ -1005,7 +1060,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
                       type="button"
                       data-testid="org-type-save"
                       onClick={() => void handleSaveType()}
-                      disabled={isArchived || savingType || typeDraft === (orgDetails?.type ?? 'customer')}
+                      disabled={isArchived || !mayChangeOrg || savingType || typeDraft === (orgDetails?.type ?? 'customer')}
                       className="inline-flex items-center rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {savingType ? t('common:states.saving') : t('orgSettingsPage.actions.save')}
@@ -1059,19 +1114,21 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
                 </div>
               </dl>
             </section>
-            <OrgDefaultsEditor
-              organizationName={displayOrg.name}
-              organizationId={effectiveOrgId ?? undefined}
-              defaults={orgDetails?.settings?.defaults}
-              onDirty={handleDirty('defaults')}
-              onSave={(changes) => handleSaveSettings('defaults', changes)}
-              pinnableVersions={pinnableVersions}
-              partnerPins={partnerPins}
-              locked={locked}
-              partnerMaxEnrollmentTtlMinutes={partnerMaxEnrollmentTtl}
-              inheritedEnrollment={inheritedEnrollment}
-              effectiveDefaults={effectiveDefaults}
-            />
+            <PermissionFieldset allowed={mayChangeOrg} note={false}>
+              <OrgDefaultsEditor
+                organizationName={displayOrg.name}
+                organizationId={effectiveOrgId ?? undefined}
+                defaults={orgDetails?.settings?.defaults}
+                onDirty={handleDirty('defaults')}
+                onSave={(changes) => handleSaveSettings('defaults', changes)}
+                pinnableVersions={pinnableVersions}
+                partnerPins={partnerPins}
+                locked={locked}
+                partnerMaxEnrollmentTtlMinutes={partnerMaxEnrollmentTtl}
+                inheritedEnrollment={inheritedEnrollment}
+                effectiveDefaults={effectiveDefaults}
+              />
+            </PermissionFieldset>
           </div>
         );
     }
@@ -1086,7 +1143,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
             <span>/</span>
             <a href="/organizations" className="hover:text-foreground">{t('orgSettingsPage.breadcrumbs.organizations')}</a>
             <span>/</span>
-            <span className="text-foreground">{displayOrg.name}</span>
+            <EntityLink kind="org" id={opens.org ? displayOrg.id : ''} name={displayOrg.name} className="text-xs" />
           </nav>
           <a href="/organizations" className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
             <ArrowLeft className="h-4 w-4" />
@@ -1161,11 +1218,13 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         </div>
       )}
 
+      {tabAccess.readOnly && <div data-testid="org-settings-read-only"><ReadOnlyNote allowed={false} className="" /></div>}
+
       <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
         <SettingsSectionNav
           groups={TAB_GROUPS.map(group => ({
             label: t(/* i18n-dynamic */ group.label),
-            items: group.items.filter(item => item.key !== 'domains' || domainsAccess === 'allowed').map(item => ({
+            items: group.items.filter(item => !tabAccess.hides(item.key) && (item.key !== 'domains' || domainsAccess === 'allowed')).map(item => ({
               ...item,
               href: item.key === 'contacts' ? `/organizations/${effectiveOrgId}#contacts` : undefined,
               label: t(/* i18n-dynamic */ item.label),
@@ -1179,7 +1238,9 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
           testIdPrefix="org-settings"
         />
 
-        <div className="min-w-0 space-y-6">{renderContent()}</div>
+        <div className="min-w-0 space-y-6" data-testid="org-settings-content">
+          <ReadOnlySaidAbove.Provider value={tabAccess.readOnly}>{tabAccess.instead ?? renderContent()}</ReadOnlySaidAbove.Provider>
+        </div>
       </div>
       <ConfirmDialog
         open={leavingTo !== null}

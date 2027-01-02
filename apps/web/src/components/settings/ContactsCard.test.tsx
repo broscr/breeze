@@ -22,6 +22,8 @@ vi.mock('@/hooks/useScopeChange', () => ({ useScopeChange: (fn: () => void) => {
 
 const canMock = vi.fn((_resource: string, _action: string) => true);
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: canMock }) }));
+// The start form of a recipe asks for it.
+vi.mock('@/lib/siteLimit', () => ({ useSiteLimit: () => 'none' }));
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 const SITE_HQ = '22222222-2222-4222-8222-222222222222';
@@ -188,6 +190,10 @@ describe('ContactsCard filters', () => {
   it('sends siteId=none for the organization-level filter', async () => {
     mockApi();
     await renderCard();
+    // The words of a filter stand apart from its select.
+    for (const filter of ['site', 'role']) {
+      expect(screen.getByTestId(`org-contacts-filter-${filter}`).closest('label')).toHaveClass('flex', 'gap-x-2');
+    }
     fireEvent.change(screen.getByTestId('org-contacts-filter-site'), { target: { value: 'none' } });
     await waitFor(() => expect(listCalls().at(-1)).toContain('siteId=none'));
   });
@@ -818,6 +824,40 @@ describe('ContactsCard load failures', () => {
     fireEvent.click(screen.getByText('Try again'));
     await waitFor(() => expect(screen.getByTestId('org-contacts-table')).toBeInTheDocument());
     expect(listCalls().length).toBeGreaterThan(before);
+  });
+
+  /** The list is read once; every later read of it fails while `down`. */
+  function failAfterFirstRead() {
+    const state = { down: false };
+    mockApi();
+    const served = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') { state.down = true; return jsonResponse({ success: true }); }
+      return state.down && url.startsWith(LIST_PREFIX) ? jsonResponse({ error: 'boom' }, 503) : served(url, init);
+    });
+    return state;
+  }
+
+  it('keeps the other contacts when they cannot be read again after a delete, and says so with a retry', async () => {
+    const state = failAfterFirstRead();
+    await renderCard();
+    await deleteContact('c-alan');
+    expect(await screen.findByTestId('org-contacts-load-error')).toHaveTextContent('This could not be refreshed. What is shown may be out of date.');
+    expect(screen.getByTestId('org-contacts-row-c-ada')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-contacts-row-c-alan')).toBeNull();
+    state.down = false;
+    fireEvent.click(screen.getByText('Try again'));
+    await waitFor(() => expect(screen.queryByTestId('org-contacts-load-error')).toBeNull());
+    expect(screen.getByTestId('org-contacts-row-c-ada')).toBeInTheDocument();
+  });
+
+  it('does not keep the rows of one filter as the answer to another', async () => {
+    const state = failAfterFirstRead();
+    await renderCard();
+    state.down = true;
+    fireEvent.change(screen.getByTestId('org-contacts-filter-role'), { target: { value: 'billing' } });
+    expect(await screen.findByTestId('org-contacts-load-error')).toHaveTextContent('Could not load the contacts');
+    expect(screen.queryByTestId('org-contacts-table')).toBeNull();
   });
 });
 

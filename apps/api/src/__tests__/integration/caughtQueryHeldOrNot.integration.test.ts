@@ -17,7 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { db, withDbAccessContext } from '../../db';
+import { db, withDbAccessContext, withDbTransaction } from '../../db';
 import { backupJobs, backupVerifications, deviceCommands, devices, mlFeedbackEvents, recoveryReadiness, sites } from '../../db/schema';
 import { isCriticalBackupDevice } from '../../routes/backup/criticality';
 import { verificationHealthStatus } from '../../routes/backup/verification';
@@ -35,6 +35,7 @@ import {
   timeoutStaleVerifications,
 } from '../../routes/backup/verificationScheduled';
 import { listBackupVerifications, persistVerificationToDb } from '../../routes/backup/verificationService';
+import { VERIFICATION_TIMEOUT_REASON_CODE } from '../../routes/backup/verificationTimeout';
 import type { BackupVerification, RecoveryReadiness } from '../../routes/backup/types';
 import { dispatchDeviceCommand } from '../../services/dispatchDeviceCommand';
 import { emitAlertStateFeedback } from '../../services/mlFeedbackEmitters';
@@ -241,10 +242,35 @@ describe('backup verification with a held context (real PostgreSQL)', () => {
     expect(await inHeldContext(t, () => listRecoveryReadiness(t.orgId, [t.siteId]))).toEqual([]);
   });
 
-  runDb('processBackupVerificationResult: failed command lookups fall back and keep the held commit', async () => {
+  // The agent keeps a result until the server has taken it. A swallowed failure
+  // acknowledges the result, and the check then ends as timed out.
+  const passed = { status: 'completed', stdout: JSON.stringify({ status: 'passed', filesVerified: 9, filesFailed: 0 }) };
+  runDb.each([
+    ['the lookup of the check', 'running', passed, () => failStatementsOn('backup_verifications')],
+    ['the write of its result', 'running', passed, () => failWritesOn('backup_verifications')],
+    ['the write of a result after a time-out', 'failed', passed, () => failWritesOn('backup_verifications')],
+    ['the write of a failed run', 'running', { status: 'failed', error: 'helper crashed' }, () => failWritesOn('backup_verifications')],
+  ] as const)('processBackupVerificationResult: when %s fails, the result is refused, keeps the held commit, and is stored when it comes again', async (_what, status, result, fail) => {
     const t = await tenant();
-    await failStatementsOn('backup_verifications');
-    await inHeldContext(t, () => processBackupVerificationResult(randomUUID(), { status: 'completed' }));
+    const commandId = randomUUID();
+    const row = await verificationRow(t);
+    await persistVerificationToDb({
+      ...row, status, filesVerified: 0, completedAt: null,
+      details: { commandId, ...(status === 'failed' ? { reasonCode: VERIFICATION_TIMEOUT_REASON_CODE } : {}) },
+    });
+    const stored = async () => (await getTestDb().select().from(backupVerifications).where(eq(backupVerifications.id, row.id)))[0]!;
+    // Both ways in run the handler like this, with the catch outside.
+    const answer = () => inHeldContext(t, () => withDbTransaction(() => processBackupVerificationResult(commandId, result)).then(() => 'taken', () => 'refused'));
+
+    await fail();
+    expect(await answer()).toBe('refused');
+    await clearStatementFaults();
+    expect(await stored()).toMatchObject({ status, filesVerified: 0 });
+
+    expect(await answer()).toBe('taken');
+    expect(await stored()).toMatchObject(result === passed
+      ? { status: 'passed', filesVerified: 9, details: { commandId } }
+      : { status: 'failed', details: { commandId, reason: 'helper crashed' } });
   });
 
   runDb('recomputeRecoveryReadinessForDevice: a failed verification read still scores and keeps the held commit', async () => {
@@ -266,7 +292,7 @@ describe('backup verification with a held context (real PostgreSQL)', () => {
     await inHeldContext(t, () => ensurePostBackupIntegrityChecks(t.orgId));
   });
 
-  runDb('timeoutStaleVerifications: a failed scan falls back and keeps the held commit', async () => {
+  runDb('timeoutStaleVerifications: a failed scan skips the pass and keeps the held commit', async () => {
     const t = await tenant();
     await failStatementsOn('backup_verifications');
     expect(await inHeldContext(t, () => timeoutStaleVerifications())).toBe(0);

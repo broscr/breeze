@@ -5,37 +5,12 @@
     "hoursAgo": "{{count}}h önce",
     "daysAgo": "{{count}}d önce"
   },
-  "alertCorrelationView": {
-    "tryAgain": "Tekrar deneyin",
-    "alertCorrelation": "Uyarı Korelasyonu",
-    "visualizeRelatedAlertsAndConfirmRootCause": "İlgili uyarıları görselleştirin ve temel neden zincirlerini onaylayın.",
-    "bulkAcknowledge": "Toplu onay",
-    "alertSelection": "Uyarı seçimi",
-    "autoLoadFromContext": "Bağlamdan otomatik yükleme",
-    "correlationSummary": "Korelasyon özeti",
-    "relatedAlerts": "İlgili uyarılar",
-    "rootCauseConfidence": "Temel neden güven",
-    "lastUpdate": "Son güncelleme",
-    "correlationDiagram": "Korelasyon diyagramı",
-    "rootCauseAlert": "Kök neden uyarısı",
-    "confidence": "% güven",
-    "noCorrelationsFoundForThisAlert": "Bu uyarı için korelasyon bulunamadı.",
-    "correlationList": "Korelasyon listesi",
-    "relatedAlert": "İlgili uyarı",
-    "type": "Tür",
-    "confidence2": "Güven",
-    "noCorrelationsFound": "Hiçbir korelasyon bulunamadı.",
-    "timelineView": "Zaman Çizelgesi görünümü",
-    "noTimelineEventsAvailable": "Zaman çizelgesi etkinliği mevcut değil.",
-    "noAlertSelected": "Uyarı seçilmedi",
-    "confidenceValue": "{{confidence}}% güven"
-  },
   "alertDetailPage": {
     "externalTickets": "Harici destek talepleri",
     "externalTicketsFailedToLoad": "Harici destek talepleri yüklenemedi.",
     "backToAlerts": "Uyarılara geri dön",
     "createTicket": "Bilet oluştur",
-    "acknowledge": "Teşekkür ederim",
+    "acknowledge": "Onayla",
     "resolve": "Çöz",
     "message": "Mesaj",
     "mlAnomalyEvidence": "ML Anomali Kanıtı",
@@ -82,6 +57,8 @@
     },
     "createPsaTicket": "PSA bileti oluştur",
     "psaTicketRequested": "PSA bileti istendi",
+    "psaTicketExists": "Bu uyarının zaten bir PSA bileti var: {{number}}.",
+    "psaTicketNotRequested": "Yeni bir PSA bileti istenmedi. Bu uyarı için önceki isteğin durumu: {{state}}.",
     "failedToCreatePsaTicket": "PSA bileti istenemedi",
     "lifecycleLine": {
       "text": "{{rearm}} · bekleme süresi {{minutes}} dk ({{source}})",
@@ -126,7 +103,7 @@
     "suppress": "Bastır",
     "dismiss": "Kapat",
     "markAsSeenStopsEscalationButKeeps": "Görüldüğü gibi işaretle — yükseltmeyi durdurur ancak uyarıyı etkin tutar",
-    "acknowledge": "Teşekkür ederim",
+    "acknowledge": "Onayla",
     "resolve": "Çöz",
     "unknownMetric": "Bilinmeyen Metrik",
     "severity": {
@@ -193,7 +170,7 @@
     "of": "arasında",
     "selected": "seçildi",
     "bulkActions": "Toplu İşlemler",
-    "acknowledge": "Teşekkür ederim",
+    "acknowledge": "Onayla",
     "resolve": "Çöz",
     "suppress": "Bastır",
     "dismissPermanently": "Kalıcı olarak kapat",
@@ -226,10 +203,11 @@
     "noiseCut": "· {{percent}}% gürültü kesintisi",
     "mlAnomalySummary": "ML anormalliği: {{metric}} · {{type}} · {{confidence}}",
     "metricFallback": "metrik",
-    "acknowledgeAlert": "Teşekkür: {{title}}",
+    "acknowledgeAlert": "Onayla: {{title}}",
     "resolveAlert": "Çöz: {{title}}",
     "suppressAlert": "Bastır: {{title}}",
     "createTicketFor": "Bilet oluştur: {{title}}",
+    "createPsaTicketFor": "PSA bileti oluştur: {{title}}",
     "dismissAlert": "Kapat: {{title}}",
     "severityLabel": {
       "critical": "Kritik",
@@ -470,7 +448,7 @@
     "feedbackFailed": "Geri bildirim kaydedilemedi",
     "feedbackBy": "Geri bildiren: {{name}}",
     "hideNoise": "Yapay zeka tarafından işaretlenen gürültüyü gizle",
-    "suggestionPending": "Yapay zeka bir eylem önerdi — Onaylar'da inceleyin",
+    "suggestionPending": "Yapay zeka bir eylem önerdi — Eylem Onayları'nda inceleyin",
     "none": "Henüz yapay zeka değerlendirmesi yok"
   },
   "alertsPage": {
@@ -531,7 +509,8 @@
     "deviceStatusUnavailable": "Cihaz durumunuz yüklenemedi. Yeniden denemek için sayfayı yenileyin.",
     "subtitle": "Cihazlarınız genelinde uyarıları izleyin. Eşikler <monitors>İzleyiciler</monitors> bölümünde tanımlanır; bunları müşterilere <policies>Yapılandırma Politikaları</policies> ile dağıtın.",
     "failedToFetchSummary": "Uyarı sayısı okunamadı.",
-    "dismissedAlertsAreHiddenWarranty": "Kapatılan uyarılar listeden çıkar ve yeniden etkinleştirilemez. Görmek için Duruma göre filtreleyin. Garanti süresinin dolması aynı bitiş tarihi için yeniden uyarı vermez; diğer uyarılar, koşulları tekrarlanırsa yeni uyarı olarak gelebilir."
+    "dismissedAlertsAreHiddenWarranty": "Kapatılan uyarılar listeden çıkar ve yeniden etkinleştirilemez. Görmek için Duruma göre filtreleyin. Garanti süresinin dolması aynı bitiş tarihi için yeniden uyarı vermez; diğer uyarılar, koşulları tekrarlanırsa yeni uyarı olarak gelebilir.",
+    "noDevicesAskAdministrator": "Henüz görebileceğiniz bir cihaz yok. Bir yöneticiden cihaz eklemesini isteyin."
   },
   "alertsSummary": {
     "vsYesterday": "ve dün:",
@@ -566,6 +545,7 @@
     "loading": "Teslimat ayarları yükleniyor…",
     "loadFailed": "Teslimat ayarları yüklenemedi.",
     "refreshFailed": "Teslimat ayarları yeniden okunamadı. Gördükleriniz güncel olmayabilir.",
+    "permissionMissing": "Bunu okuyabilirsiniz ancak değiştiremezsiniz. Uyarı teslimatını değiştirmek için uyarı yazma izni (alerts:write) gerekir.",
     "discardTitle": "Bu kanaldaki değişiklikler silinsin mi?",
     "discardMessage": "Girdikleriniz kaydedilmedi.",
     "discardConfirm": "Değişiklikleri sil",
@@ -590,6 +570,7 @@
     "routing": {
       "everythingElse": "Diğer her şey",
       "everythingElseHint": "Yukarıdaki hiçbir satırla eşleşmeyen her uyarıyı yakalar. Yalnızca gelen kutusu için kanalları boşaltın.",
+      "defaultNotShown": "Bu uyarıların nereye gittiğini yalnızca erişimi bazı sitelerle sınırlı olmayan kişiler görür.",
       "inboxOnly": "Yalnızca gelen kutusu",
       "deletedChannel": "Silinmiş kanal",
       "noLiveChannels": "Mevcut kanal yok",
@@ -610,6 +591,7 @@
       "editDefault": "\"Diğer her şey\" satırını düzenle",
       "priority": "Öncelik (düşük olan önce çalışır)",
       "leaveEmptyForAll": "Tümüyle eşleşmesi için boş bırakın",
+      "siteMissing": "Sitelerinizden en az birini seçin.",
       "defaultSaved": "\"Diğer her şey\" satırı kaydedildi",
       "failedToSaveDefault": "\"Diğer her şey\" satırı kaydedilemedi",
       "deleteConfirm": "\"{{name}}\" yönlendirme kuralı silinsin mi?",
@@ -628,6 +610,7 @@
       "occurrenceLimit": "Bir politika en fazla 50 bildirim gönderebilir.",
       "new": "Yeni yükseltme ilkesi",
       "edit": "Yükseltme ilkesini düzenle",
+      "view": "Yükseltme ilkesini görüntüle",
       "emptyTitle": "Henüz yükseltme ilkesi yok",
       "emptyDescription": "Bir ilke, uyarı onaylanmadığı sürece takip bildirimleri gönderir.",
       "steps": "Adımlar",
@@ -655,7 +638,14 @@
       "timesRange": "1–10 tekrar arasında bir tam sayı girin.",
       "targetRequired": "Her adım için en az bir kanal veya kullanıcı seçin.",
       "usersMissing": "Kullanıcı listesi henüz okunmadı.",
-      "stepsInvalid": "Kırmızı iletili adımları düzeltin: {{steps}}."
+      "stepsInvalid": "Kırmızı iletili adımları düzeltin: {{steps}}.",
+      "deletedChannelSteps_one": "Silinmiş kanal, adım: {{steps}}",
+      "deletedChannelSteps_other": "Silinmiş kanal, adımlar: {{steps}}"
+    },
+    "actions": {
+      "editNamed": "Düzenle: {{name}}",
+      "deleteNamed": "Sil: {{name}}",
+      "viewNamed": "Görüntüle: {{name}}"
     }
   },
   "correlatedAlertGroups": {
@@ -820,6 +810,7 @@
     "unknown": "Bilinmiyor"
   },
   "createTicketFromAlertDialog": {
+    "addAlertToExistingTicket": "Uyarıyı mevcut bir bilete ekle",
     "createTicketFromAlert": "Uyarıdan bilet oluştur",
     "close": "Kapat",
     "couldnTCheckForExistingTicketsOn": "Bu uyarıda mevcut biletler kontrol edilemedi; bir kopya zaten açık olabilir.",
@@ -830,7 +821,18 @@
     "ticketCreated": "Bilet oluşturuldu",
     "openTicketWarning": "Bu uyarının zaten açık bileti var {{ticket}}. Başka bir tane oluşturmaya izin verilir ancak çalışma çoğaltılabilir.",
     "creating": "Oluşturuluyor…",
-    "createTicket": "Bilet oluştur"
+    "createTicket": "Bilet oluştur",
+    "target": "İşin gideceği yer",
+    "targetNew": "Yeni bilet oluştur",
+    "targetExisting": "Mevcut bir bilete ekle",
+    "ticketsLoading": "Uyarının kuruluşu yükleniyor…",
+    "ticketsFailed": "Uyarının kuruluşu yüklenemedi, bu yüzden biletleri aranamıyor.",
+    "addToTicket": "Bilete ekle",
+    "adding": "Ekleniyor…",
+    "added": "Uyarı {{ticket}} biletine eklendi",
+    "addFailed": "Uyarı bilete eklenemedi.",
+    "alreadyLinked": "Uyarı zaten bu bilette.",
+    "chooseTicket": "Uyarının ekleneceği bilet"
   },
   "notificationChannelForm": {
     "channelName": "Kanal adı",
@@ -841,6 +843,8 @@
     "channelTypeLocked": "Bir kanalın türü değiştirilemez. Bunun yerine yeni bir kanal oluşturun.",
     "emailConfiguration": "E-posta Yapılandırması",
     "addRecipient": "Alıcı Ekle",
+    "recipientNumber": "Alıcı {{number}}",
+    "phoneNumber": "Telefon numarası {{number}}",
     "emailExampleCom": "e-posta@example.com",
     "slackConfiguration": "Slack Yapılandırma",
     "webhookUrl": "Web kancası URL'si",
@@ -963,7 +967,11 @@
       "phoneFormat": "Telefon numarası E.164 biçiminde olmalıdır (ör. +1234567890)",
       "allPhoneFormat": "Tüm SMS telefon numaraları E.164 biçimini kullanmalıdır (ör. +1234567890)",
       "fromPhoneFormat": "Gönderen numara E.164 biçiminde olmalıdır (ör. +1234567890)"
-    }
+    },
+    "headerNumber": "Başlık {{number}}",
+    "headerKeyNumber": "Başlık {{number}}: anahtar",
+    "headerValueNumber": "Başlık {{number}}: değer",
+    "removeNamed": "Kaldır: {{name}}"
   },
   "notificationChannelList": {
     "notificationChannels": "Bildirim Kanalları",
@@ -979,8 +987,8 @@
     "sms": "SMS",
     "pushover": "Pushover",
     "noNotificationChannelsFoundTryAdjustingYour": "Bildirim kanalı bulunamadı. Aramanızı veya filtrelerinizi ayarlamayı deneyin.",
-    "noChannelsYet": "Henüz bildirim kanalı yok. E-posta, Slack, Teams veya bir webhook’a uyarı göndermek için bir tane oluşturun.",
-    "partnerWideChannelReceivesAlertsFromEvery": "İş ortağı çapındaki kanal — her kuruluştan uyarı alır",
+    "noChannelsYet": "Henüz bildirim kanalı yok. E-posta, Slack, Teams veya bir webhook için bir tane oluşturun, ardından onu bir yönlendirme kuralında seçin.",
+    "partnerWideChannelReceivesAlertsFromEvery": "İş ortağı çapındaki kanal: her kuruluş onu kullanabilir. Bir yönlendirme kuralında veya “Diğer her şey” satırında seçildiğinde uyarı iletir.",
     "testing": "Test ediliyor...",
     "test": "Testi",
     "editChannel": "Kanalı düzenle",
@@ -1016,7 +1024,13 @@
       "sms": "SMS",
       "pushover": "Pushover"
     },
-    "typeLabel": "Tür"
+    "typeLabel": "Tür",
+    "testNamed": "Testi: {{name}}",
+    "testingNamed": "Test ediliyor: {{name}}",
+    "editNamed": "Düzenle: {{name}}",
+    "deleteNamed": "Sil: {{name}}",
+    "noAlertsYet": "Onu doğrudan seçen bir monitör dışında henüz uyarı almıyor: hiçbir etkin yönlendirme satırı onu seçmiyor. Breeze içindeki bildirimler yine de ulaşır.",
+    "goToRouting": "Yönlendirmeye git"
   },
   "notificationChannelsPage": {
     "loadingNotificationChannels": "Bildirim kanalları yükleniyor...",
@@ -1028,7 +1042,7 @@
     "notificationRoutingRules": "Bildirim Yönlendirme Kuralları",
     "routeAlertsToSpecificChannelsBasedOn": "Uyarıları önem derecesine göre belirli kanallara yönlendirin. İlk eşleşen kural kazanır.",
     "rule": "kuralı",
-    "newChannelsRequireRouting": "Yeni kanallar, bir yönlendirme kuralında veya “Diğer tümü” satırında seçilene kadar uyarı iletmez.",
+    "newChannelsRequireRouting": "Yeni kanallar, bir yönlendirme kuralında veya “Diğer her şey” satırında seçilene kadar uyarı iletmez.",
     "addRoutingRule": "Yönlendirme Kuralı Ekle",
     "partnerWideRuleRoutesAlertsFromEvery": "İş ortağı çapında kural — her kuruluştan gelen uyarıları yönlendirir",
     "disabled": "Devre Dışı",
@@ -1078,7 +1092,13 @@
     "deleteEmptiesRoutingRules_other": "{{count}} yönlendirme kuralını kanalsız bırakır: {{names}}",
     "deleteReducesRoutingRules_one": "Ayrıca {{count}} yönlendirme kuralından kaldırılır: {{names}}",
     "deleteReducesRoutingRules_other": "Ayrıca {{count}} yönlendirme kuralından kaldırılır: {{names}}",
-    "deleteRoutingImpactFailed": "Bu kanalı hangi yönlendirme kurallarının kullandığı kontrol edilemedi. Silmek bazı kuralları kanalsız bırakabilir.",
+    "deleteHiddenRules_one": "Göremediğiniz {{count}} yönlendirme kuralı bu kanalı kaybeder.",
+    "deleteHiddenRules_other": "Göremediğiniz {{count}} yönlendirme kuralı bu kanalı kaybeder.",
+    "deleteStopsPolicies_one": "{{count}} yükseltme ilkesi artık bu kanaldan bildirim göndermez: {{names}}",
+    "deleteStopsPolicies_other": "{{count}} yükseltme ilkesi artık bu kanaldan bildirim göndermez: {{names}}",
+    "deleteHiddenPolicies_one": "Göremediğiniz {{count}} yükseltme ilkesinde de kullanılıyor.",
+    "deleteHiddenPolicies_other": "Göremediğiniz {{count}} yükseltme ilkesinde de kullanılıyor.",
+    "deleteRoutingImpactFailed": "Bu kanalı hangi yönlendirme kurallarının ve yükseltme ilkelerinin kullandığı kontrol edilemedi. Silmek bazılarını kanalsız bırakabilir.",
     "editRoutingRule": "Yönlendirme Kuralını Düzenle",
     "newRoutingRule": "Yeni Yönlendirme Kuralı",
     "saveRule": "Kuralı Kaydet",
@@ -1147,5 +1167,14 @@
       "source_retired": "Monitör artık bu cihaz için geçerli değil.",
       "expired": "Uyarının süresi doldu."
     }
+  },
+  "monitorCoverage": {
+    "noneTitle": "Henüz hiçbir monitör bu cihazları izlemiyor",
+    "noneDescription": "Bir uyarı yalnızca bir monitör sorun bulduğunda görünür. İzlemeye başlamak için bir monitör ekleyin.",
+    "noneAskAdministrator": "Bir uyarı yalnızca bir monitör sorun bulduğunda görünür. Bir yöneticiden monitörleri ayarlamasını isteyin.",
+    "someTitle_one": "{{total}} kuruluştan {{without}} tanesinde monitör yok",
+    "someTitle_other": "{{total}} kuruluştan {{without}} tanesinde monitör yok",
+    "someDescription": "Etkin uyarı yok. Hiçbir monitörün izlemediği cihazlar uyarı oluşturmaz.",
+    "unknown": "Bu cihazların tümünü bir monitörün izleyip izlemediği bilinmiyor."
   }
 }

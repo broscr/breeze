@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@/lib/i18n';
 const api = vi.hoisted(() => ({ getTrustPage: vi.fn(), getTrustControls: vi.fn(), publishTrustPage: vi.fn(), unpublishTrustPage: vi.fn(), updateTrustPage: vi.fn(), updateTrustDocuments: vi.fn(), setPartnerHome: vi.fn(), createPreviewToken: vi.fn(), trustPublicUrl: (p: string) => `https://breeze.test${p}` }));
 vi.mock('@/lib/api/trustPage', () => api);
@@ -109,6 +109,13 @@ describe('TrustCenterTab', () => {
     fireEvent.click(screen.getByTestId('trust-publish-confirm'));
     await waitFor(() => expect(api.publishTrustPage).toHaveBeenLastCalledWith(orgFetch, 'o1', { expectedRevision: 4, expectedTemplateRevision: null }));
   });
+  /** An edit to the documents list: an untouched one has nothing to save. */
+  const touch = async () => {
+    fireEvent.change(await screen.findByTestId('trust-doc-visibility-d-pol'), { target: { value: 'gated' } });
+    fireEvent.click(screen.getByTestId('trust-doc-reconfirm-d-pol'));
+    fireEvent.click(screen.getByTestId('trust-doc-disclosure-checkbox'));
+    fireEvent.click(screen.getByTestId('trust-doc-disclosure-confirm'));
+  };
   it('passes the page publication revision to the documents section (#9087)', async () => {
     api.getTrustPage.mockResolvedValue({
       ...state({ publicationRevision: 7 }),
@@ -116,12 +123,13 @@ describe('TrustCenterTab', () => {
     });
     api.updateTrustDocuments.mockResolvedValue(new Response(JSON.stringify({ data: { documents: [], publicationRevision: 8 } }), { status: 200 }));
     render(<TrustCenterTab orgId="o1" orgFetch={orgFetch} />);
-    fireEvent.click(await screen.findByTestId('trust-docs-save'));
+    await touch();
+    fireEvent.click(screen.getByTestId('trust-docs-save'));
     await waitFor(() => expect(api.updateTrustDocuments).toHaveBeenCalledWith(orgFetch, 'o1', [
-      { documentId: 'd-pol', visibility: 'public', disclosureConfirmed: true },
+      { documentId: 'd-pol', visibility: 'gated', disclosureConfirmed: true },
     ], 7));
   });
-  it('a documents 409 reloads the page, and the retry sends the refreshed revision (#9087)', async () => {
+  it('a documents 409 reads the page again and sends the list with the refreshed revision (#9087)', async () => {
     const docs = [{ documentId: 'd-pol', visibility: 'public', disclosureConfirmedAt: '2026-10-01T00:00:00Z', sortOrder: 0, title: 'Security policy', category: 'policy', contentType: 'application/pdf', byteSize: 1, supersededByDocumentId: null, deleted: false }];
     api.getTrustPage
       .mockResolvedValueOnce({ ...state({ publicationRevision: 7 }), documents: docs })
@@ -130,9 +138,7 @@ describe('TrustCenterTab', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'stale', code: 'REVISION_MISMATCH' }), { status: 409 }))
       .mockResolvedValue(new Response(JSON.stringify({ data: { documents: [], publicationRevision: 9 } }), { status: 200 }));
     render(<TrustCenterTab orgId="o1" orgFetch={orgFetch} />);
-    fireEvent.click(await screen.findByTestId('trust-docs-save'));
-    await waitFor(() => expect(api.getTrustPage).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByTestId('trust-docs-save')).toBeEnabled());
+    await touch();
     fireEvent.click(screen.getByTestId('trust-docs-save'));
     await waitFor(() => expect(api.updateTrustDocuments).toHaveBeenLastCalledWith(orgFetch, 'o1', expect.any(Array), 8));
   });
@@ -152,5 +158,92 @@ describe('TrustCenterTab', () => {
     expect(screen.queryByTestId('trust-publish-dialog')).toBeNull();
     expect(screen.queryByTestId('trust-unpublish-confirm')).toBeNull();
     for (const k of ['publishTrustPage', 'unpublishTrustPage', 'createPreviewToken', 'setPartnerHome']) expect(api[k as 'publishTrustPage']).not.toHaveBeenCalled();
+  });
+});
+
+describe('TrustCenterTab: text typed in a section', () => {
+  const ok = (page: unknown) => new Response(JSON.stringify({ data: { page } }), { status: 200 });
+  const type = (value: string) => fireEvent.change(screen.getByTestId('trust-content-contact'), { target: { value } });
+  beforeEach(() => { vi.clearAllMocks(); perms.canWrite = true; api.getTrustControls.mockResolvedValue(controls); });
+
+  it('stays when the page cannot be read again after another section saved; the person is told and can try again', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    api.getTrustPage.mockResolvedValueOnce(state()).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(state({ showPercentages: true, publicationRevision: 4 }));
+    api.updateTrustPage.mockResolvedValue(ok({ ...state().page, showPercentages: true, publicationRevision: 4 }));
+    render(<TrustCenterTab orgId="o1" orgFetch={orgFetch} />);
+    await screen.findByTestId('trust-content-contact');
+    type('mine@example.com');
+    fireEvent.click(screen.getByTestId('trust-toggle-showPercentages'));
+    expect(await screen.findByTestId('trust-reread-error')).toBeInTheDocument();
+    expect(screen.getByTestId('trust-content-contact')).toHaveValue('mine@example.com');
+    fireEvent.click(screen.getByTestId('trust-reread-retry'));
+    await waitFor(() => expect(screen.queryByTestId('trust-reread-error')).toBeNull());
+    expect(screen.getByTestId('trust-content-contact')).toHaveValue('mine@example.com');
+    err.mockRestore();
+  });
+
+  it('is saved with the new revision after a publish, and the page is read again before the sections get it', async () => {
+    api.getTrustPage.mockResolvedValueOnce(state({ isPartnerHome: true }))
+      .mockResolvedValue(state({ isPartnerHome: true, publishedAt: '2026-10-01T00:00:00Z', websiteUrl: 'https://theirs.example.com', publicationRevision: 5 }));
+    api.publishTrustPage.mockResolvedValue(new Response(JSON.stringify({ data: { page: state({ isPartnerHome: true, publishedAt: '2026-10-01T00:00:00Z', publicationRevision: 5 }).page, snapshotId: 's' } }), { status: 200 }));
+    api.updateTrustPage.mockResolvedValue(ok({ ...state({ isPartnerHome: true, securityContactEmail: 'mine@example.com' }).page, publicationRevision: 6 }));
+    render(<TrustCenterTab orgId="o1" orgFetch={orgFetch} />);
+    await screen.findByTestId('trust-content-contact');
+    type('mine@example.com');
+    fireEvent.click(screen.getByTestId('trust-publish'));
+    fireEvent.click(screen.getByTestId('trust-publish-confirm'));
+    await waitFor(() => expect(screen.getByTestId('trust-content-website')).toHaveValue('https://theirs.example.com'));
+    fireEvent.click(screen.getByTestId('trust-content-save'));
+    await waitFor(() => expect(api.updateTrustPage).toHaveBeenCalledWith(orgFetch, 'o1', { securityContactEmail: 'mine@example.com', expectedRevision: 5 }));
+  });
+});
+
+describe('TrustCenterTab: the focus after "Try again"', () => {
+  let err: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    vi.clearAllMocks(); perms.canWrite = true; api.getTrustControls.mockResolvedValue(controls);
+    err = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => err.mockRestore());
+  const press = async (id: string) => {
+    const button = await screen.findByTestId(id);
+    button.focus();
+    fireEvent.click(button);
+  };
+
+  it('goes to the first heading when the page loads', async () => {
+    api.getTrustPage.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(state());
+    render(<TrustCenterTab orgId="o1" orgFetch={orgFetch} />);
+    await press('trust-retry');
+    await screen.findByTestId('trust-center-tab');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole('heading')[0]));
+  });
+
+  it('comes back to "Try again" when it fails again; meanwhile the page says that it loads', async () => {
+    let fail: (e: Error) => void = () => {};
+    api.getTrustPage.mockRejectedValueOnce(new Error('offline'))
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+    render(<TrustCenterTab orgId="o1" orgFetch={orgFetch} />);
+    await press('trust-retry');
+    expect(await screen.findByTestId('trust-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('trust-retry')).toBeNull();
+    await act(async () => { fail(new Error('offline')); });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('trust-retry')));
+    expect(api.getTrustPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not lost either above sections that stay, and a second press asks nothing twice', async () => {
+    let answer: (v: unknown) => void = () => {};
+    api.getTrustPage.mockResolvedValueOnce(state()).mockRejectedValueOnce(new Error('offline'))
+      .mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    api.updateTrustPage.mockResolvedValue(new Response(JSON.stringify({ data: { page: { ...state().page, showPercentages: true, publicationRevision: 4 } } }), { status: 200 }));
+    render(<TrustCenterTab orgId="o1" orgFetch={orgFetch} />);
+    fireEvent.click(await screen.findByTestId('trust-toggle-showPercentages'));
+    await press('trust-reread-retry');
+    fireEvent.click(screen.getByTestId('trust-reread-retry'));
+    expect(api.getTrustPage).toHaveBeenCalledTimes(3);
+    await act(async () => { answer(state({ showPercentages: true, publicationRevision: 4 })); });
+    await waitFor(() => expect(screen.queryByTestId('trust-reread-error')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole('heading')[0]));
   });
 });

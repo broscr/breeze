@@ -20,6 +20,7 @@ function setup(overrides: Partial<Draft> = {}, propOverrides: Partial<Parameters
     agents: [] as AiAgentDto[],
     orgId: 'org-1',
     showOwnerScope: false,
+    mayCreateForAll: true,
     partnerBaselineKinds: new Set<string>(),
     actSupported: true,
     actAck: false,
@@ -55,6 +56,16 @@ describe('PurposeStep — Fleet Designer (W01)', () => {
     expect(screen.getByTestId('ai-agent-mode-shadow')).not.toBeDisabled();
   });
 
+  // The two statements differ: one delivers designs, the other works on devices without anybody watching.
+  it.each([
+    ['designer', 'triage', true], ['triage', 'designer', true], ['triage', 'patch', false],
+  ] as const)('from %s to %s: the other statement has to be acknowledged again: %s', (from, to, again) => {
+    const { onActAckChange } = setup({ kind: from, mode: 'act' }, { actAck: true });
+    fireEvent.click(screen.getByTestId(`ai-agent-kind-card-${to}`));
+    if (again) expect(onActAckChange).toHaveBeenCalledWith(false);
+    else expect(onActAckChange).not.toHaveBeenCalled();
+  });
+
   // #6214: a designer that lands on off sends the operator straight back to
   // the Fleet Design page to discover the agent is "turned off".
   it('patches mode to act when switching to designer (from shadow or off)', () => {
@@ -73,6 +84,62 @@ describe('PurposeStep — Fleet Designer (W01)', () => {
     const { patch } = setup({ kind: 'triage', mode: 'shadow', ownerScope: 'partner' });
     fireEvent.click(screen.getByTestId('ai-agent-kind-card-patch'));
     expect(patch).toHaveBeenCalledWith({ kind: 'patch' });
+  });
+});
+
+describe('PurposeStep — "Applies to" keeps the chosen kind (#16060)', () => {
+  const taken = (kind: string, ownerScope: 'partner' | 'organization') =>
+    ({ id: `${ownerScope}-${kind}`, kind, ownerScope, orgId: ownerScope === 'organization' ? 'org-1' : null }) as unknown as AiAgentDto;
+
+  it.each([
+    ['organization', 'partner', 'ai-agent-owner-org'],
+    ['partner', 'organization', 'ai-agent-owner-partner'],
+  ] as const)('keeps a kind that is free for the %s', (ownerScope, from, radio) => {
+    const { patch } = setup({ kind: 'helpdesk', ownerScope: from }, { showOwnerScope: true });
+    fireEvent.click(screen.getByTestId(radio));
+    expect(patch).toHaveBeenCalledWith({ ownerScope });
+    expect(screen.getByTestId('ai-agent-kind-replaced')).toBeEmptyDOMElement();
+  });
+
+  it('changes a kind the new owner already has, and says so until a kind is picked', () => {
+    const { patch } = setup(
+      { kind: 'helpdesk', ownerScope: 'partner' },
+      { showOwnerScope: true, agents: [taken('helpdesk', 'organization')] },
+    );
+    fireEvent.click(screen.getByTestId('ai-agent-owner-org'));
+    expect(patch).toHaveBeenCalledWith({ ownerScope: 'organization', kind: 'triage' });
+    expect(screen.getByTestId('ai-agent-kind-replaced')).toHaveTextContent('Help desk is not available for this owner.');
+    fireEvent.click(screen.getByTestId('ai-agent-kind-card-patch'));
+    expect(screen.getByTestId('ai-agent-kind-replaced')).toBeEmptyDOMElement();
+  });
+
+  it('moves the mode too when the replacement has no shadow mode', () => {
+    const { patch } = setup(
+      { kind: 'helpdesk', mode: 'shadow', ownerScope: 'partner' },
+      { showOwnerScope: true, agents: (['triage', 'patch', 'helpdesk'] as const).map((kind) => taken(kind, 'organization')) },
+    );
+    fireEvent.click(screen.getByTestId('ai-agent-owner-org'));
+    expect(patch).toHaveBeenCalledWith({ ownerScope: 'organization', kind: 'designer', mode: 'act' });
+  });
+});
+
+describe('PurposeStep — "This organization only"', () => {
+  it('is locked without an organization, and says beside it what to do first', () => {
+    const { patch } = setup({ ownerScope: 'partner' }, { showOwnerScope: true, orgId: null });
+    const choice = screen.getByTestId('ai-agent-owner-org');
+    expect(choice).toBeDisabled();
+    expect(choice).toHaveAccessibleDescription('Choose an organization in the header first.');
+    // Said once: not in the name as well.
+    expect(choice).toHaveAccessibleName('This organization only');
+    choice.click();
+    expect(patch).not.toHaveBeenCalledWith(expect.objectContaining({ ownerScope: 'organization' }));
+  });
+
+  it('is open with an organization, without the line', () => {
+    const { patch } = setup({ ownerScope: 'partner' }, { showOwnerScope: true, orgId: 'org-1' });
+    fireEvent.click(screen.getByTestId('ai-agent-owner-org'));
+    expect(patch).toHaveBeenCalledWith(expect.objectContaining({ ownerScope: 'organization' }));
+    expect(screen.queryByTestId('ai-agent-owner-org-needs-org')).toBeNull();
   });
 });
 

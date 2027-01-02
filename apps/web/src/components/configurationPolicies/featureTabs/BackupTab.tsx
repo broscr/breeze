@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useId, useMemo, useRef } from "react";
 import {
   HardDrive,
   Plus,
@@ -14,6 +14,7 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { scheduledTimeOutsideWindow } from "./backupScheduleWindow";
 import { CommaListInput, NumberInput } from "./DraftInputs";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
@@ -632,6 +633,7 @@ export default function BackupTab({
   parentLink,
   orgId,
 }: FeatureTabProps) {
+  const fieldId = useId();
   useTranslation("policies");
   const scheduleOptions = createScheduleOptions();
   const retentionPresets = createRetentionPresets();
@@ -742,6 +744,22 @@ export default function BackupTab({
   const [advancedOpen, setAdvancedOpen] = useState(() =>
     hasAdvancedValues(settings),
   );
+
+  const scheduleId = useId();
+  const outsideWindow = scheduledTimeOutsideWindow(
+    settings.scheduleTime,
+    settings.backupWindowStart,
+    settings.backupWindowEnd,
+  );
+  const outsideWindowText =
+    outsideWindow &&
+    i18n.t(
+      "policies:configurationPolicies.featureTabs.backupTab.timeOutsideWindow",
+      outsideWindow,
+    );
+  const outsideWindowDescription = outsideWindow
+    ? `${scheduleId}-outside`
+    : undefined;
 
   // Backup mode and targets
   const [backupMode, setBackupMode] = useState<string>(
@@ -1919,12 +1937,13 @@ export default function BackupTab({
                 )}
               </p>
               <div>
-                <label className="text-sm font-medium text-foreground">
+                <label htmlFor={`${fieldId}-backupType2`} className="text-sm font-medium text-foreground">
                   {i18n.t(
                     "policies:configurationPolicies.featureTabs.backupTab.backupType2",
                   )}
                 </label>
                 <select
+                  id={`${fieldId}-backupType2`}
                   value={(targets.backupType as string) ?? "full"}
                   onChange={(e) =>
                     setTargets({ ...targets, backupType: e.target.value })
@@ -2009,7 +2028,7 @@ export default function BackupTab({
                           className="flex flex-col gap-1.5 rounded-md border border-muted p-3 text-left transition hover:border-primary/40 hover:bg-primary/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <span className="flex items-center gap-2 text-sm font-medium">
-                            <Icon className="h-4 w-4 text-muted-foreground" />
+                            <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
                             {preset.title}
                           </span>
                           <span className="text-xs text-muted-foreground">
@@ -2071,6 +2090,9 @@ export default function BackupTab({
                     }
                     pendingValue={pendingPath}
                     onPendingChange={setPendingPath}
+                    inputLabel={i18n.t(
+                      "policies:configurationPolicies.featureTabs.backupTab.backupPaths",
+                    )}
                     placeholder={i18n.t(
                       "policies:configurationPolicies.featureTabs.backupTab.cUsersOrHomeOrEtc",
                     )}
@@ -2163,6 +2185,9 @@ export default function BackupTab({
                         settings.excludePatterns.filter((p) => p !== v),
                       )
                     }
+                    inputLabel={i18n.t(
+                      "policies:configurationPolicies.featureTabs.backupTab.exclusionPatterns",
+                    )}
                     placeholder={i18n.t(
                       "policies:configurationPolicies.featureTabs.backupTab.tmpOrLogs",
                     )}
@@ -2281,12 +2306,13 @@ export default function BackupTab({
             </h4>
             <div className="mt-2 grid gap-4 sm:grid-cols-3">
               <div>
-                <label className="text-xs text-muted-foreground">
+                <label htmlFor={`${fieldId}-frequency`} className="text-xs text-muted-foreground">
                   {i18n.t(
                     "policies:configurationPolicies.featureTabs.backupTab.frequency",
                   )}
                 </label>
                 <select
+                  id={`${fieldId}-frequency`}
                   value={settings.scheduleFrequency}
                   onChange={(e) =>
                     update(
@@ -2304,12 +2330,17 @@ export default function BackupTab({
                 </select>
               </div>
               <div>
-                <label className="text-xs text-muted-foreground">
+                <label
+                  htmlFor={`${scheduleId}-time`}
+                  className="text-xs text-muted-foreground"
+                >
                   {i18n.t(
                     "policies:configurationPolicies.featureTabs.backupTab.time",
                   )}
                 </label>
                 <input
+                  id={`${scheduleId}-time`}
+                  aria-describedby={outsideWindowDescription}
                   type="time"
                   value={settings.scheduleTime}
                   onChange={(e) => update("scheduleTime", e.target.value)}
@@ -2318,12 +2349,13 @@ export default function BackupTab({
               </div>
               {settings.scheduleFrequency === "weekly" && (
                 <div>
-                  <label className="text-xs text-muted-foreground">
+                  <label htmlFor={`${fieldId}-dayOfWeek`} className="text-xs text-muted-foreground">
                     {i18n.t(
                       "policies:configurationPolicies.featureTabs.backupTab.dayOfWeek",
                     )}
                   </label>
                   <select
+                    id={`${fieldId}-dayOfWeek`}
                     value={settings.scheduleDayOfWeek}
                     onChange={(e) =>
                       update("scheduleDayOfWeek", Number(e.target.value))
@@ -2358,6 +2390,17 @@ export default function BackupTab({
             <p className="mt-2 text-xs text-muted-foreground">
               {scheduleDescription(settings)}
             </p>
+            {/* Always there, so that a screen reader hears the warning when it comes. */}
+            <div role="status" data-testid="backup-window-status">
+              {outsideWindowText && (
+                <p
+                  id={outsideWindowDescription}
+                  className="mt-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
+                >
+                  {outsideWindowText}
+                </p>
+              )}
+            </div>
           </div>
 
           <div>
@@ -2548,12 +2591,13 @@ export default function BackupTab({
                       />
                     </div>
                     <div>
-                      <label className="text-xs text-muted-foreground">
+                      <label htmlFor={`${fieldId}-weeklyBackupDay`} className="text-xs text-muted-foreground">
                         {i18n.t(
                           "policies:configurationPolicies.featureTabs.backupTab.weeklyBackupDay",
                         )}
                       </label>
                       <select
+                        id={`${fieldId}-weeklyBackupDay`}
                         // Unset shows Sunday, which is what computeGfsTags in
                         // apps/api/src/jobs/backupRetention.ts uses. The
                         // display is all: it stays unset on save until changed.
@@ -2597,12 +2641,17 @@ export default function BackupTab({
                   </p>
                   <div className="mt-3 grid gap-4 sm:grid-cols-2">
                     <div>
-                      <label className="text-xs text-muted-foreground">
+                      <label
+                        htmlFor={`${scheduleId}-startTime`}
+                        className="text-xs text-muted-foreground"
+                      >
                         {i18n.t(
                           "policies:configurationPolicies.featureTabs.backupTab.startTime",
                         )}
                       </label>
                       <input
+                        id={`${scheduleId}-startTime`}
+                        aria-describedby={outsideWindowDescription}
                         type="time"
                         value={settings.backupWindowStart}
                         onChange={(e) =>
@@ -2612,12 +2661,17 @@ export default function BackupTab({
                       />
                     </div>
                     <div>
-                      <label className="text-xs text-muted-foreground">
+                      <label
+                        htmlFor={`${scheduleId}-endTime`}
+                        className="text-xs text-muted-foreground"
+                      >
                         {i18n.t(
                           "policies:configurationPolicies.featureTabs.backupTab.endTime",
                         )}
                       </label>
                       <input
+                        id={`${scheduleId}-endTime`}
+                        aria-describedby={outsideWindowDescription}
                         type="time"
                         value={settings.backupWindowEnd}
                         onChange={(e) =>
@@ -2627,6 +2681,14 @@ export default function BackupTab({
                       />
                     </div>
                   </div>
+                  {outsideWindowText && (
+                    <p
+                      data-testid="backup-window-warning"
+                      className="mt-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
+                    >
+                      {outsideWindowText}
+                    </p>
+                  )}
                 </div>
               </div>
             )}
@@ -2699,12 +2761,13 @@ export default function BackupTab({
           />
           {settings.legalHoldEnabled && (
             <div>
-              <label className="text-xs text-muted-foreground">
+              <label htmlFor={`${fieldId}-legalHoldReason`} className="text-xs text-muted-foreground">
                 {i18n.t(
                   "policies:configurationPolicies.featureTabs.backupTab.legalHoldReason",
                 )}
               </label>
               <input
+                id={`${fieldId}-legalHoldReason`}
                 value={settings.legalHoldReason}
                 onChange={(e) => update("legalHoldReason", e.target.value)}
                 placeholder={i18n.t(
@@ -2770,12 +2833,13 @@ export default function BackupTab({
                 )}
               </div>
             )}
-            <label className="text-xs text-muted-foreground">
+            <label htmlFor={`${fieldId}-immutability`} className="text-xs text-muted-foreground">
               {i18n.t(
                 "policies:configurationPolicies.featureTabs.backupTab.immutability",
               )}
             </label>
             <select
+              id={`${fieldId}-immutability`}
               value={settings.immutabilityMode}
               onChange={(e) =>
                 update("immutabilityMode", e.target.value as ImmutabilityMode)

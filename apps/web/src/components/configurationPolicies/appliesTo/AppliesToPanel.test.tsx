@@ -572,3 +572,26 @@ describe('activation mode never sticks (review round)', () => {
     await waitFor(() => expect(screen.getByTestId('config-policy-activation-activate')).toBeEnabled());
   });
 });
+
+describe('AppliesToPanel: beforeApply (#3381)', () => {
+  const writes = () => applyCalls().filter((c) => !JSON.parse(String((c[1] as RequestInit).body)).dryRun);
+
+  it.each([
+    [false, 0],
+    [true, 1],
+  ])('answering %s leaves %i writes', async (go, count) => {
+    const beforeApply = vi.fn(async () => go);
+    renderPanel({ beforeApply });
+    await addSite();
+    await waitFor(() => expect(screen.getByTestId('applies-to-apply')).toHaveTextContent('5'));
+    fireEvent.click(screen.getByTestId('applies-to-apply'));
+    await waitFor(() => expect(beforeApply).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(writes()).toHaveLength(count));
+  });
+});
+
+it('leaves the title to the window, and keeps the name of the group for a screen reader', async () => {
+  renderPanel({ owner: { kind: 'msp' } });
+  const group = await screen.findByRole('group', { name: 'Applies to' });
+  expect(group.querySelector('legend')).toHaveClass('sr-only');
+});

@@ -15,6 +15,9 @@ const cents = (s: string | null | undefined) => Math.round(num(s) * 100);
 // status missing here is invisible rather than loud — keep it exhaustive.
 export const QUOTE_STATUSES: readonly QuoteStatus[] = ['draft', 'sent', 'viewed', 'accepted', 'declined', 'expired', 'converted', 'superseded'];
 
+/** The status filter: the stored statuses, and `awaiting`, the quotes behind the "Out for signature" figure. */
+export const QUOTE_FILTER_STATUSES: readonly string[] = [...QUOTE_STATUSES, 'awaiting'];
+
 export const quoteStatusLabel = (t: TFunction<'billing'>, status: string): string => t(/* i18n-dynamic */ `billing:quotes.status.${status}`);
 
 /** A quote where its name stands alone: a draft without a number by the start of its id, so that two can be told apart. */
@@ -22,7 +25,7 @@ export const quoteName = (t: TFunction<'billing'>, quote: Pick<Quote, 'id' | 'qu
   quote.quoteNumber ?? `${t('billing:quotes.page.table.draftQuote')} ${quote.id.slice(0, 8)}`;
 
 export function quoteFilterFields(t: TFunction<'billing'>): FilterFieldDefinition[] {
-  return [statusField(QUOTE_STATUSES, (status) => quoteStatusLabel(t, status), t('common:labels.status'), t('billing:quotes.page.title'))];
+  return [statusField(QUOTE_FILTER_STATUSES, (status) => (status === 'awaiting' ? t('billing:quotes.page.stats.outForSignature') : quoteStatusLabel(t, status)), t('common:labels.status'), t('billing:quotes.page.title'))];
 }
 
 export const QUOTE_COLUMNS = ['number', 'organization', 'status', 'total', 'created'];
@@ -36,8 +39,8 @@ export const QUOTE_SORTS: readonly string[] = ['created', 'total'];
 function depositBadge(q: Quote, t: TFunction<'billing'>): { label: string; className: string } | null {
   if (q.status === 'converted' && q.invoiceDepositDue != null) {
     return cents(q.invoiceAmountPaid) >= cents(q.invoiceDepositDue)
-      ? { label: t('billing:quotes.page.deposit.paid'), className: 'bg-success/10 text-success' }
-      : { label: t('billing:quotes.page.deposit.unpaid'), className: 'bg-warning/10 text-warning' };
+      ? { label: t('billing:quotes.page.deposit.paid'), className: 'bg-success/10 text-success-ink' }
+      : { label: t('billing:quotes.page.deposit.unpaid'), className: 'bg-warning/10 text-warning-ink' };
   }
   return (q.depositType ?? 'none') === 'none' ? null : { label: t('billing:quotes.page.deposit.deposit'), className: 'bg-muted text-muted-foreground' };
 }
@@ -80,7 +83,8 @@ export function quoteColumns(t: TFunction<'billing'>, orgName: (id: string) => s
     },
     {
       id: 'organization', label: t('common:labels.organization'), available: () => showOrg,
-      cell: (quote) => <EntityLink kind="org" id={quote.orgId} name={orgName(quote.orgId)} tone="muted" />,
+      // As in contractColumns: a long name takes no place from the other columns.
+      cell: (quote) => <div className="sm:max-w-48 2xl:max-w-sm"><EntityLink kind="org" id={quote.orgId} name={orgName(quote.orgId)} tone="muted" /></div>,
     },
     {
       id: 'status', label: t('common:labels.status'), card: 'subtitle',

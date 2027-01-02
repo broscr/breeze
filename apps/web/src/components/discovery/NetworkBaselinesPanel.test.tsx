@@ -143,7 +143,8 @@ describe('baselines that could not be read', () => {
     panel();
     await screen.findAllByText('192.0.2.0/24');
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    expect(await screen.findByTestId('baselines-load-error')).toBeInTheDocument();
+    expect(await screen.findByTestId('network-baselines-stale-retry')).toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.getAllByText('192.0.2.0/24')).not.toHaveLength(0);
   });
 
@@ -164,4 +165,15 @@ describe('baselines that could not be read', () => {
     );
     await waitFor(() => expect(screen.queryByText('192.0.2.0/24')).toBeNull());
   });
+});
+
+it('a site whose name the person may not see is said to be unknown, without its id', async () => {
+  routeFetch({ status: 200, payload: { success: true } });
+  const { container } = render(<NetworkBaselinesPanel currentOrgId="org-1" currentSiteId={null} siteOptions={[{ id: 'site-2', name: 'Branch' }]} />);
+  expect((await screen.findAllByText('Unknown site')).length).toBeGreaterThan(0);
+  const table = container.querySelector('table')!;
+  expect(table).not.toBeNull();
+  expect(table.textContent).not.toContain('site-1');
+  // No link either: it leads to a page that is refused, and its address is the id.
+  expect(table.querySelector('a[href*="site-1"]')).toBeNull();
 });

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AnomalyEpisodeCard from './AnomalyEpisodeCard';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { i18n, loadLocale } from '@/lib/i18n';
 import type { MetricAnomalyEpisodeDto } from '@breeze/shared';
 
 const showToast = vi.fn();
@@ -10,6 +11,11 @@ vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
   useAuthStore: (select: (state: { user: { canManagePartnerWide: boolean } }) => unknown) => select({ user: { canManagePartnerWide: true } }),
+}));
+// A person who may change the device; what a reader sees is in the *.readers.test.tsx files.
+vi.mock('@/lib/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/permissions')>()),
+  usePermissions: () => ({ permissions: [{ resource: '*', action: '*' }], can: () => true }),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: (input: unknown) => showToast(input) }));
 
@@ -62,6 +68,25 @@ describe('AnomalyEpisodeCard', () => {
     expect(screen.getByTestId('anomaly-episode-chip-ongoing')).toBeTruthy();
   });
 
+  it('names the kind in the language of the page, and an unknown kind as it is, with spaces', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      const card = (anomalyType: string) => <AnomalyEpisodeCard deviceId="dev-1" episode={baseEpisode({ anomalyType })} onChanged={vi.fn()} />;
+      const { rerender } = render(card('spike'));
+      expect(await screen.findByText('Spitze')).toBeInTheDocument();
+      rerender(card('memory_growth'));
+      expect(screen.getByText('steigende Speichernutzung')).toBeInTheDocument();
+      rerender(card('fan_speed_odd'));
+      expect(screen.getByText('fan speed odd')).toBeInTheDocument();
+      // A word that every object knows is no kind either.
+      rerender(card('constructor'));
+      expect(screen.getByText('constructor')).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
   it('shows a recurrence chip when recurrenceCount >= 1', async () => {
     render(<AnomalyEpisodeCard deviceId="dev-1" episode={baseEpisode({ recurrenceCount: 2 })} onChanged={vi.fn()} />);
     expect(await screen.findByText('3rd time in 7 days')).toBeTruthy();
@@ -99,7 +124,7 @@ describe('AnomalyEpisodeCard', () => {
     });
 
     render(<AnomalyEpisodeCard deviceId="dev-1" episode={baseEpisode()} onChanged={onChanged} onStale={onStale} />);
-    fireEvent.click(await screen.findByRole('button', { name: /^resolve$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^resolve:/i }));
 
     await waitFor(() => expect(onStale).toHaveBeenCalledTimes(1));
     expect(onChanged).not.toHaveBeenCalled();
@@ -146,7 +171,7 @@ describe('AnomalyEpisodeCard', () => {
       />,
     );
     expect(await screen.findByRole('button', { name: /stop snoozing/i })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^dismiss for 7 days$/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^dismiss for 7 days/i })).toBeNull();
     expect(screen.getByText(/Dismissed/)).toBeTruthy();
   });
 

@@ -50,7 +50,7 @@
       "deleteConfirm": "Delete {{formatted}} monitors? Their alert rules and response automations are removed too.",
       "deleteConfirm_one": "Delete {{formatted}} monitor? Its alert rule and response automation are removed too.",
       "deleteConfirm_other": "Delete {{formatted}} monitors? Their alert rules and response automations are removed too.",
-      "disableTitle_one": "Disable this monitor?",
+      "disableTitle_one": "Disable monitor {{name}}?",
       "disableTitle_other": "Disable {{formatted}} monitors?",
       "disableMessage": "A disabled monitor raises no alerts until it is enabled again.",
       "attached_one": "{{formatted}} of them is attached to configuration policies: its alerts stop on the devices of those policies.",
@@ -62,10 +62,14 @@
     "builtInHint": "Provisioned by Breeze. Edit thresholds, disable it, or delete it — it will not come back.",
     "recommended": {
       "title": "Recommended",
-      "description": "Attach the built-in monitors to a configuration policy."
+      "description": "Attach the built-in monitors to a configuration policy.",
+      "notAttachedFor": "Not attached for: {{names}}",
+      "notAttachedForMore_one": "Not attached for: {{names}} and {{formatted}} more",
+      "notAttachedForMore_other": "Not attached for: {{names}} and {{formatted}} more"
     },
     "attachedOne_one": "It is attached to {{formatted}} configuration policy: its alerts stop on the devices of that policy.",
     "attachedOne_other": "It is attached to {{formatted}} configuration policies: its alerts stop on the devices of those policies.",
+    "attachedUnknown": "It could not be checked how many configuration policies it is attached to: its alerts stop on the devices of each of them.",
     "readOnly": "You do not have permission to change monitors.",
     "attachedOne": "It is attached to {{formatted}} configuration policies: its alerts stop on the devices of those policies."
   },
@@ -241,6 +245,7 @@
       "site": "Site",
       "noSite": "No site",
       "sitesFailed": "Could not load sites.",
+      "noSiteToTest": "You have no site in this organization, so there is no alert to test.",
       "manage": "Manage delivery",
       "draft": "Preview uses the current editor values.",
       "skipped": "Skipped {{name}}: {{reason}}",
@@ -286,8 +291,7 @@
     },
     "load": {
       "notFound": "This monitor was not found. It may have been deleted.",
-      "noAccess": "You do not have access to this monitor.",
-      "reloadFailed": "The monitor could not be loaded again. Your changes are still in the form."
+      "noAccess": "You do not have access to this monitor."
     },
     "pickers": {
       "scriptsFailed": "The scripts could not be loaded.",
@@ -505,7 +509,10 @@
       "loadPolicies": "Couldn't load configuration policies."
     },
     "partnerWideGroups": "All orgs (partner-wide)",
-    "organizationGroups": "Organization groups"
+    "organizationGroups": "Organization groups",
+    "inactiveOption": "{{name}} ({{owner}}, inactive)",
+    "inactivePolicy": "This configuration policy is inactive. Nothing is watched until it is active.",
+    "openPolicy": "Open the configuration policy"
   },
   "policyTab": {
     "title": "Monitors",
@@ -534,6 +541,8 @@
     "title": "Legacy alert rules",
     "description": "Standalone alert rules that are not managed by a monitor. Convert them to get responses, delivery and escalation in one place.",
     "empty": "No standalone alert rules need conversion.",
+    "object": "legacy alert rules",
+    "searchScope": "Search alert rules by name, template or organization",
     "columns": {
       "name": "Name",
       "template": "Template",
@@ -548,6 +557,8 @@
       "device": "Device"
     },
     "convert": "Convert to monitor",
+    "convertNamed": "Convert to monitor: {{name}}",
+    "partnerWideLocked": "This rule applies to every organization. Only a person with access to all of them can convert it.",
     "converted": "Converted",
     "notConvertible": "This rule's conditions cannot be expressed as a single monitor.",
     "systemManaged": "System-managed rule. Breeze raises this alert itself, so there is nothing to convert.",
@@ -557,9 +568,17 @@
     },
     "truncated": "Not every rule is listed. Convert the rules shown here, then open this list again to see the rest."
   },
+  "ruleLists": {
+    "filterNotHere": "This list can only be filtered by one severity and one status at a time.",
+    "cut": "Not every built-in alert is listed. Select an organization to see all of its own.",
+    "noneInPart": "None of the rules that were read match. Not every rule was read.",
+    "sortCut": "Only a part of the rules was read, so they cannot be sorted."
+  },
   "builtInRules": {
     "title": "Built-in alerts",
     "description": "Alerts Breeze raises itself. Switch one off to stop that alert for its organization; alerts already open stay open until you resolve them.",
+    "object": "built-in alerts",
+    "searchScope": "Search built-in alerts by name or organization",
     "columns": {
       "name": "Name",
       "organization": "Organization",
@@ -581,7 +600,7 @@
     "title": "Devices",
     "count": "Devices ({{formatted}})",
     "countAtLeast": "Devices ({{formatted}} or more)",
-    "limit": "This list may not be complete: it holds at most {{formatted}} devices, and the monitor can cover more. The numbers here are of the listed devices only.",
+    "limit": "This list may not be complete: at most {{formatted}} devices are checked for a monitor, and there are more that it can cover. The numbers here are of the listed devices only.",
     "unavailable": "Removed or not available",
     "unavailableTitle": "Removed or not available ({{formatted}})",
     "unavailableHint": "The monitor still has a state for these devices. No action can be run on them.",
@@ -592,6 +611,7 @@
       "source": "Source policy"
     },
     "empty": "No devices are covered by this monitor yet.",
+    "noneOfFirst": "None of the first {{formatted}} devices is covered by this monitor. There are more devices that were not checked.",
     "openPolicy": "Open policy",
     "errors": {
       "fetch": "Failed to load devices"
@@ -647,6 +667,12 @@
         "failed": "Failed",
         "skippedPaused": "Skipped (responses paused)",
         "skippedNoResponse": "Skipped (no response configured)"
+      },
+      "columns": {
+        "startedAt": "Start",
+        "endReason": "End",
+        "response": "Response",
+        "alert": "Alert"
       }
     }
   },

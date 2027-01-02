@@ -44,7 +44,8 @@
       "title": "Analytik",
       "trend": {
         "operationalHealth": "Betriebszustand",
-        "weekOf": "Woche vom {{date}}"
+        "weekOf": "Woche vom {{date}}",
+        "weeklyEnrollments": "Registrierungen pro Woche"
       },
       "widgets": {
         "alertTable": {
@@ -143,7 +144,7 @@
         "cpuUtilization": "CPU Auslastung",
         "diskUsage": "Festplattennutzung",
         "memoryUtilization": "Arbeitsspeicherauslastung",
-        "networkThroughput": "Netzwerkdurchsatz, nur eingehend"
+        "networkThroughput": "Netzwerkdurchsatz, nur eingehend (Byte/s)"
       },
       "metricTypes": {
         "performance": "Leistung"
@@ -253,30 +254,6 @@
     }
   },
   "reports": {
-    "dashboardWidgets": {
-      "accessDenied": "Sie sind nicht berechtigt, diese Dashboard-Daten anzuzeigen.",
-      "activeAlerts": "Aktive Warnungen",
-      "averages": "Durchschnittswerte",
-      "complianceScore": "Compliance-Score",
-      "cpu": "CPU",
-      "criticalCount": "{{count}} kritisch",
-      "disk": "Festplatte",
-      "errors": {
-        "loadDashboardData": "Das Laden der Dashboard-Daten ist fehlgeschlagen"
-      },
-      "issueCount": "{{count}} Problem",
-      "issueCount_one": "{{count}} Problem",
-      "issueCount_other": "{{count}} Probleme",
-      "lastUpdated": "Letzte Aktualisierung: {{time}}",
-      "memory": "Arbeitsspeicher",
-      "onlinePercent": "{{percent}} online",
-      "refresh": "Aktualisieren",
-      "retry": "Versuchen Sie es noch einmal",
-      "topCpuUsage": "Höchste CPU-Auslastung",
-      "topDiskUsage": "Höchste Festplattenauslastung",
-      "topMemoryUsage": "Höchste Arbeitsspeicherauslastung",
-      "totalDevices": "Gesamtzahl der Geräte"
-    },
     "postureOptions": {
       "requireBackupCoverage": "Backup-Abdeckung voraussetzen",
       "requireBackupCoverageHelp": "Wenn Backups optional sind, bleiben sie als neutrale Nachweise sichtbar und erzeugen keine Empfehlung.",
@@ -815,6 +792,7 @@
         "businessEmailOnly": "Geschäftsberichte werden nur an die unten stehenden E-Mail-Adressen zugestellt. Organisationskontakte können nicht hinzugefügt werden.",
         "partnerOwnedEmailOnly": "Dieser Bericht umfasst alle Organisationen und wird daher nur an die unten stehenden E-Mail-Adressen zugestellt. Organisationskontakte können nicht hinzugefügt werden.",
         "oneTimeNotEmailed": "Einmalige Berichte werden nicht per E-Mail versendet. Wählen Sie einen wiederkehrenden Zeitplan, um diesen Bericht an Kontakte zu senden.",
+        "emailAddress": "E-Mail-Adresse",
         "emailAddresses": "E-Mail-Adressen"
       },
       "reportTypes": {
@@ -1528,7 +1506,9 @@
       "otherOrgs": "weitere Organisationen"
     },
     "reportExport": {
-      "deviceGroups": "Gerätegruppen: {{names}}"
+      "deviceGroups": "Gerätegruppen: {{names}}",
+      "noData": "Keine Daten zum Exportieren",
+      "slaSummaryUnreadable": "Dieser Bericht hat keine lesbare Zusammenfassung, daher können seine SLA-Verstöße nicht exportiert werden."
     }
   }
 }

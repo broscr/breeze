@@ -9,9 +9,12 @@ import { showToast } from '@/components/shared/Toast';
 import MaturityBadge from '@/components/shared/MaturityBadge';
 import { downloadArtifact } from '@/lib/downloadArtifact';
 import { formatCurrency } from '@/lib/i18n/format';
+import { formatBytes } from '@/lib/utils';
 import type { ChatRunProgressEntry, ChatRunState } from '@/stores/processStreamEvent';
 import { ApprovalReauthEntry } from '../approvals/ApprovalReauthField';
 import { useApprovalReauth } from '../approvals/useApprovalReauth';
+import { useKeptFocus } from '../backup/useKeptFocus';
+import { borrow } from '../shared/states/StateRegion';
 
 /** Poll cadence, matching the run detail page's DETAIL_POLL_INTERVAL_MS. */
 const POLL_INTERVAL_MS = 5_000;
@@ -143,12 +146,6 @@ function isSettled(status: string | undefined): boolean {
 
 function isTerminal(status: string): boolean {
   return TERMINAL_BY_STATUS[status as AiAgentRunStatus] === true;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 /**
@@ -321,12 +318,24 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
     (i): i is PolledIntent & { id: string } => i.status === 'pending_approval' && typeof i.id === 'string',
   );
 
+  const cardTitle = t('aiRunCard.title');
   // A step that left the pending list (decided anywhere, expired) takes its
   // typed re-auth and error with it.
   const pendingIdsKey = pendingIntents.map((i) => i.id).join(',');
   const { retain: retainReauth } = reauth;
+  const cardRef = useRef<HTMLDivElement>(null);
+  const { hold, land } = useKeptFocus();
+  const decidedStep = useRef('');
   useEffect(() => {
     const live = pendingIdsKey ? pendingIdsKey.split(',') : [];
+    if (decidedStep.current && !live.includes(decidedStep.current)) {
+      decidedStep.current = '';
+      // To the card, not to the next step: a second Enter would decide that one unread.
+      land(() => {
+        if (cardRef.current) borrow(cardRef.current, { tabindex: '-1', role: 'group', 'aria-label': cardTitle });
+        return cardRef.current;
+      });
+    }
     retainReauth(live);
     setStepErrors((cur) => {
       const stale = Object.keys(cur).filter((id) => !live.includes(id));
@@ -349,13 +358,30 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
       return { ...cur, [id]: message };
     });
 
-  const decide = async (intent: PolledIntent & { id: string }, decision: 'approve' | 'deny') => {
+  // A step that asks for the password takes the person to its field once it is
+  // drawn, unless they went on to another control while the answer was away.
+  const fieldWanted = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const button = fieldWanted.current;
+    fieldWanted.current = null;
+    // Safari gives a pressed button no focus: then it is on what stands around it.
+    if (!button || !document.activeElement?.contains(button)) return;
+    button.closest('li')?.querySelector('input')?.focus();
+  }, [stepErrors]);
+  const askReauth = (id: string, button: HTMLElement) => {
+    fieldWanted.current = button;
+    setStepError(id, reauth.message('reauthRequired'));
+  };
+
+  const decide = async (intent: PolledIntent & { id: string }, decision: 'approve' | 'deny', button: HTMLElement) => {
     const requestId = intent.approvalRequestId;
     if (!requestId || decidingIds.has(intent.id)) return;
     if (decision === 'approve' && !reauth.ready(intent.id)) {
-      setStepError(intent.id, reauth.message('reauthRequired'));
+      askReauth(intent.id, button);
       return;
     }
+    hold(button);
+    decidedStep.current = intent.id;
     // Taken (and cleared) for this one approve; a deny never carries it.
     const secret = decision === 'approve' ? reauth.take(intent.id) : undefined;
     let secretSent = false;
@@ -383,10 +409,12 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
       if (copy) showToast({ type: 'error', message: t(/* i18n-dynamic */ copy) });
     } catch (err) {
       // #13279: the critical re-auth's own failures, in the inbox's copy, on
-      // the step itself (runAction has already toasted the server's refusal).
+      // the step itself (runAction has already toasted the server's refusal,
+      // except `reauth_required`: that is said at the field alone).
       const reauthKind = reauth.failure(intent.id, err, secret, secretSent);
       if (reauthKind) {
-        setStepError(intent.id, reauth.message(reauthKind));
+        if (reauthKind === 'reauthRequired') askReauth(intent.id, button);
+        else setStepError(intent.id, reauth.message(reauthKind));
         return;
       }
       // #13572: the request's target was removed (the 410, or the 409 once
@@ -457,6 +485,7 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
 
   return (
     <div
+      ref={cardRef}
       data-testid="ai-run-card"
       className="my-1 rounded-md border border-gray-200 bg-gray-50/50 p-3 dark:border-gray-700 dark:bg-gray-800/50"
     >
@@ -464,7 +493,7 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
         <StatusIcon
           className={`h-3.5 w-3.5 ${status === 'failed' ? 'text-red-600' : status === 'completed' ? 'text-green-600' : spinning ? 'animate-spin text-gray-500' : 'text-gray-500'}`}
         />
-        <span>{t('aiRunCard.title')}</span>
+        <span>{cardTitle}</span>
         <MaturityBadge feature="ai_analysis_runs" />
         {inChain && (
           <span data-testid="ai-run-card-step" className="text-muted-foreground">
@@ -543,22 +572,29 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
                 />
               )}
               {intent.approvalRequestId ? (
-                <div className="mt-1.5 flex gap-1.5">
+                // Not `disabled`, which would drop the focus: `decide` returns early, or says what is missing.
+                <div
+                  className="mt-1.5 flex gap-1.5"
+                  onKeyDown={(event) => {
+                    // A held Enter decides once, also when the answer comes under it.
+                    if (event.key === 'Enter' && event.repeat) event.preventDefault();
+                  }}
+                >
                   <button
                     type="button"
                     data-testid={`ai-run-card-step-approve-${intent.id}`}
-                    disabled={decidingIds.has(intent.id) || !reauth.ready(intent.id)}
-                    onClick={() => void decide(intent, 'approve')}
-                    className="rounded bg-primary px-2 py-1 text-primary-foreground disabled:opacity-50"
+                    aria-disabled={decidingIds.has(intent.id) || !reauth.ready(intent.id) || undefined}
+                    onClick={({ currentTarget }) => void decide(intent, 'approve', currentTarget)}
+                    className="rounded bg-primary px-2 py-1 text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   >
                     {t('aiRunCard.stepApprovals.approve')}
                   </button>
                   <button
                     type="button"
                     data-testid={`ai-run-card-step-deny-${intent.id}`}
-                    disabled={decidingIds.has(intent.id)}
-                    onClick={() => void decide(intent, 'deny')}
-                    className="rounded border border-gray-300 px-2 py-1 disabled:opacity-50 dark:border-gray-600"
+                    aria-disabled={decidingIds.has(intent.id) || undefined}
+                    onClick={({ currentTarget }) => void decide(intent, 'deny', currentTarget)}
+                    className="rounded border border-gray-300 px-2 py-1 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 dark:border-gray-600"
                   >
                     {t('aiRunCard.stepApprovals.deny')}
                   </button>

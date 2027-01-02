@@ -121,7 +121,7 @@ vi.mock('../../lib/permissions', () => ({
 describe('AlertList org subjects', () => {
   it('renders a workload chip and no device link', () => {
     const { container } = render(<AlertList alerts={[{ ...baseAlert, deviceId: null, deviceName: '', ownerKind: 'backup_workload', subjectName: 'Microsoft 365 mail backup · Example organization' }]} />);
-    expect(screen.getByTestId('alert-subject-chip')).toHaveAttribute('href', '/backup');
+    expect(screen.getByTestId('alert-subject-chip')).toHaveAttribute('href', '/backup#overview&health.source=provider');
     expect(container.querySelector('a[href*="/devices/"]')).toBeNull();
   });
 
@@ -212,4 +212,25 @@ describe('AlertList device cell (#14760)', () => {
     expect(screen.getByText('web-01')).toHaveAttribute('title', 'web-01');
     expect(screen.getAllByText('web-02')).toHaveLength(1);
   });
+});
+
+it('gives room from the title to the votes, more where the organization has a column too', () => {
+  const judged = [{ ...baseAlert, aiVerdict: baseVerdict }];
+  const title = () => screen.getByRole('link', { name: 'CPU high' }).closest('td');
+  const view = render(<AlertList alerts={[baseAlert]} />);
+  expect(title()).toHaveClass('max-w-[280px]');
+  view.rerender(<AlertList alerts={judged} />);
+  expect(title()).toHaveClass('max-w-[240px]');
+  view.rerender(<AlertList alerts={judged} showOrgColumn />);
+  expect(title()).toHaveClass('max-w-[200px]');
+});
+
+it('puts the AI verdict before the status, so that its votes are not under the fixed actions', () => {
+  render(<AlertList alerts={[{ ...baseAlert, aiVerdict: baseVerdict }]} />);
+  const names = screen.getAllByRole('columnheader').map((header) => header.textContent);
+  expect(names.indexOf('AI Verdict')).toBe(names.indexOf('Severity') + 1);
+  expect(names.indexOf('Status')).toBe(names.indexOf('AI Verdict') + 1);
+  const cells = within(screen.getAllByRole('row')[1]).getAllByRole('cell');
+  expect(cells[names.indexOf('AI Verdict')]).toContainElement(screen.getByTestId('alert-verdict-badge'));
+  expect(cells[names.indexOf('Status')]).toHaveTextContent('Active');
 });

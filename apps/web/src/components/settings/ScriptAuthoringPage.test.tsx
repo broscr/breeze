@@ -2,12 +2,17 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, within, waitFor, fireEvent } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
+// Who may open an organization has its own test (recordLinks.test.tsx).
+vi.mock('@/hooks/useOpensRecords', () => ({ useOpensRecords: () => ({ org: true, site: true }) }));
 vi.mock('../../stores/auth', () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
   registerOrgIdProvider: vi.fn(),
 }));
 
 const orgScopeState: { scope: 'org' | 'all'; orgId: string | null } = { scope: 'org', orgId: 'org-1' };
+const session = vi.hoisted(() => ({ jwt: { status: 'resolved', claims: { scope: 'partner' as string } } as { status: string; claims?: { scope: string } } }));
+vi.mock('@/lib/authScope', () => ({ useJwtClaims: () => session.jwt }));
 vi.mock('@/hooks/useOrgScope', () => ({
   useOrgScope: () => ({
     ready: true,
@@ -169,6 +174,7 @@ function mockRoutes(opts: {
 }
 
 beforeEach(() => {
+  session.jwt = { status: 'resolved', claims: { scope: 'partner' } };
   fetchWithAuth.mockReset();
   showToast.mockReset();
   mintStepUpGrant.mockReset();
@@ -450,6 +456,37 @@ describe('ScriptAuthoringPage', () => {
     const { getByTestId, queryByTestId } = renderPage();
     await waitFor(() => expect(getByTestId('script-authoring-partner-card')).toBeInTheDocument());
     expect(queryByTestId('script-partner-save')).toBeNull();
+  });
+
+  const partnerReads = () => fetchWithAuth.mock.calls.filter(([url]) => url === '/partner/ai/script-policy');
+
+  it('does not ask for the partner policy as a person of an organization, whom the server refuses', async () => {
+    session.jwt = { status: 'resolved', claims: { scope: 'organization' } };
+    mockRoutes({ partnerStatus: 403, partner: { error: 'forbidden' } });
+    const { findByTestId, getByTestId, queryByTestId } = renderPage();
+    await findByTestId('script-authoring-org-name');
+    expect(getByTestId('script-authoring-partner-card')).toHaveTextContent('Only a partner administrator with full organization access');
+    expect(queryByTestId('script-partner-read-error')).toBeNull();
+    expect(queryByTestId('script-partner-save')).toBeNull();
+    expect(partnerReads()).toEqual([]);
+  });
+
+  it('waits until it is known who asks', async () => {
+    session.jwt = { status: 'unresolved' };
+    mockRoutes({});
+    const view = render(<ScriptAuthoringPage />);
+    await act(async () => {});
+    expect(partnerReads()).toEqual([]);
+    session.jwt = { status: 'resolved', claims: { scope: 'partner' } };
+    view.rerender(<ScriptAuthoringPage />);
+    await within(view.container).findByTestId('script-authoring-org-name');
+    expect(partnerReads()).toHaveLength(1);
+  });
+
+  it('warns about a missing partner ceiling in the ink of a warning', async () => {
+    mockRoutes({ org: orgGetBody({ partnerCeilingPresent: false }) });
+    const { findByText } = renderPage();
+    expect(await findByText(/has not granted a ceiling yet/)).toHaveClass('text-warning-ink');
   });
 
   describe('when the partner ceiling cannot be read', () => {
@@ -1127,6 +1164,338 @@ describe('ScriptAuthoringPage: leaving the page', () => {
     expect(asksBeforeLeaving()).toBe(true);
     fireEvent.change(ceiling, { target: { value: 'none' } });
     expect(asksBeforeLeaving()).toBe(false);
+  });
+});
+
+describe('ScriptAuthoringPage: a save leaves the other cards alone', () => {
+  const ORG_POLICY = {
+    ownerScope: 'organization', proposingEnabled: true, unattendedEnabled: false, maxUnattendedRiskTier: 'low',
+    unattendedAllowedClasses: ['temp_files'], maxUnattendedPerHour: 5,
+    protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] }, unattendedEnabledAt: null,
+  };
+  const ORG_URL = '/ai/script-policy';
+  const PARTNER_URL = '/partner/ai/script-policy';
+  const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
+
+  /** A server that keeps what is saved; `change` lets somebody else change it. */
+  function mockServer() {
+    const stored: Record<string, any> = { org: { ...ORG_POLICY }, partner: { ...PARTNER_POLICY_ALLOWED }, effective: { ...EFFECTIVE } };
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      const put = init?.method === 'PUT' ? JSON.parse(String(init.body)) : null;
+      if (url === ORG_URL) {
+        if (put) return jsonRes({ policy: (stored.org = { ...stored.org, ...put }) });
+        return jsonRes(orgGetBody({ policy: stored.org, effective: stored.effective }));
+      }
+      if (url === PARTNER_URL || url === MCP_CEILING_URL) {
+        if (put) return jsonRes({ policy: (stored.partner = { ...stored.partner, ...put }) });
+        return jsonRes(partnerGetBody(true, stored.partner));
+      }
+      return jsonRes({}, 404);
+    });
+    return stored;
+  }
+  const reads = (url: string) => fetchWithAuth.mock.calls.filter(([u, init]) => u === url && init?.method === undefined).length;
+  const savedTimes = (n: number) => waitFor(() =>
+    expect(showToast.mock.calls.filter(([toast]) => toast.type === 'success')).toHaveLength(n));
+
+  it('keeps what was typed for the organization when the partner card is saved', async () => {
+    mockServer();
+    const { findByTestId, getByTestId } = renderPage();
+    type(await findByTestId('script-max-per-hour'), '3');
+    type(getByTestId('script-protected-services'), 'Spooler');
+    fireEvent.click(getByTestId('script-partner-save'));
+    await savedTimes(1);
+    await waitFor(() => expect(getByTestId('script-partner-save')).toBeEnabled());
+    expect(getByTestId('script-max-per-hour')).toHaveValue(3);
+    expect(getByTestId('script-protected-services')).toHaveValue('Spooler');
+    expect(asksBeforeLeaving()).toBe(true);
+  });
+
+  it('keeps what was typed for the partner when the organization card is saved', async () => {
+    mockServer();
+    const { findByTestId, getByTestId } = renderPage();
+    type(await findByTestId('script-partner-max-per-hour'), '7');
+    fireEvent.click(getByTestId('script-authoring-save'));
+    await savedTimes(1);
+    await waitFor(() => expect(getByTestId('script-authoring-save')).toBeEnabled());
+    expect(getByTestId('script-partner-max-per-hour')).toHaveValue(7);
+    expect(reads(PARTNER_URL)).toBe(1);
+    expect(asksBeforeLeaving()).toBe(true);
+  });
+
+  it('saves both changed cards one after the other, each with what was typed', async () => {
+    const stored = mockServer();
+    const { findByTestId, getByTestId } = renderPage();
+    type(await findByTestId('script-partner-max-per-hour'), '7');
+    type(getByTestId('script-max-per-hour'), '3');
+    fireEvent.click(getByTestId('script-partner-save'));
+    await savedTimes(1);
+    await waitFor(() => expect(getByTestId('script-partner-save')).toBeEnabled());
+    expect(getByTestId('script-partner-max-per-hour')).toHaveValue(7);
+    fireEvent.click(getByTestId('script-authoring-save'));
+    await savedTimes(2);
+    await waitFor(() => expect(getByTestId('script-authoring-save')).toBeEnabled());
+    expect(stored.partner.maxUnattendedPerHour).toBe(7);
+    expect(stored.org.maxUnattendedPerHour).toBe(3);
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('shows the new ceiling to an organization card that has unsaved edits', async () => {
+    const stored = mockServer();
+    const { findByTestId, getByTestId } = renderPage();
+    type(await findByTestId('script-max-per-hour'), '3');
+    expect(getByTestId('script-class-packages')).toBeDisabled();
+    fireEvent.click(getByTestId('script-partner-class-packages'));
+    stored.effective = { ...EFFECTIVE, unattendedAllowedClasses: ['temp_files', 'printing', 'packages'] };
+    fireEvent.click(getByTestId('script-partner-save'));
+    await waitFor(() => expect(getByTestId('script-class-packages')).toBeEnabled());
+    expect(getByTestId('script-max-per-hour')).toHaveValue(3);
+  });
+
+  it('takes the newer values of an organization card that nobody changed', async () => {
+    const stored = mockServer();
+    const { findByTestId, getByTestId } = renderPage();
+    expect(await findByTestId('script-max-per-hour')).toHaveValue(5);
+    stored.org = { ...stored.org, maxUnattendedPerHour: 2 };
+    fireEvent.click(getByTestId('script-partner-save'));
+    await waitFor(() => expect(getByTestId('script-max-per-hour')).toHaveValue(2));
+  });
+
+  it('keeps what is typed while the save of the same card runs', async () => {
+    mockServer();
+    const { findByTestId, getByTestId } = renderPage();
+    type(await findByTestId('script-max-per-hour'), '3');
+    fireEvent.click(getByTestId('script-authoring-save'));
+    type(getByTestId('script-protected-services'), 'Spooler');
+    await savedTimes(1);
+    await waitFor(() => expect(getByTestId('script-authoring-save')).toBeEnabled());
+    expect(getByTestId('script-max-per-hour')).toHaveValue(3);
+    expect(getByTestId('script-protected-services')).toHaveValue('Spooler');
+  });
+
+  describe('while the read after a save still runs', () => {
+    /** Every read from now on waits for the test. */
+    function holdReads() {
+      const answer = fetchWithAuth.getMockImplementation()!;
+      const held: Array<{ url: string; end: () => Promise<void> }> = [];
+      fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
+        if (init?.method) return answer(url, init);
+        const then = answer(url, init) as Promise<Response>;
+        return new Promise((resolve) => {
+          held.push({ url, end: () => act(async () => { resolve(await then); }) });
+        });
+      });
+      return held;
+    }
+
+    it('the organization card is free, and what is typed and saved next is what stays', async () => {
+      const stored = mockServer();
+      const { findByTestId, getByTestId } = renderPage();
+      type(await findByTestId('script-max-per-hour'), '3');
+      const held = holdReads();
+      fireEvent.click(getByTestId('script-authoring-save'));
+      fireEvent.click(getByTestId('script-authoring-save'));
+      await savedTimes(1);
+      await waitFor(() => expect(getByTestId('script-authoring-save')).toBeEnabled());
+      expect(held).toHaveLength(1);
+      expect(putCalls(ORG_URL)).toHaveLength(1);
+      expect(asksBeforeLeaving()).toBe(false);
+
+      type(getByTestId('script-max-per-hour'), '4');
+      fireEvent.click(getByTestId('script-authoring-save'));
+      await savedTimes(2);
+      expect(stored.org.maxUnattendedPerHour).toBe(4);
+      await held[1]!.end();
+      await held[0]!.end();
+      expect(getByTestId('script-max-per-hour')).toHaveValue(4);
+      expect(asksBeforeLeaving()).toBe(false);
+    });
+
+    it('the partner card is free, and what is typed meanwhile stays', async () => {
+      mockServer();
+      const { findByTestId, getByTestId } = renderPage();
+      type(await findByTestId('script-partner-max-per-hour'), '7');
+      const held = holdReads();
+      fireEvent.click(getByTestId('script-partner-save'));
+      await savedTimes(1);
+      await waitFor(() => expect(getByTestId('script-partner-save')).toBeEnabled());
+      expect(held.map(({ url }) => url).sort()).toEqual([ORG_URL, PARTNER_URL]);
+      expect(putCalls(PARTNER_URL)).toHaveLength(1);
+      expect(asksBeforeLeaving()).toBe(false);
+      type(getByTestId('script-partner-max-per-hour'), '8');
+      for (const read of held) await read.end();
+      expect(getByTestId('script-partner-max-per-hour')).toHaveValue(8);
+    });
+
+    it('the MCP ceiling is free with the new value, which is not sent again', async () => {
+      const stored = mockServer();
+      const { findByTestId, getByTestId } = renderPage();
+      const select = await findByTestId('script-mcp-ceiling-select');
+      type(select, 'low');
+      const held = holdReads();
+      fireEvent.click(getByTestId('script-mcp-ceiling-save'));
+      await savedTimes(1);
+      await waitFor(() => expect(select).toBeEnabled());
+      expect(held).toHaveLength(1);
+      expect(select).toHaveValue('low');
+      expect(getByTestId('script-mcp-ceiling-save')).toBeDisabled();
+      expect(asksBeforeLeaving()).toBe(false);
+
+      type(select, 'medium');
+      fireEvent.click(getByTestId('script-mcp-ceiling-save'));
+      await savedTimes(2);
+      expect(stored.partner.mcpUnattendedProposalMaxRisk).toBe('medium');
+      await held[1]!.end();
+      await held[0]!.end();
+      expect(select).toHaveValue('medium');
+      expect(putCalls(MCP_CEILING_URL)).toHaveLength(2);
+    });
+  });
+
+  it('keeps the typed limits and the chosen MCP ceiling when the other of the two is saved', async () => {
+    const stored = mockServer();
+    const { findByTestId, getByTestId } = renderPage();
+    type(await findByTestId('script-mcp-ceiling-select'), 'low');
+    fireEvent.click(getByTestId('script-partner-save'));
+    await savedTimes(1);
+    await waitFor(() => expect(getByTestId('script-partner-save')).toBeEnabled());
+    expect(getByTestId('script-mcp-ceiling-select')).toHaveValue('low');
+
+    type(getByTestId('script-partner-max-per-hour'), '7');
+    fireEvent.click(getByTestId('script-mcp-ceiling-save'));
+    await savedTimes(2);
+    await waitFor(() => expect(getByTestId('script-mcp-ceiling-select')).toBeEnabled());
+    expect(stored.partner.mcpUnattendedProposalMaxRisk).toBe('low');
+    expect(getByTestId('script-mcp-ceiling-select')).toHaveValue('low');
+    expect(getByTestId('script-mcp-ceiling-save')).toBeDisabled();
+    expect(getByTestId('script-partner-max-per-hour')).toHaveValue(7);
+  });
+
+  it('keeps what was typed for the partner when a later read of it fails, until Retry', async () => {
+    mockServer();
+    const { findByTestId, getByTestId, rerender } = renderPage();
+    type(await findByTestId('script-partner-max-per-hour'), '7');
+    const base = fetchWithAuth.getMockImplementation()!;
+    let broken = true;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+      broken && url === PARTNER_URL ? Promise.resolve(jsonRes({}, 500)) : base(url, init));
+    orgScopeState.orgId = 'org-2';
+    rerender(<ScriptAuthoringPage />);
+    await findByTestId('script-partner-read-error');
+    expect(asksBeforeLeaving()).toBe(true);
+    broken = false;
+    fireEvent.click(getByTestId('script-partner-read-error-retry'));
+    await findByTestId('script-partner-save');
+    expect(getByTestId('script-partner-max-per-hour')).toHaveValue(7);
+  });
+
+  const service = (name: string) => ({ services: [name], paths: [], registryKeys: [], deviceTags: [] });
+
+  it('keeps the edits of a card and takes what somebody else stored in its other fields', async () => {
+    const stored = mockServer();
+    const { findByTestId, getByTestId } = renderPage();
+    type(await findByTestId('script-max-per-hour'), '3');
+    stored.org = { ...stored.org, protectedResources: service('Spooler') };
+    fireEvent.click(getByTestId('script-partner-save'));
+    await waitFor(() => expect(getByTestId('script-protected-services')).toHaveValue('Spooler'));
+    expect(getByTestId('script-max-per-hour')).toHaveValue(3);
+
+    await waitFor(() => expect(getByTestId('script-partner-save')).toBeEnabled());
+    fireEvent.click(getByTestId('script-authoring-save'));
+    await savedTimes(2);
+    expect(stored.org).toMatchObject({ maxUnattendedPerHour: 3, protectedResources: service('Spooler') });
+  });
+
+  it('keeps the edits of the partner card and takes what somebody else stored in its other fields', async () => {
+    const stored = mockServer();
+    const { findByTestId, getByTestId } = renderPage();
+    type(await findByTestId('script-partner-max-per-hour'), '7');
+    type(getByTestId('script-mcp-ceiling-select'), 'low');
+    stored.partner = { ...stored.partner, protectedResources: service('Spooler') };
+    fireEvent.click(getByTestId('script-mcp-ceiling-save'));
+    await waitFor(() => expect(getByTestId('script-partner-protected-services')).toHaveValue('Spooler'));
+    expect(getByTestId('script-partner-max-per-hour')).toHaveValue(7);
+  });
+
+  it('shows the stored values after a save that ends when its organization was left and chosen again', async () => {
+    mockServer();
+    const { findByTestId, getByTestId, rerender } = renderPage();
+    type(await findByTestId('script-max-per-hour'), '3');
+    const base = fetchWithAuth.getMockImplementation()!;
+    let finishSave = () => {};
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => (init?.method === 'PUT'
+      ? new Promise((resolve) => { finishSave = () => resolve(base(url, init)); })
+      : base(url, init)));
+    fireEvent.click(getByTestId('script-authoring-save'));
+    for (const org of ['org-2', 'org-1']) {
+      orgScopeState.orgId = org;
+      rerender(<ScriptAuthoringPage />);
+      expect(await findByTestId('script-max-per-hour')).toHaveValue(5);
+    }
+    // The read after the save answers later than the page shows the save.
+    let answer = () => {};
+    const slow = new Promise<void>((resolve) => { answer = resolve; });
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      await slow;
+      return base(url, init);
+    });
+    await act(async () => finishSave());
+    await act(async () => answer());
+    await waitFor(() => expect(getByTestId('script-max-per-hour')).toHaveValue(3));
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('keeps the chosen MCP ceiling when somebody else stored another one and the partner card is saved', async () => {
+    const stored = mockServer();
+    const { findByTestId, getByTestId } = renderPage();
+    type(await findByTestId('script-mcp-ceiling-select'), 'low');
+    stored.partner = { ...stored.partner, mcpUnattendedProposalMaxRisk: 'medium' };
+    fireEvent.click(getByTestId('script-partner-save'));
+    await savedTimes(1);
+    await waitFor(() => expect(getByTestId('script-partner-save')).toBeEnabled());
+    expect(getByTestId('script-mcp-ceiling-select')).toHaveValue('low');
+    expect(asksBeforeLeaving()).toBe(true);
+
+    fireEvent.click(getByTestId('script-mcp-ceiling-save'));
+    await savedTimes(2);
+    expect(stored.partner.mcpUnattendedProposalMaxRisk).toBe('low');
+    await waitFor(() => expect(getByTestId('script-mcp-ceiling-select')).toBeEnabled());
+    expect(getByTestId('script-mcp-ceiling-select')).toHaveValue('low');
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('shows the MCP ceiling that somebody else stored when nobody chose one and the partner card is saved', async () => {
+    const stored = mockServer();
+    const { findByTestId, getByTestId } = renderPage();
+    expect(await findByTestId('script-mcp-ceiling-select')).toHaveValue('none');
+    stored.partner = { ...stored.partner, mcpUnattendedProposalMaxRisk: 'medium' };
+    fireEvent.click(getByTestId('script-partner-save'));
+    await savedTimes(1);
+    await waitFor(() => expect(getByTestId('script-mcp-ceiling-select')).toHaveValue('medium'));
+    expect(asksBeforeLeaving()).toBe(false);
+
+    // The value shown before is a choice now, and can be saved.
+    type(getByTestId('script-mcp-ceiling-select'), 'none');
+    expect(getByTestId('script-mcp-ceiling-save')).toBeEnabled();
+  });
+
+  it('keeps the chosen MCP ceiling when the partner card was saved and cannot be read again', async () => {
+    mockServer();
+    const { findByTestId, getByTestId, queryByTestId } = renderPage();
+    type(await findByTestId('script-partner-max-per-hour'), '7');
+    type(getByTestId('script-mcp-ceiling-select'), 'low');
+    const base = fetchWithAuth.getMockImplementation()!;
+    let broken = true;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+      broken && url === PARTNER_URL && !init?.method ? Promise.resolve(jsonRes({}, 500)) : base(url, init));
+    fireEvent.click(getByTestId('script-partner-save'));
+    await findByTestId('script-partner-read-error');
+    broken = false;
+    fireEvent.click(getByTestId('script-partner-read-error-retry'));
+    await findByTestId('script-partner-save');
+    expect(queryByTestId('script-partner-read-error')).toBeNull();
+    expect(getByTestId('script-mcp-ceiling-select')).toHaveValue('low');
+    expect(getByTestId('script-partner-max-per-hour')).toHaveValue(7);
   });
 });
 

@@ -6,7 +6,9 @@ import MonitorsTab from './MonitorsTab';
 import type { FeatureLink, FeatureTabProps } from './types';
 
 const { fetchMock, saveMock } = vi.hoisted(() => ({ fetchMock: vi.fn(), saveMock: vi.fn() }));
-vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: fetchMock }));
+// Somebody with every permission; what the others see is in the permission tests.
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
+vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), useAuthStore: () => undefined, fetchWithAuth: fetchMock }));
 vi.mock('./useFeatureLink', () => ({ useFeatureLink: () => ({
   save: saveMock, remove: vi.fn(), saving: false, error: undefined, clearError: vi.fn(),
 }) }));
@@ -62,4 +64,12 @@ describe('MonitorsTab policy affordances', () => {
     await screen.findByText('High CPU usage');
     expect(screen.queryByTestId('monitors-tab-recommended')).toBeNull();
   });
+});
+
+it('keeps the button apart from the label beside it, and shows when the other one is off', async () => {
+  renderTab();
+  const create = await screen.findByTestId('monitors-tab-create');
+  expect(create.parentElement).toHaveClass('flex', 'flex-wrap', 'gap-x-3');
+  expect(create.parentElement!.querySelector('label')).toHaveTextContent('Attach a monitor');
+  expect(await screen.findByTestId('monitors-tab-recommended-attach')).toHaveClass('disabled:opacity-50', 'disabled:cursor-not-allowed');
 });

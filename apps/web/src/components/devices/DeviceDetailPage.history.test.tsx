@@ -14,13 +14,13 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   fetchWithAuth: vi.fn(async (url: string) => {
     const id = /^\/devices\/(device-[ab])$/.exec(url)?.[1];
     if (id) return new Response(JSON.stringify({ id, hostname: `host-${id}`, osType: 'linux', status: 'online', orgId: 'org-1' }));
-    if (/\/scripts$/.test(url)) return new Response(JSON.stringify({ data: [] }));
+    if (/\/scripts\?output=excerpt$/.test(url)) return new Response(JSON.stringify({ data: [] }));
     return new Response('{}', { status: 404 });
   }),
 }));
 vi.mock('../../lib/permissions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/permissions')>()),
-  usePermissions: () => ({ permissions: [], can: () => true }),
+  usePermissions: () => ({ permissions: [{ resource: '*', action: '*' }], can: () => true }),
 }));
 vi.mock('../../hooks/useEventStream', () => ({ useEventStream: () => ({ subscribe: () => {}, unsubscribe: () => {} }) }));
 vi.mock('../remote/ActiveSessionsBanner', () => ({ default: () => null }));

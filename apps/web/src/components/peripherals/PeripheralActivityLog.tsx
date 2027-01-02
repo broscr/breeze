@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import { wasReplaced } from "../../hooks/requestLimit";
 import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
+import { useCloseWhenSiteLimited } from "../../lib/siteLimit";
 import { useHashParams } from "../../lib/useHashParams";
 import { useDeviceFacts } from "../incidents/useDeviceNames";
 import { useDeviceConnect } from "../remote/useDeviceConnect";
@@ -42,8 +44,9 @@ export default function PeripheralActivityLog() {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const { open: openConnect, dialog: connectDialog } = useDeviceConnect();
   // Allowing a blocked peripheral changes its policy, which asks for this permission.
-  const { refused } = useMayChangePolicy();
+  const { refused, siteLimited } = useMayChangePolicy();
   const [allowing, setAllowing] = useState<(BlockedPeripheral & { id: string }) | null>(null);
+  useCloseWhenSiteLimited(siteLimited, allowing !== null, () => setAllowing(null));
   const { register, leaveViewDialog } = useUnsavedForms({ view: "activity/", viewOf });
 
   // The page holds the filter: the period it chooses may be one that is not asked for.
@@ -108,7 +111,7 @@ export default function PeripheralActivityLog() {
       }
       return { rows: events, total };
     } catch (err) {
-      if (!signal.aborted) {
+      if (!wasReplaced(signal)) {
         const error = loadErrorFromThrown(err);
         const refusal = error?.kind === "forbidden";
         // A failed refresh leaves the rows on screen; a refusal and any other failure take their place.
@@ -148,7 +151,7 @@ export default function PeripheralActivityLog() {
     permission: "organizations:write",
     primary: true,
     surfaces: ["row"],
-    visibleFor: mayBeAllowed,
+    visibleFor: (event) => !siteLimited && mayBeAllowed(event),
     appliesTo: () => true,
     run: async (targets) => {
       const event = targets.mode === "ids" ? rows.find(({ id }) => id === targets.ids[0]) : undefined;
@@ -156,13 +159,16 @@ export default function PeripheralActivityLog() {
     },
   }];
   const source: ListSource<PeripheralEvent, EventQuery> = { kind: "server", toServerQuery, load, supports };
+  const notRead = failure && (
+    <LoadErrorState error={failure.error} onRetry={readPageAgain} title={t("peripheralActivityLog.errors.fetch")} testId="peripheral-activity-error" />
+  );
 
   return (
     <div className="space-y-4">
       {/* In sight wherever the event stands in the list: it can say that the policy cannot be opened or changed. */}
       <UnsavedFormsContext.Provider value={register}>
         <div className="sticky top-0 z-10 bg-background py-2 empty:hidden">
-          {allowing && <AllowPeripheral key={allowing.id} event={allowing} onClose={() => setAllowing(null)} />}
+          {allowing && !siteLimited && <AllowPeripheral key={allowing.id} event={allowing} onClose={() => setAllowing(null)} />}
         </div>
       </UnsavedFormsContext.Provider>
 
@@ -218,9 +224,8 @@ export default function PeripheralActivityLog() {
             <p role="alert" className="text-sm text-destructive-ink">
               {t(/* i18n-dynamic */ `peripheralActivityLog.period.${problem}`, { days: MOST_DAYS })}
             </p>
-          ) : failure && (
-            <LoadErrorState error={failure.error} onRetry={readPageAgain} title={t("peripheralActivityLog.errors.fetch")} testId="peripheral-activity-error" />
-          ),
+          ) : notRead,
+          timeout: notRead,
           forbidden: <AccessDenied testId="peripheral-activity-denied" />,
         }}
         testId="peripheral-activity"

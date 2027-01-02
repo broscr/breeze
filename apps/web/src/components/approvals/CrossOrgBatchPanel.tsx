@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { AlertTriangle, Check, Layers, Loader2, RefreshCw, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { groupMembersByOrg, type CrossOrgGroup, type PendingApproval } from './approvalGrouping';
+import { DeviceName, OrganizationName } from './ApprovalNames';
+import { approvalToolName } from './approvalToolName';
 import { RegisterApproverDeviceLink } from './RegisterApproverDeviceLink';
 import { riskClass } from './riskClass';
 
@@ -58,15 +60,18 @@ export default function CrossOrgBatchPanel({
   error,
   onDecide,
 }: CrossOrgBatchPanelProps) {
-  const { t } = useTranslation('approvals');
+  const { t, i18n } = useTranslation('approvals');
   const [snapshot, setSnapshot] = useState<PendingApproval[] | null>(null);
   const [denyOpen, setDenyOpen] = useState(false);
   const [denyReason, setDenyReason] = useState('');
 
   const key = group.testKey;
+  const toolName = approvalToolName(t, i18n, group);
   const reviewing = snapshot !== null;
   const changed = snapshot !== null && !sameIdSet(snapshot, group.members);
   const actionsDisabled = busy || changed;
+  // Read out by the region of the inbox.
+  const errorId = error ? `cross-org-batch-error-${key}` : undefined;
 
   const freeze = () => setSnapshot([...group.members]);
 
@@ -80,7 +85,7 @@ export default function CrossOrgBatchPanel({
   };
 
   const submit = (decision: 'approve' | 'deny', reason?: string) => {
-    // Re-checked here, not only through `disabled`: the snapshot is the
+    // Re-checked here, not only through the button: the snapshot is the
     // authority, and a stale one must never reach the server.
     if (!snapshot || busy || !sameIdSet(snapshot, group.members)) return;
     const frozen = { identity: group.identity, members: snapshot };
@@ -103,24 +108,28 @@ export default function CrossOrgBatchPanel({
       <div className="flex flex-col gap-3 bg-muted/40 px-5 py-3 md:flex-row md:items-center md:justify-between">
         <p
           className="flex min-w-0 items-center gap-2 text-sm font-semibold"
+          id={`cross-org-batch-summary-${key}`}
           data-testid={`cross-org-batch-summary-${key}`}
         >
           <Layers className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span className="min-w-0">
             {t('batch.crossOrg.summary', {
               count: group.members.length,
-              tool: group.tool,
+              tool: toolName,
               orgCount: group.orgs.length,
             })}
           </span>
         </p>
         <button
           type="button"
-          onClick={toggleReview}
-          disabled={deciding}
+          id={`cross-org-batch-review-${key}`}
+          onClick={() => {
+            if (!deciding) toggleReview();
+          }}
+          aria-disabled={deciding}
           aria-expanded={reviewing}
           aria-controls={`cross-org-batch-list-${key}`}
-          className="inline-flex h-9 shrink-0 items-center rounded-lg border bg-background px-3 text-sm font-medium transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-9 shrink-0 items-center rounded-lg border bg-background px-3 text-sm font-medium transition-colors hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-testid={`cross-org-batch-review-${key}`}
         >
           {reviewing ? t('batch.crossOrg.hideReview') : t('batch.crossOrg.review')}
@@ -130,8 +139,8 @@ export default function CrossOrgBatchPanel({
       {error && (
         <div
           className="border-t bg-destructive/10 px-5 py-2 text-sm text-destructive"
+          id={errorId}
           data-testid={`cross-org-batch-error-${key}`}
-          role="alert"
         >
           {t(/* i18n-dynamic */ `errors.${error}`)}
           {error === 'noApproverDevice' && (
@@ -146,12 +155,13 @@ export default function CrossOrgBatchPanel({
       {snapshot && (
         <div className="border-t px-5 py-4">
           <p className="text-sm text-muted-foreground">{t('batch.crossOrg.reviewHint')}</p>
+          {/* In the page before its text comes, so that it is read out. */}
+          <p role="status" className="sr-only">{changed ? t('batch.crossOrg.changed') : ''}</p>
 
           {changed && (
             <div
               className="mt-3 flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100 sm:flex-row sm:items-center sm:justify-between"
               data-testid={`cross-org-batch-changed-${key}`}
-              role="status"
             >
               <span className="flex items-center gap-2">
                 <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -159,9 +169,14 @@ export default function CrossOrgBatchPanel({
               </span>
               <button
                 type="button"
-                onClick={freeze}
-                disabled={busy}
-                className="inline-flex h-8 shrink-0 items-center gap-2 self-start rounded-lg border border-current bg-background/60 px-3 text-sm font-medium transition-colors hover:bg-background disabled:cursor-not-allowed disabled:opacity-50 sm:self-auto"
+                onClick={() => {
+                  if (busy) return;
+                  // This line goes; the new list is read before its buttons.
+                  document.getElementById(`cross-org-batch-list-${key}`)?.focus();
+                  freeze();
+                }}
+                aria-disabled={busy}
+                className="inline-flex h-8 shrink-0 items-center gap-2 self-start rounded-lg border border-current bg-background/60 px-3 text-sm font-medium transition-colors hover:bg-background aria-disabled:cursor-not-allowed aria-disabled:opacity-50 sm:self-auto"
                 data-testid={`cross-org-batch-rereview-${key}`}
               >
                 <RefreshCw className="h-4 w-4" aria-hidden="true" />
@@ -172,6 +187,9 @@ export default function CrossOrgBatchPanel({
 
           <div
             id={`cross-org-batch-list-${key}`}
+            tabIndex={-1}
+            role="group"
+            aria-labelledby={`cross-org-batch-summary-${key}`}
             className="mt-3 space-y-4"
             data-testid={`cross-org-batch-list-${key}`}
           >
@@ -179,7 +197,7 @@ export default function CrossOrgBatchPanel({
               <div key={org.orgId} data-testid={`cross-org-batch-org-${key}-${org.orgId}`}>
                 <p className="flex items-baseline justify-between gap-3 text-xs font-medium text-muted-foreground">
                   <span className="min-w-0 break-words">
-                    {org.orgName ?? t('unknownOrganization')}
+                    <OrganizationName id={org.orgName ? org.orgId : null} name={org.orgName ?? t('unknownOrganization')} />
                   </span>
                   <span className="shrink-0">
                     {t('batch.crossOrg.orgRequestCount', { count: org.members.length })}
@@ -194,7 +212,9 @@ export default function CrossOrgBatchPanel({
                     >
                       <span className="min-w-0">
                         <span className="block font-medium break-words">
-                          {member.targetDevice?.hostname ?? t('batch.crossOrg.unknownDevice')}
+                          {member.targetDevice
+                            ? <DeviceName id={member.targetDevice.id} name={member.targetDevice.hostname} />
+                            : t('batch.crossOrg.unknownDevice')}
                         </span>
                         <span className="block text-muted-foreground break-words">
                           {member.actionLabel}
@@ -215,10 +235,12 @@ export default function CrossOrgBatchPanel({
           <div className="mt-4 flex flex-wrap justify-end gap-2">
             <button
               type="button"
+              id={`cross-org-batch-deny-${key}`}
               onClick={openDeny}
-              disabled={actionsDisabled}
+              aria-disabled={actionsDisabled}
+              aria-label={t('batch.declineAllNamed', { count: snapshot.length, title: toolName })}
               aria-expanded={denyOpen}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border bg-background px-3 text-sm font-medium transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-2 rounded-lg border bg-background px-3 text-sm font-medium transition-colors hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid={`cross-org-batch-deny-${key}`}
             >
               <X className="h-4 w-4" aria-hidden="true" />
@@ -227,10 +249,13 @@ export default function CrossOrgBatchPanel({
             <button
               type="button"
               onClick={() => submit('approve')}
-              disabled={actionsDisabled}
+              aria-disabled={actionsDisabled}
+              aria-busy={deciding}
+              aria-label={t('batch.approveAllNamed', { count: snapshot.length, title: toolName })}
+              aria-describedby={errorId}
               // Same contrast note as the inbox's own Approve: emerald-700
               // clears 4.5:1 against white, emerald-600 does not.
-              className="inline-flex h-9 items-center gap-2 rounded-lg bg-emerald-700 px-3 text-sm font-medium text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-2 rounded-lg bg-emerald-700 px-3 text-sm font-medium text-white transition-colors hover:bg-emerald-800 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid={`cross-org-batch-approve-${key}`}
             >
               {deciding ? (
@@ -281,9 +306,13 @@ export default function CrossOrgBatchPanel({
               <div className="mt-2 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setDenyOpen(false)}
-                  disabled={busy}
-                  className="inline-flex h-9 items-center rounded-lg border px-3 text-sm font-medium transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                  onClick={() => {
+                    if (busy) return;
+                    document.getElementById(`cross-org-batch-deny-${key}`)?.focus();
+                    setDenyOpen(false);
+                  }}
+                  aria-disabled={busy}
+                  className="inline-flex h-9 items-center rounded-lg border px-3 text-sm font-medium transition-colors hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   data-testid={`cross-org-batch-deny-cancel-${key}`}
                 >
                   {t('cancel')}
@@ -291,8 +320,11 @@ export default function CrossOrgBatchPanel({
                 <button
                   type="button"
                   onClick={() => submit('deny', denyReason)}
-                  disabled={actionsDisabled}
-                  className="inline-flex h-9 items-center gap-2 rounded-lg bg-destructive px-3 text-sm font-medium text-destructive-foreground transition-colors hover:bg-destructive/90 disabled:cursor-not-allowed disabled:opacity-50"
+                  aria-disabled={actionsDisabled}
+                  aria-busy={deciding}
+                  aria-label={t('confirmDenyNamed', { title: toolName })}
+                  aria-describedby={errorId}
+                  className="inline-flex h-9 items-center gap-2 rounded-lg bg-destructive px-3 text-sm font-medium text-destructive-foreground transition-colors hover:bg-destructive/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   data-testid={`cross-org-batch-deny-confirm-${key}`}
                 >
                   {deciding && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}

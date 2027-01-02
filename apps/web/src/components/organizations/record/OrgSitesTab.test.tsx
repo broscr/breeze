@@ -1,18 +1,17 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import OrgSitesTab from './OrgSitesTab';
 import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
-import { navigateTo } from '@/lib/navigation';
+import { siteDevicesHref } from '@/components/contracts/deviceCoverageLinks';
 
 vi.mock('@/stores/auth', async () => {
   const actual = await vi.importActual<typeof import('@/stores/auth')>('@/stores/auth');
   return { ...actual, fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() };
 });
 
-vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 const granted = vi.hoisted(() => new Set<string>());
 vi.mock('@/lib/permissions', () => ({
@@ -75,6 +74,23 @@ describe('OrgSitesTab', () => {
     expect(screen.getByTestId(`sites-list-action-delete-${id}`)).toHaveAttribute('aria-disabled', 'true');
   });
 
+  it('the device number of a site opens the devices of this site, for who may read devices', async () => {
+    const orgId = '11111111-1111-4111-8111-111111111111';
+    const id = 'aaaaaaaa-0000-4000-8000-000000000001';
+    fetchMock.mockResolvedValue(jsonResponse({ data: [{ ...SITE, id, orgId }] }));
+    const { unmount } = render(<OrgSitesTab orgId={orgId} orgName="Acme Dental" />);
+    await screen.findAllByText('Downtown Office');
+    const links = () => screen.queryAllByRole('link').map((a) => a.getAttribute('href')).filter((href) => href?.startsWith('/devices#'));
+    expect(links()).toEqual([]);
+    unmount();
+
+    granted.add('devices:read');
+    render(<OrgSitesTab orgId={orgId} orgName="Acme Dental" />);
+    await screen.findAllByText('Downtown Office');
+    expect(links().length).toBeGreaterThan(0);
+    expect(new Set(links())).toEqual(new Set([siteDevicesHref(orgId, id)]));
+  });
+
   it('the add flow POSTs a site scoped to the record org, then refreshes the list', async () => {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       const u = String(url);
@@ -105,17 +121,14 @@ describe('OrgSitesTab', () => {
     await waitFor(() => expect(onSitesChanged).toHaveBeenCalledTimes(1));
   });
 
-  it('Edit navigates to the site record on its Details tab and does not open the edit modal', async () => {
+  it('Edit is a link to the site record on its Details tab and opens no edit modal', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ data: [SITE] }));
     const user = userEvent.setup();
     render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
 
     await waitFor(() => expect(screen.getByTestId('sites-list-table-row-site-1')).toBeTruthy());
-    vi.mocked(navigateTo).mockClear();
     await user.click(screen.getAllByTestId('sites-list-menu-site-1')[0]!);
-    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
-
-    expect(navigateTo).toHaveBeenCalledWith('/sites/site-1#details');
+    expect(screen.getByRole('menuitem', { name: 'Edit' })).toHaveAttribute('href', '/sites/site-1#details');
     expect(screen.queryByLabelText(/site name/i)).toBeNull();
   });
 
@@ -145,14 +158,10 @@ describe('OrgSitesTab', () => {
 
   it('the row\'s "Open" opens the site page (#9022)', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ data: [SITE] }));
-    const user = userEvent.setup();
     render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
 
     await waitFor(() => expect(screen.getByTestId('sites-list-table-row-site-1')).toBeTruthy());
-    vi.mocked(navigateTo).mockClear();
-    await user.click(screen.getAllByTestId('sites-list-inline-open-site-1')[0]!);
-    expect(navigateTo).toHaveBeenCalledTimes(1);
-    expect(navigateTo).toHaveBeenCalledWith('/sites/site-1');
+    expect(screen.getAllByTestId('sites-list-inline-open-site-1')[0]).toHaveAttribute('href', '/sites/site-1');
   });
 
   it('shows a real error state on a failed load, not "no sites" (#5075 W02 review)', async () => {
@@ -175,5 +184,133 @@ describe('OrgSitesTab', () => {
 
     await waitFor(() => expect(screen.getAllByText('Downtown Office').length).toBeGreaterThan(0));
     expect(screen.queryByTestId('org-sites-load-error')).toBeNull();
+  });
+
+  describe('the list while it is read again, and the focus', () => {
+    const SITES = [{ ...SITE, deviceCount: 0 }, { ...SITE, id: 'site-2', name: 'Harbour', deviceCount: 0 }];
+    const row = (id: string) => screen.queryByTestId(`sites-list-table-row-${id}`);
+    const isList = (url: unknown) => String(url).startsWith('/orgs/sites?organizationId=');
+
+    /** The second read waits for `answer`; a change is accepted at once. */
+    function serve() {
+      let reads = 0;
+      let answer!: (res: Response) => void;
+      const second = new Promise<Response>((resolve) => { answer = resolve; });
+      fetchMock.mockImplementation(async (url: string) => {
+        if (!isList(url)) return jsonResponse({ success: true });
+        reads += 1;
+        return reads === 1 ? jsonResponse({ data: SITES }) : reads === 2 ? second : jsonResponse({ data: SITES });
+      });
+      return { answer: (res: Response) => answer(res), reads: () => reads };
+    }
+
+    async function tabTo(user: ReturnType<typeof userEvent.setup>, control: () => HTMLElement) {
+      for (let i = 0; i < 40 && document.activeElement !== control(); i += 1) await user.tab();
+      expect(control()).toHaveFocus();
+    }
+
+    async function deleteFirst(user: ReturnType<typeof userEvent.setup>) {
+      await tabTo(user, () => screen.getAllByTestId('sites-list-menu-site-1')[0]!);
+      await user.keyboard('{Enter}');
+      screen.getByRole('menuitem', { name: 'Delete' }).focus();
+      await user.keyboard('{Enter}');
+      await tabTo(user, () => screen.getByTestId('site-delete-confirm'));
+      await user.keyboard('{Enter}');
+    }
+
+    it('keeps the rows after a delete, and the focus goes to the next site', async () => {
+      const api = serve();
+      const user = userEvent.setup();
+      render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
+      await screen.findByTestId('sites-list-table-row-site-1');
+      await deleteFirst(user);
+
+      await waitFor(() => expect(api.reads()).toBe(2));
+      expect(row('site-2')).toBeTruthy();
+      api.answer(jsonResponse({ data: [SITES[1]] }));
+      await waitFor(() => expect(row('site-1')).toBeNull());
+      await waitFor(() => expect(row('site-2')!.contains(document.activeElement)).toBe(true));
+    });
+
+    it('a list that cannot be read again after a delete keeps its rows and says so once, and Retry keeps the focus in the tab', async () => {
+      const api = serve();
+      const user = userEvent.setup();
+      render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
+      await screen.findByTestId('sites-list-table-row-site-1');
+      const alert = within(screen.getByTestId('org-sites-tab')).getByTestId('org-sites-alert');
+      expect(alert).toHaveAttribute('role', 'alert');
+      expect(alert).toBeEmptyDOMElement();
+      await deleteFirst(user);
+      await waitFor(() => expect(api.reads()).toBe(2));
+      api.answer(jsonResponse({ error: 'boom' }, false, 500));
+
+      expect(await screen.findByTestId('org-sites-stale')).toHaveAttribute('role', 'alert');
+      expect(screen.getByTestId('org-sites-stale')).toHaveTextContent('What is shown may be out of date.');
+      expect(alert).toBeEmptyDOMElement();
+      expect(row('site-1')).toBeNull();
+      expect(row('site-2')).toBeTruthy();
+      const inTab = () => document.activeElement !== document.body && screen.getByTestId('org-sites-tab').contains(document.activeElement);
+      await waitFor(() => expect(inTab()).toBe(true));
+      (await screen.findByTestId('org-sites-stale-retry')).focus();
+      await user.keyboard('{Enter}');
+      await screen.findByTestId('sites-list-table-row-site-1');
+      expect(screen.queryByTestId('org-sites-stale')).toBeNull();
+      await waitFor(() => expect(inTab()).toBe(true));
+    });
+
+    it('keeps no row after a refusal', async () => {
+      const api = serve();
+      const user = userEvent.setup();
+      render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
+      await screen.findByTestId('sites-list-table-row-site-1');
+      await deleteFirst(user);
+      await waitFor(() => expect(api.reads()).toBe(2));
+      api.answer(jsonResponse({ error: 'no' }, false, 403));
+      expect(await screen.findByTestId('org-sites-load-error')).toBeTruthy();
+      expect(row('site-2')).toBeNull();
+      expect(screen.queryByTestId('org-sites-stale')).toBeNull();
+    });
+
+    it('after a new site the focus is on Add site again', async () => {
+      const api = serve();
+      const user = userEvent.setup();
+      render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
+      await screen.findByTestId('sites-list-table-row-site-1');
+      const add = screen.getByRole('button', { name: /add site/i });
+      await tabTo(user, () => add);
+      await user.keyboard('{Enter}');
+      await user.type(await screen.findByLabelText(/site name/i), 'New Branch');
+      await user.click(screen.getByRole('button', { name: /create site/i }));
+      await waitFor(() => expect(api.reads()).toBe(2));
+      expect(row('site-1')).toBeTruthy();
+      api.answer(jsonResponse({ data: SITES }));
+      await waitFor(() => expect(add).toHaveFocus());
+    });
+
+    it('the form stays until its save has ended, so a late answer closes no other one', async () => {
+      let saved!: (res: Response) => void;
+      fetchMock.mockImplementation(async (url: string) => (isList(url)
+        ? jsonResponse({ data: SITES })
+        : new Promise<Response>((resolve) => { saved = resolve; })));
+      const user = userEvent.setup();
+      render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
+      await screen.findByTestId('sites-list-table-row-site-1');
+      await user.click(screen.getByRole('button', { name: /add site/i }));
+      await user.type(await screen.findByLabelText(/site name/i), 'New Branch');
+      await user.click(screen.getByRole('button', { name: /create site/i }));
+      await user.click(screen.getByRole('button', { name: /cancel/i }));
+      expect(screen.getByLabelText(/site name/i)).toHaveValue('New Branch');
+      saved(jsonResponse({ success: true }));
+      await waitFor(() => expect(screen.queryByLabelText(/site name/i)).toBeNull());
+    });
+
+    it('never shows the sites of one organization under another', async () => {
+      const api = serve();
+      const { rerender } = render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
+      await screen.findByTestId('sites-list-table-row-site-1');
+      rerender(<OrgSitesTab orgId={OTHER_ORG} orgName="Other" />);
+      await waitFor(() => expect(api.reads()).toBe(2));
+      expect(row('site-1')).toBeNull();
+    });
   });
 });

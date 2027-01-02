@@ -10,11 +10,14 @@ import {
   TrendingUp
 } from 'lucide-react';
 import { cn, widthPercentClass } from '@/lib/utils';
+import { writeHashKeys } from '@/lib/hashParams';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatDate } from '@/lib/dateTimeFormat';
 import BackupHealthOverview from './BackupHealthOverview';
+import { AttentionEntry } from './AttentionEntry';
+import { AttentionItemsDialog } from './AttentionItemsDialog';
 import { Dialog } from '../shared/Dialog';
-import { EntityLink } from '../shared/EntityLink';
+import { ENTITY_LINK_CLASS, EntityLink } from '../shared/EntityLink';
 import HashLink from '../shared/HashLink';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import BackupJobList from './BackupJobList';
@@ -33,11 +36,9 @@ import {
   type StatusConfigKey,
   type StorageProvider,
   type UsageHistoryPoint,
-  attentionIconMap,
   buildLinePath,
   formatBytes,
   formatTime,
-  localizeIsoTimestamps,
   resolveJobConfig,
   resolveJobDevice,
   resolveJobDuration,
@@ -50,10 +51,10 @@ import {
   statusConfig
 } from './backupDashboardHelpers';
 import { splitReparseSkipNotice, stripInlineIndexDropNote } from '@breeze/shared';
-import BackupFailureCategoryBadge, { BackupFailureCategoryHint } from './BackupFailureCategoryBadge';
+import BackupFailureCategoryBadge from './BackupFailureCategoryBadge';
 import { formatSkipReason, INTERRUPTED_STATUS_CLASS, isInterruptedBackup, isSkippedBackupMessage, stripInternalTagPrefix } from './backupErrorText';
 import { usePermissions } from '@/lib/permissions';
-import type { TFunction } from 'i18next';
+import { mayReadTab } from './backupTabAccess';
 import { useTranslation } from 'react-i18next';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import '../../lib/i18n';
@@ -151,14 +152,14 @@ function UsageHistoryChart({ points }: { points: UsageHistoryPoint[] }) {
 
 const STAT_IDS: readonly string[] = ['total_backups', 'snapshots', 'success_rate', 'devices_covered', 'storage_used'];
 
-function NothingBackedUp() {
+function NothingBackedUp({ firstUnfinished }: { firstUnfinished: boolean }) {
   const { t } = useTranslation('backup');
   const { permissions, can } = usePermissions();
   const maySetUp = !permissions || can('backup', 'write');
   return (
     <div data-testid="backup-nothing-yet" className="rounded-md border border-dashed p-4 text-sm text-muted-foreground md:col-span-2">
-      <p>{t('backupOverviewContent.nothingBackedUpYet')}</p>
-      {maySetUp && (
+      <p>{firstUnfinished ? t('backupOverviewContent.firstBackupUnfinished') : t('backupOverviewContent.nothingBackedUpYet')}</p>
+      {maySetUp && !firstUnfinished && (
         <a
           href="/backup#profiles"
           onClick={(event) => claimSamePageHashClick(event, '/backup#profiles')}
@@ -182,8 +183,8 @@ export type BackupOverviewContentProps = {
   /** The list could not be worked out, so an empty one says nothing. */
   overdueUnknown: boolean;
   attentionUnknown: boolean;
-  /** Known to have no restore point at all, so an empty list is no all-clear. */
-  nothingBackedUp: boolean;
+  /** Known to have no complete restore point, so an empty list is no all-clear; `firstUnfinished`: there is a part of a first backup. */
+  nothingBackedUp: 'nothing' | 'firstUnfinished' | null;
   showAllJobs: boolean;
   setShowAllJobs: (value: boolean) => void;
   /** Called with the card of the full list once that list was read and has its height. */
@@ -209,23 +210,24 @@ export type BackupOverviewContentProps = {
   readAgain: number;
 };
 
-/** A failing device in the language of the person; null for another item and for an older API. */
-function backupFailingText(item: AttentionItem, t: TFunction<'backup'>): { title: string; description: string } | null {
-  if (item.kind !== 'backup_failing' || !item.problem || !item.at) return null;
-  const count = item.failures ?? 1;
-  const problem = {
-    failed: () => t('deviceBackupTab.lastBackupFailed'),
-    partial: () => t('backupOverviewContent.failing.partial'),
-    file_errors: () => t('backupOverviewContent.failing.fileErrors'),
-    failures: () => t('backupOverviewContent.failing.failures', { count }),
-    unsuccessful: () => t('backupOverviewContent.failing.unsuccessful', { count }),
-  }[item.problem]?.();
-  if (!problem) return null;
-  const date = formatTime(item.at);
-  const when = item.problem === 'file_errors'
-    ? t('backupOverviewContent.failing.completedAt', { date })
-    : t('backupOverviewContent.failing.lastUnsuccessful', { date });
-  return { title: `${item.deviceName}: ${problem}`, description: [item.reason, when].filter(Boolean).join(' · ') };
+/** The name of a job, which opens it over the full list. The filters that the address holds for the health list stay. */
+function RecentJobLink({ job }: { job: BackupJob }) {
+  const { t } = useTranslation('backup');
+  const config = resolveJobConfig(job);
+  const name = config === '--' ? t('backupJobList.viewDetails') : config;
+  return (
+    <p className="text-xs">
+      <HashLink
+        hash={`overview&job=${encodeURIComponent(job.id)}`}
+        onClick={(event) => claimSamePageHashClick(event, writeHashKeys(window.location.hash || '#overview', { job: [job.id] }, ['overview']))}
+        aria-label={t('backupOverviewContent.openRecentJob', { name, device: resolveJobDevice(job) })}
+        data-testid="backup-recent-job-link"
+        className={cn(ENTITY_LINK_CLASS, 'text-muted-foreground')}
+      >
+        <span className="min-w-0 break-words">{name}</span>
+      </HashLink>
+    </p>
+  );
 }
 
 export default function BackupOverviewContent(props: BackupOverviewContentProps) {
@@ -239,9 +241,13 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
     fetchOverview, healthOrgId, readAgain, overdueTotal, attentionTotal
   } = props;
   // POST /backup/jobs/run/:deviceId and /backup/jobs/run-all ask for this one.
-  const canRun = usePermissions().can('devices', 'execute');
+  const { permissions, can } = usePermissions();
+  const canRun = can('devices', 'execute');
+  const maySeeSnapshots = !permissions || mayReadTab('snapshots', can);
   const jobsCard = useRef<HTMLDivElement>(null);
+  const healthFilters = useRef<HTMLDivElement>(null);
   const [showAllOverdue, setShowAllOverdue] = useState(false);
+  const [showAllAttention, setShowAllAttention] = useState(false);
   const { question } = overdueRun;
   const runAllLeftOut = runAllPreview?.leftOut && runAllPreview.leftOut.length > 0 && (
     <div className="mt-3 text-sm text-muted-foreground" data-testid="backup-run-all-left-out">
@@ -305,7 +311,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
         </div>
       )}
 
-      <BackupHealthOverview orgId={healthOrgId} readAgain={readAgain} />
+      <BackupHealthOverview orgId={healthOrgId} readAgain={readAgain} filtersRef={healthFilters} />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {stats.length === 0 ? (
@@ -326,11 +332,13 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                   {STAT_IDS.includes(stat.id ?? '') ? t(/* i18n-dynamic */ `stats.${stat.id}`) : stat.name}
                 </div>
                 <div className="mt-2 flex items-baseline gap-2">
-                  {/* The only tile whose number a list shows row by row: every job there is. */}
-                  {stat.id === 'total_backups' && stat.value != null ? (
+                  {/* The tiles whose number a list shows row by row: every job, every snapshot. */}
+                  {stat.value != null && (stat.id === 'total_backups' || (stat.id === 'snapshots' && maySeeSnapshots)) ? (
                     <HashLink
-                      hash="overview&page=1"
-                      aria-label={t('backupOverviewContent.openAllJobs', { count: Number(stat.value) })}
+                      hash={stat.id === 'snapshots' ? 'snapshots' : 'overview&page=1'}
+                      aria-label={stat.id === 'snapshots'
+                        ? t('backupOverviewContent.openSnapshots', { count: Number(stat.value) })
+                        : t('backupOverviewContent.openAllJobs', { count: Number(stat.value) })}
                       className="text-2xl font-semibold text-foreground underline decoration-border underline-offset-4 hover:decoration-current"
                     >
                       {stat.value}
@@ -423,15 +431,15 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                     className="rounded-md border px-4 py-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
                         <span
-                          className={cn('flex h-9 w-9 items-center justify-center rounded-full', status.className)}
+                          className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-full', status.className)}
                         >
                           <StatusIcon className="h-4 w-4" />
                         </span>
-                        <div>
+                        <div className="min-w-0">
                           <p className="text-sm font-semibold text-foreground">{job.deviceId ? <EntityLink kind="device" id={job.deviceId} name={resolveJobDevice(job)} /> : resolveJobDevice(job)}</p>
-                          <p className="text-xs text-muted-foreground">{resolveJobConfig(job)}</p>
+                          <RecentJobLink job={job} />
                           {phase && <p className="text-xs text-muted-foreground">{phase}</p>}
                         </div>
                       </div>
@@ -554,7 +562,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                 onRetry={fetchOverview}
               />
             )}
-            {overdueDevices.length === 0 ? overdueUnknown ? null : nothingBackedUp ? <NothingBackedUp /> : (
+            {overdueDevices.length === 0 ? overdueUnknown ? null : nothingBackedUp ? <NothingBackedUp firstUnfinished={nothingBackedUp === 'firstUnfinished'} /> : (
               <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
                 {t('backupOverviewContent.allDevicesAreOnScheduleNothingOverdue')} </div>
             ) : (
@@ -572,7 +580,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
             {t('backupOverviewContent.runOverdueBackups')} </button>}
         </div>
 
-        <div className="rounded-lg border bg-card p-5 shadow-xs lg:col-span-2">
+        <div className="min-w-0 rounded-lg border bg-card p-5 shadow-xs lg:col-span-2">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-base font-semibold text-foreground">{t('backupOverviewContent.attentionNeeded')}</h3>
@@ -582,7 +590,15 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                 <p data-testid="backup-attention-shown" className="mt-1 text-sm font-medium text-foreground">
                   {attentionTotal.atLeast
                     ? t('backupOverviewContent.attentionShownAtLeast', { shown: attentionItems.length, total: attentionTotal.count })
-                    : t('backupOverviewContent.attentionShown', { shown: attentionItems.length, total: attentionTotal.count })}
+                    : t('backupOverviewContent.attentionShown', { shown: attentionItems.length, total: attentionTotal.count })}{' '}
+                  <button
+                    type="button"
+                    data-testid="backup-attention-all"
+                    onClick={() => setShowAllAttention(true)}
+                    className="font-medium text-primary hover:underline"
+                  >
+                    {t('backupOverviewContent.attentionSeeAll')}
+                  </button>
                 </p>
               )}
             </div>
@@ -598,75 +614,12 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
               />
             </div>
           )}
-          <div className="mt-4 grid gap-3 md:grid-cols-2">
-            {attentionItems.length === 0 ? attentionUnknown ? null : nothingBackedUp ? <NothingBackedUp /> : (
+          <div data-testid="backup-attention-list" className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+            {attentionItems.length === 0 ? attentionUnknown ? null : nothingBackedUp ? <NothingBackedUp firstUnfinished={nothingBackedUp === 'firstUnfinished'} /> : (
               <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground md:col-span-2">
                 {t('backupOverviewContent.noActiveAlertsBackupHealthLooksGood')} </div>
             ) : (
-              attentionItems.map((item) => {
-                const severity = item.severity ?? 'warning';
-                const Icon = attentionIconMap[severity] ?? AlertTriangle;
-                return (
-                  <div
-                    key={item.id ?? item.title}
-                    className={cn(
-                      'rounded-md border p-4',
-                      severity === 'critical' && 'border-destructive/30 bg-destructive/5',
-                      severity === 'warning' && 'border-warning/30 bg-warning/5',
-                      (severity === 'info' || severity === 'success') && 'bg-muted/20'
-                    )}
-                  >
-                    <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                      <Icon
-                        className={cn(
-                          'h-4 w-4',
-                          severity === 'critical' && 'text-destructive',
-                          severity === 'warning' && 'text-warning-ink',
-                          severity === 'info' && 'text-muted-foreground',
-                          severity === 'success' && 'text-success-ink'
-                        )}
-                      />
-                      {item.kind === 'destination_failing'
-                        ? t('failureCause.destination.title', {
-                            name: item.destinationName ?? item.title,
-                            failing: item.failingDevices ?? 0,
-                            total: item.totalDevices ?? 0,
-                          })
-                        : item.kind === 'large_backup_in_parts'
-                          ? `${item.deviceName}: ${t('parts.title')}`
-                          : backupFailingText(item, t)?.title ?? item.title}
-                    </div>
-                    {item.kind === 'destination_failing' ? (
-                      <>
-                        <BackupFailureCategoryHint
-                          category={item.failureCategory ?? 'storage'}
-                          cause={item.failureCause}
-                          hint={item.destinationRefusing ? t('failureCause.destination.refusing') : undefined}
-                          className="mt-1"
-                        />
-                        <a
-                          href="/backup#profiles"
-                          onClick={(event) => claimSamePageHashClick(event)}
-                          data-testid="backup-destination-attention-link"
-                          className="mt-1 inline-block text-xs underline"
-                        >
-                          {t('failureCause.destination.link')}
-                        </a>
-                      </>
-                    ) : item.kind === 'large_backup_in_parts' ? (
-                      <p data-testid="backup-parts-attention" className="mt-1 text-xs text-muted-foreground">
-                        {item.stalled ? t('parts.stalled') : t('parts.restore')}
-                      </p>
-                    ) : (
-                      item.description && (
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {backupFailingText(item, t)?.description ?? localizeIsoTimestamps(item.description)}
-                        </p>
-                      )
-                    )}
-                  </div>
-                );
-              })
+              attentionItems.map((item) => <AttentionEntry key={item.id ?? item.title} item={item} />)
             )}
           </div>
         </div>
@@ -704,6 +657,10 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
         )}
       </ConfirmDialog>
       {showAllOverdue && <OverdueDevicesDialog orgId={healthOrgId ?? undefined} onClose={() => setShowAllOverdue(false)} />}
+      {/* The key: nothing of one organization stays for the next. */}
+      {showAllAttention && (
+        <AttentionItemsDialog key={healthOrgId} orgId={healthOrgId ?? undefined} onClose={() => setShowAllAttention(false)} />
+      )}
 
       <Dialog
         open={runAllPreview?.deviceCount === 0}

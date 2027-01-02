@@ -3,7 +3,7 @@ import { usePageHistory } from '@/lib/usePageHistory';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { MemoryBlockDto } from '@breeze/shared';
-import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { fetchAndApplyPreferences, fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useAiStore } from '../../stores/aiStore';
 import { useJwtClaims } from '../../lib/authScope';
@@ -20,6 +20,7 @@ import { ReadRegion, readBody, useRead } from '../shared/states';
 import { useDeviceFacts } from '../incidents/useDeviceNames';
 import { IncidentDeviceLink } from '../incidents/IncidentDeviceLink';
 import { UserLink } from '../remote/UserLink';
+import { permissionLabel } from './permissionLabels';
 import { useSortedPages } from './useSortedPages';
 import { MemoryContent, memoryDeviceId, memorySubject } from './wispMemoryContent';
 import { navigateTo } from '@/lib/navigation';
@@ -37,6 +38,9 @@ type UserOption = { id: string; name?: string; email?: string };
 
 /** The API answers at most this many, the most recently updated first (`MEMORY_LIST_LIMIT`), and does not say when it left some out. */
 const LIST_LIMIT = 500;
+
+/** The right that the tab of the technicians needs. */
+const USERS_READ = { resource: 'users', action: 'read' } as const;
 
 const NONE: MemoryBlockDto[] = [];
 const CONFIDENCE_WEIGHT: Record<string, number> = { low: 0, medium: 1, high: 2 };
@@ -75,15 +79,26 @@ export default function WispMemoryPage() {
   const scope = jwt.status === 'resolved' ? jwt.claims.scope : null;
   const showPartnerTab = scope === null || scope === 'partner';
 
+  const { permissions, can } = usePermissions();
+  const mayReadUsers = can(USERS_READ.resource, USERS_READ.action);
+  const showUsersTab = canManagePartnerWide && mayReadUsers;
+
   const tabs = useMemo(() => {
     const list: TabId[] = ['mine', 'org'];
     if (showPartnerTab) list.push('partner');
-    if (canManagePartnerWide) list.push('users');
+    if (showUsersTab) list.push('users');
     return list;
-  }, [showPartnerTab, canManagePartnerWide]);
+  }, [showPartnerTab, showUsersTab]);
 
   const [tab, setTabState] = useHashState<TabId>('mine', parseHashTab);
   const activeTab: TabId = tabs.includes(tab) ? tab : 'mine';
+  // An address that names the technicians for a person who may not see them opens the first tab and
+  // says why. The address stays, so that it opens once the role allows it.
+  const usersRefused = tab === 'users' && permissions !== undefined && !showUsersTab;
+  // The stored permissions can be older than the role: ask once before the refusal stands.
+  useEffect(() => {
+    if (usersRefused) void fetchAndApplyPreferences();
+  }, [usersRefused]);
   // The choice of a link holds; without one the tab follows the organization in the header.
   const [pickedOrgId, setPickedOrgId] = useHashParam('org');
   const headerOrgId = useOrgStore((s) => s.currentOrgId);
@@ -147,7 +162,6 @@ export default function WispMemoryPage() {
     },
     { keepOnFailure: (rows) => rows.length > 0 },
   );
-  const { can } = usePermissions();
   const canOpenDevices = can('devices', 'read');
   const deviceIds = canOpenDevices ? (read.data ?? []).flatMap((block) => memoryDeviceId(block) ?? []) : [];
   const deviceFacts = useDeviceFacts(deviceIds, activeTab === 'org' ? orgId : null, read.data);
@@ -258,6 +272,17 @@ export default function WispMemoryPage() {
         ariaLabel={t('wispMemory.title')}
         mobileMode="scroll"
       />
+
+      {/* In the page before its text, so that a screen reader reads the line. */}
+      <div role="status" className={usersRefused ? undefined : 'sr-only'} data-testid="wisp-memory-tab-refused-live">
+        {usersRefused && (
+          <p className="text-sm text-muted-foreground" data-testid="wisp-memory-tab-refused">
+            {mayReadUsers
+              ? t('wispMemory.tabRefusedAllOrganizations', { tab: t('wispMemory.tabs.users') })
+              : t('wispMemory.tabRefusedPermission', { tab: t('wispMemory.tabs.users'), permission: permissionLabel(USERS_READ) })}
+          </p>
+        )}
+      </div>
 
       {activeTab === 'org' && (
         <select
@@ -403,7 +428,7 @@ export default function WispMemoryPage() {
                           </td>
                           <td className="block px-4 py-1 md:table-cell md:py-3 align-top md:text-right">
                             <div className="flex flex-wrap gap-2 md:justify-end">
-                              {block.sourceSessionId && (
+                              {block.sourceSessionId && (block.ownerKind !== 'user' || block.ownerUserId === viewerId) && (
                                 <button
                                   type="button"
                                   data-testid="wisp-memory-from-conversation"

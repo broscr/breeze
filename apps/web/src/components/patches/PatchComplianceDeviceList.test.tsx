@@ -299,8 +299,7 @@ describe('PatchComplianceDeviceList on the shared device list', () => {
     serve();
     render(<PatchComplianceDeviceList ringId={null} />);
     await table();
-    fireEvent.click(screen.getAllByTestId(`${LIST}-inline-view-patches-agent:${uuid(1)}`)[0]);
-    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`/devices/${uuid(1)}#patches`));
+    expect(screen.getAllByTestId(`${LIST}-inline-view-patches-agent:${uuid(1)}`)[0]).toHaveAttribute('href', `/devices/${uuid(1)}#patches`);
   });
 });
 
@@ -895,5 +894,28 @@ describe('PatchComplianceDeviceList: changing organization or ring', () => {
     fireEvent.click(await screen.findByTestId('confirm-fleet-action'));
     // The second has only a failed install of a patch still approved: it can be tried again.
     await waitFor(() => expect(callsTo(server, '/patches/install')[0]?.body).toEqual({ deviceIds: [uuid(1), uuid(2)] }));
+  });
+});
+
+describe('which approvals the list counts', () => {
+  const counted = () => screen.getByTestId('patch-compliance-counted');
+
+  it('says with a ring chosen that only approvals for that ring count', async () => {
+    serve();
+    render(<PatchComplianceDeviceList ringId="ring-1" />);
+    const list = await table();
+    expect(counted()).toHaveTextContent(
+      'Only patches approved for this update ring itself count here. Patches approved for all rings, or only by the rules of the ring, do not count, so a device that shows “OK” can still be missing some.',
+    );
+    expect(counted().compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('says for all rings that every outstanding patch counts', async () => {
+    serve();
+    render(<PatchComplianceDeviceList ringId={null} />);
+    await table();
+    expect(counted()).toHaveTextContent(
+      'Every outstanding patch counts here, approved or not. An approval for any update ring or for all rings counts as approved; one that only the rules of a ring give does not.',
+    );
   });
 });

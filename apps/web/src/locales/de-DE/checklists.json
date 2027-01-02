@@ -17,7 +17,11 @@
     "edit": "Bearbeiten",
     "save": "Speichern",
     "cancel": "Abbrechen",
-    "retry": "Erneut versuchen"
+    "retry": "Erneut versuchen",
+    "moveUpStep": "Nach oben: {{step}}",
+    "moveDownStep": "Nach unten: {{step}}",
+    "editStep": "Bearbeiten: {{step}}",
+    "deleteStep": "Löschen: {{step}}"
   },
   "source": {
     "manual": "Manuell",
@@ -52,7 +56,7 @@
   "templates": {
     "title": "Checklisten-Vorlagen",
     "subtitle": "Wiederverwendbare Abläufe, die Ihre Techniker auf jedes Ticket anwenden können.",
-    "allOrganizations": "Alle Orgs",
+    "allOrganizations": "Alle Organisationen",
     "partnerWideHint": "Gilt für jede von Ihnen verwaltete Organisation, jetzt und in Zukunft.",
     "thisOrganizationOnly": "Nur diese Organisation",
     "scope": "Wer kann diese Vorlage verwenden",

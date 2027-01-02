@@ -16,6 +16,12 @@ vi.mock('../../stores/authenticator', () => ({
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: () => orgState,
 }));
+const grants = vi.hoisted(() => ({ current: new Set(['organizations:read']) }));
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => grants.current.has(`${r}:${a}`) }),
+}));
+const session = vi.hoisted(() => ({ current: { status: 'resolved', claims: { scope: 'partner' } } as unknown }));
+vi.mock('../../lib/authScope', () => ({ useJwtClaims: () => session.current }));
 
 import { ApproverAssuranceNotice } from './ApproverAssuranceNotice';
 
@@ -37,7 +43,9 @@ function state(defaultNotice: 'upcoming' | 'active' | null) {
 beforeEach(() => {
   vi.clearAllMocks();
   listDevicesMock.mockResolvedValue([]);
+  grants.current = new Set(['organizations:read']);
   orgState.currentOrgId = 'org-1';
+  session.current = { status: 'resolved', claims: { scope: 'partner' } };
 });
 
 describe('ApproverAssuranceNotice', () => {
@@ -68,9 +76,7 @@ describe('ApproverAssuranceNotice', () => {
     expect(notice.getAttribute('data-state')).toBe('upcoming');
     expect(notice.textContent).toMatch(/2026/);
     expect(notice.textContent).toMatch(/approver device/i);
-    expect(screen.getByTestId('approver-assurance-settings-link').getAttribute('href')).toBe(
-      '/settings/organizations/org-1#approval-security',
-    );
+    expect(screen.getByTestId('approver-assurance-settings-link').getAttribute('href')).toBe('/settings/partner#approval-security');
     expect(screen.getByTestId('approver-assurance-register-link').getAttribute('href')).toBe('/settings/profile');
   });
 
@@ -104,11 +110,32 @@ describe('ApproverAssuranceNotice', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it('omits the settings link when no organization is selected', async () => {
-    orgState.currentOrgId = null;
+  const settingsLink = async () => {
     getPolicyMock.mockResolvedValue(state('upcoming'));
     render(<ApproverAssuranceNotice />);
     await screen.findByTestId('approver-assurance-default-notice');
-    expect(screen.queryByTestId('approver-assurance-settings-link')).toBeNull();
+    return screen.queryByTestId('approver-assurance-settings-link')?.getAttribute('href') ?? null;
+  };
+
+  it('links the rule in Partner settings with all organizations selected too', async () => {
+    orgState.currentOrgId = null;
+    expect(await settingsLink()).toBe('/settings/partner#approval-security');
+  });
+
+  it('sends a user of an organization to no settings: neither page opens for them', async () => {
+    session.current = { status: 'resolved', claims: { scope: 'organization' } };
+    grants.current = new Set(['organizations:read', 'organizations:write']);
+    expect(await settingsLink()).toBeNull();
+    expect(screen.getByTestId('approver-assurance-register-link')).toHaveAttribute('href', '/settings/profile');
+  });
+
+  it('has no link without organizations:read, which Partner settings ask for', async () => {
+    grants.current = new Set();
+    expect(await settingsLink()).toBeNull();
+  });
+
+  it('has no link while it is not known what the person can open', async () => {
+    session.current = { status: 'unresolved' };
+    expect(await settingsLink()).toBeNull();
   });
 });

@@ -8,7 +8,8 @@ import { showToast } from '../shared/Toast';
 const scrollWithinNearest = vi.hoisted(() => vi.fn(() => true));
 vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
 
@@ -17,7 +18,7 @@ vi.mock('../shared/Toast', () => ({
 }));
 
 vi.mock('./BackupVerificationTab', () => ({
-  default: () => <div>Verification stub</div>,
+  default: ({ timezone }: { timezone?: string }) => <div data-testid="verification-stub" data-zone={timezone}>Verification stub</div>,
 }));
 
 vi.mock('./DeviceVaultStatus', () => ({
@@ -36,7 +37,10 @@ vi.mock('./ExternalBackupCard', () => ({
   },
 }));
 
-const can = vi.hoisted(() => vi.fn(() => false));
+/** Devices only; a test about less or more rights says so, and sets this back. */
+const devicesOnly = vi.hoisted(() => (resource: string, action: string) => resource === 'devices' && action === 'execute');
+const can = vi.hoisted(() => vi.fn<(resource: string, action: string) => boolean>());
+beforeEach(() => { can.mockImplementation(devicesOnly); });
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can }) }));
 vi.mock('./SeedSeriesRow', () => ({
   SeedSeriesRow: ({ series, canExecute }: { series: { id: string }; canExecute: boolean }) => (
@@ -73,7 +77,7 @@ describe('DeviceBackupTab', () => {
         });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=21') {
         return makeJsonResponse({
           data: [
             {
@@ -184,6 +188,60 @@ describe('DeviceBackupTab', () => {
     expect(await screen.findByText(/Legal hold applied to the selected restore point/i)).toBeTruthy();
   });
 
+  describe('protection of a restore point', () => {
+    const open = async (extra: object, answer: Response = makeJsonResponse({})) => {
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => {
+        if (String(input) === '/backup/snapshots?deviceId=device-1') {
+          const payload = await (await base(input, init)).json();
+          return makeJsonResponse({ data: payload.data.map((row: object) => ({ ...row, ...extra })) });
+        }
+        return init?.method ? answer : base(input, init);
+      });
+      render(<DeviceBackupTab deviceId="device-1" />);
+      await screen.findByText('Protection Controls');
+      fireEvent.change(screen.getByPlaceholderText(/Reason for applying or releasing protection/i), { target: { value: ' Case 7 ' } });
+    };
+    const sent = () => fetchMock.mock.calls.filter(([, init]) => init?.method)
+      .map(([url, init]) => [url, init!.method, JSON.parse(String(init!.body))]);
+    const APP = { isImmutable: true, immutableUntil: '2027-04-30T00:00:00.000Z', immutabilityEnforcement: 'application' };
+
+    it.each([
+      ['Release legal hold', { legalHold: true }, ['/backup/snapshots/snap-1/legal-hold', 'DELETE', { reason: 'Case 7' }], 'Legal hold released from the selected restore point.'],
+      ['Apply immutability', {}, ['/backup/snapshots/snap-1/immutability', 'POST', { reason: 'Case 7', immutableDays: 30, enforcement: 'application' }], 'Immutability applied to the selected restore point: Application immutability.'],
+      ['Extend immutability', APP, ['/backup/snapshots/snap-1/immutability', 'POST', { reason: 'Case 7', extendUntil: '2027-05-30T00:00:00.000Z', enforcement: 'application' }], 'Immutability extended for the selected restore point: Application immutability.'],
+      ['Release app immutability', APP, ['/backup/snapshots/snap-1/immutability/release', 'POST', { reason: 'Case 7' }], 'Application immutability released from the selected restore point.'],
+    ])('asks before "%s", naming the restore point, and then sends it once', async (button, extra, request, done) => {
+      await open(extra);
+      fireEvent.click(screen.getByRole('button', { name: button }));
+      expect(await screen.findByTestId('snapshot-protection-dialog')).toHaveTextContent('Nightly Snapshot');
+      expect(sent()).toEqual([]);
+      fireEvent.click(screen.getByTestId('snapshot-protection-confirm'));
+      expect(await screen.findByText(done)).toBeVisible();
+      expect(sent()).toEqual([request]);
+    });
+
+    it('says what the server refused, and keeps the reason', async () => {
+      await open({}, makeJsonResponse({ error: 'Snapshot is being deleted' }, false, 409));
+      fireEvent.click(screen.getByRole('button', { name: 'Apply legal hold' }));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Snapshot is being deleted' })));
+      expect(screen.getByPlaceholderText(/Reason for applying/i)).toHaveValue(' Case 7 ');
+    });
+  });
+
+  it('shows a restore point of the list when it is chosen', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input) !== '/backup/snapshots?deviceId=device-1') return base(input, init);
+      const payload = await (await base(input, init)).json();
+      return makeJsonResponse({ data: [...payload.data, { ...payload.data[0], id: 'snap-2', label: 'Weekly Snapshot' }] });
+    });
+    render(<DeviceBackupTab deviceId="device-1" />);
+    const list = await screen.findByTestId('restore-points-table');
+    fireEvent.click(within(list).getByRole('button', { name: 'Weekly Snapshot' }));
+    expect(screen.getByTestId('restore-point-chosen')).toHaveTextContent('Weekly Snapshot');
+  });
+
   it.each([
     { jobIds: ['other-job'], message: 'Seeding is not due to continue yet. The other backups started.' },
     { jobIds: [], message: 'Seeding is not due to continue yet.' },
@@ -215,7 +273,7 @@ describe('DeviceBackupTab', () => {
     const job = {id: 'one', status: 'checkpointed', laterSeries: true, partUnused};
     fetchMock.mockImplementation(async input => {
       if (input === '/backup/status/device-1') return makeJsonResponse({data: {protected: true, lastJob: job, lastFinishedJob: job}});
-      if (input === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({data: [job]});
+      if (input === '/backup/jobs?deviceId=device-1&limit=21') return makeJsonResponse({data: [job]});
       if (input === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({data: [{
         id: 'point', label: 'Complete', seedProtectedSince: '2026-12-18T12:00:00Z', expiresAt: '2024-01-01T00:00:00Z',
       }]});
@@ -224,7 +282,9 @@ describe('DeviceBackupTab', () => {
     render(<DeviceBackupTab deviceId="device-1" />);
     expect(await screen.findByTestId('device-backup-last-status')).toHaveTextContent(label);
     expect(screen.getByTestId('device-backup-job-status')).toHaveTextContent(label);
-    expect(screen.getAllByTestId('restore-point-protected')).toHaveLength(2);
+    // Above the list, and in the row: the table draws it, and the card of a phone.
+    expect(within(screen.getByTestId('restore-points-table')).getAllByTestId('restore-point-protected')).toHaveLength(1);
+    expect(screen.getAllByTestId('restore-point-protected')).toHaveLength(3);
     expect(screen.queryByText(/2024/)).toBeNull();
   });
 
@@ -247,7 +307,7 @@ describe('DeviceBackupTab', () => {
     const failure = { id: 'two', status: 'failed', errorLog: 'base_unavailable', failureSummary: 'base_unavailable' };
     fetchMock.mockImplementation(async input => {
       if (input === '/backup/status/device-1') return makeJsonResponse({ data: { protected: true, lastJob: checkpoint } });
-      if (input === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [checkpoint, failure] });
+      if (input === '/backup/jobs?deviceId=device-1&limit=21') return makeJsonResponse({ data: [checkpoint, failure] });
       return makeJsonResponse({ data: [] });
     });
     render(<DeviceBackupTab deviceId="device-1" />);
@@ -279,7 +339,7 @@ describe('DeviceBackupTab', () => {
         });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=21') {
         return makeJsonResponse({ data: [] });
       }
 
@@ -303,6 +363,17 @@ describe('DeviceBackupTab', () => {
     expect(await screen.findByText(/Backup started for this device/i)).toBeTruthy();
   });
 
+  it('says that the backup could not be started, with the words of the server', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => input === '/backup/jobs/run/device-1'
+      ? makeJsonResponse({ error: 'No storage is set' }, false, 400)
+      : base(input, init));
+    render(<DeviceBackupTab deviceId="device-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Run backup now/i }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'No storage is set' })));
+    expect(screen.queryByText(/Backup started/)).toBeNull();
+  });
+
   it('shows a friendly message when a backup is already running (409)', async () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -322,7 +393,7 @@ describe('DeviceBackupTab', () => {
         });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=21') {
         return makeJsonResponse({ data: [] });
       }
 
@@ -355,7 +426,7 @@ describe('DeviceBackupTab', () => {
         });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=21') {
         return makeJsonResponse({
           data: [{ id: 'job-1', deviceId: 'device-1', type: 'file', status: 'completed', startedAt: '2026-03-30T00:00:00Z' }],
         });
@@ -378,7 +449,7 @@ describe('DeviceBackupTab', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/backup/status/device-1') return makeJsonResponse({ data: { protected: false } });
-      if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [] });
+      if (url === '/backup/jobs?deviceId=device-1&limit=21') return makeJsonResponse({ data: [] });
       if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
       return makeJsonResponse({}, false, 404);
     });
@@ -405,7 +476,7 @@ describe('DeviceBackupTab', () => {
         if (url === '/backup/status/device-1') {
           return makeJsonResponse({ data: { protected: true, lastJob: lastJob ?? null } });
         }
-        if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: jobs ?? [] });
+        if (url === '/backup/jobs?deviceId=device-1&limit=21') return makeJsonResponse({ data: jobs ?? [] });
         if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
         return makeJsonResponse({}, false, 404);
       });
@@ -689,7 +760,7 @@ describe('DeviceBackupTab', () => {
           },
         });
       }
-      if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [] });
+      if (url === '/backup/jobs?deviceId=device-1&limit=21') return makeJsonResponse({ data: [] });
       if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
       return makeJsonResponse({}, false, 404);
     });
@@ -718,7 +789,7 @@ describe('DeviceBackupTab', () => {
             },
           });
         }
-        if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [] });
+        if (url === '/backup/jobs?deviceId=device-1&limit=21') return makeJsonResponse({ data: [] });
         if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
         return makeJsonResponse({}, false, 404);
       });
@@ -757,7 +828,7 @@ describe('DeviceBackupTab', () => {
         });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=21') {
         return makeJsonResponse({ data: [] });
       }
 
@@ -802,6 +873,7 @@ describe('DeviceBackupTab', () => {
     // 2026-03-30T01:00:00Z renders in US Eastern (EDT during DST).
     const easternLabels = await screen.findAllByText(/EDT/);
     expect(easternLabels.length).toBeGreaterThan(0);
+    expect(screen.getByTestId('verification-stub')).toHaveAttribute('data-zone', 'America/New_York');
   });
 
   it('prefers status.timezone over the prop when both are present', async () => {
@@ -820,7 +892,7 @@ describe('DeviceBackupTab', () => {
         });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=21') {
         return makeJsonResponse({ data: [] });
       }
 
@@ -837,6 +909,7 @@ describe('DeviceBackupTab', () => {
     // status.timezone (Pacific) wins over the Eastern prop.
     const pacificLabels = await screen.findAllByText(/PDT/);
     expect(pacificLabels.length).toBeGreaterThan(0);
+    expect(screen.getByTestId('verification-stub')).toHaveAttribute('data-zone', 'America/Los_Angeles');
     expect(screen.queryByText(/EDT/)).toBeNull();
   });
 
@@ -857,7 +930,7 @@ describe('DeviceBackupTab', () => {
         });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=21') {
         return makeJsonResponse({ data: [] });
       }
 
@@ -897,7 +970,7 @@ describe('DeviceBackupTab', () => {
         return makeJsonResponse({ data: { protected: true } });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=21') {
         return makeJsonResponse({ data: [] });
       }
 
@@ -929,7 +1002,7 @@ describe('DeviceBackupTab', () => {
         return makeJsonResponse({ data: { protected: true } });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=21') {
         return makeJsonResponse({
           data: [
             {
@@ -988,7 +1061,7 @@ describe('DeviceBackupTab', () => {
         });
       }
 
-      if (url === '/backup/jobs?deviceId=device-1&limit=20') {
+      if (url === '/backup/jobs?deviceId=device-1&limit=21') {
         return makeJsonResponse({
           data: [
             {
@@ -1047,7 +1120,7 @@ describe('DeviceBackupTab', () => {
             },
           });
         }
-        if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [] });
+        if (url === '/backup/jobs?deviceId=device-1&limit=21') return makeJsonResponse({ data: [] });
         if (url === '/backup/snapshots?deviceId=device-1' && method === 'GET') {
           return makeJsonResponse({ data: [] });
         }
@@ -1264,7 +1337,7 @@ describe('DeviceBackupTab', () => {
           calls.status += 1;
           return makeJsonResponse({ data: { protected: true, lastJob: null, activeJobs: activeJobsFor(calls.status) } });
         }
-        if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [] });
+        if (url === '/backup/jobs?deviceId=device-1&limit=21') return makeJsonResponse({ data: [] });
         if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
         if (url === '/backup/jobs/job-live/cancel' && method === 'POST') {
           return makeJsonResponse({ id: 'job-live', status: 'cancelled' });
@@ -1274,6 +1347,9 @@ describe('DeviceBackupTab', () => {
       return calls;
     };
 
+    beforeEach(() => {
+      can.mockReturnValue(true);
+    });
     afterEach(() => {
       vi.useRealTimers();
     });
@@ -1390,7 +1466,7 @@ describe('DeviceBackupTab', () => {
           if (calls.status > 1) return new Promise<Response>(() => {});
           return makeJsonResponse({ data: { protected: true, lastJob: null, activeJobs: [activeJob()] } });
         }
-        if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [] });
+        if (url === '/backup/jobs?deviceId=device-1&limit=21') return makeJsonResponse({ data: [] });
         if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
         return makeJsonResponse({}, false, 404);
       });
@@ -1424,7 +1500,7 @@ describe('DeviceBackupTab', () => {
           // otherwise batch a clear and a re-set into one render.
           return new Promise<Response>((resolve) => { releasePoll = resolve; });
         }
-        if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [] });
+        if (url === '/backup/jobs?deviceId=device-1&limit=21') return makeJsonResponse({ data: [] });
         if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
         return makeJsonResponse({}, false, 404);
       });
@@ -1468,7 +1544,7 @@ describe('DeviceBackupTab', () => {
           if (statusCalls === 2) return makeJsonResponse({ error: 'boom' }, false, 500);
           return makeJsonResponse({ data: { protected: true, lastJob: null, activeJobs: [activeJob()] } });
         }
-        if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [] });
+        if (url === '/backup/jobs?deviceId=device-1&limit=21') return makeJsonResponse({ data: [] });
         if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
         return makeJsonResponse({}, false, 404);
       });
@@ -1506,7 +1582,7 @@ describe('DeviceBackupTab', () => {
             data: { protected: true, lastJob: null, activeJobs: statusCalls === 1 ? [activeJob()] : [] },
           });
         }
-        if (url === '/backup/jobs?deviceId=device-1&limit=20') return makeJsonResponse({ data: [] });
+        if (url === '/backup/jobs?deviceId=device-1&limit=21') return makeJsonResponse({ data: [] });
         if (url === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({ data: [] });
         if (url === '/backup/jobs/job-live/cancel' && method === 'POST') {
           return makeJsonResponse({ id: 'job-live', status: 'cancelled' });
@@ -1526,6 +1602,9 @@ describe('DeviceBackupTab', () => {
 
       await act(async () => {
         fireEvent.click(screen.getByTestId('device-backup-active-job-stop'));
+      });
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('device-backup-stop-confirm'));
         await vi.advanceTimersByTimeAsync(0);
         await flush();
         await flush();
@@ -1553,9 +1632,12 @@ describe('DeviceBackupTab', () => {
 
       render(<DeviceBackupTab deviceId="device-1" />);
       fireEvent.click(await screen.findByTestId('device-backup-active-job-stop'));
+      fireEvent.click(await screen.findByTestId('device-backup-stop-confirm'));
 
       await waitFor(() => {
-        expect(showToast).toHaveBeenCalledWith({ message: 'Stop signal not delivered', type: 'warning' });
+        expect(showToast).toHaveBeenCalledWith({
+          type: 'warning', message: '1 stopped', detail: '1 stopped without reaching the device, which may still be uploading',
+        });
       });
     });
 
@@ -1572,6 +1654,7 @@ describe('DeviceBackupTab', () => {
       render(<DeviceBackupTab deviceId="device-1" />);
       const stop = (await screen.findByTestId('device-backup-active-job-stop')) as HTMLButtonElement;
       fireEvent.click(stop);
+      fireEvent.click(await screen.findByTestId('device-backup-stop-confirm'));
 
       await waitFor(() => {
         expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
@@ -1587,6 +1670,7 @@ describe('DeviceBackupTab', () => {
 
       render(<DeviceBackupTab deviceId="device-1" />);
       fireEvent.click(await screen.findByTestId('device-backup-active-job-stop'));
+      fireEvent.click(await screen.findByTestId('device-backup-stop-confirm'));
 
       await waitFor(() => {
         expect(screen.queryByTestId('device-backup-active-job')).toBeNull();
@@ -1620,6 +1704,7 @@ describe('DeviceBackupTab', () => {
       expect(section.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
       fireEvent.click(within(section).getByTestId('device-backup-active-job-stop'));
+      fireEvent.click(await screen.findByTestId('device-backup-stop-confirm'));
 
       await waitFor(() => {
         expect(fetchMock).toHaveBeenCalledWith('/backup/jobs/job-live/cancel', { method: 'POST' });

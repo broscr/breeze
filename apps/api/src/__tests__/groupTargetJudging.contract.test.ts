@@ -60,15 +60,15 @@ describe('device group target judging', () => {
     expect(byFile).toEqual({
       // One device: only that device's membership rows are read (through the shared member reader).
       'apps/api/src/services/helperPermissions.ts': ['device'],
-      // One device, with the whole-group reads behind an exclusion kept for a caller's scan.
-      'apps/api/src/services/maintenanceService.ts': ['device+scan'],
+      'apps/api/src/services/maintenanceService.ts': ['device'],
       'apps/api/src/services/configurationPolicy.ts': ['device'],
-      // featureConfigResolver, in file order: the automation winner (group+scan); an execution-gated
+      // featureConfigResolver, in file order: the automation winner, per device and in
+      // bulk (group+scan, group+scan); an execution-gated
       // winner's candidate groups, per device for a maintenance window (device) and whole for a
       // software policy (group); the capability expansion of a group assignment (group+scan);
       // security agents per device (device); the chunk resolver that the software-policy and
       // security-agent batches share (group+scan); containment permits (device).
-      'apps/api/src/services/featureConfigResolver.ts': ['group+scan', 'device', 'group', 'group+scan', 'device', 'group+scan', 'device'],
+      'apps/api/src/services/featureConfigResolver.ts': ['group+scan', 'group+scan', 'device', 'group', 'group+scan', 'device', 'group+scan', 'device'],
       // Whole groups, read once per scan of many devices or assignments.
       'apps/api/src/jobs/automationWorker.ts': ['group+scan'],
       'apps/api/src/services/policyEvaluationService.ts': ['group', 'group', 'group+scan'],
@@ -79,7 +79,8 @@ describe('device group target judging', () => {
       // Whole groups, for an action on all their members; then (#14069) the reached devices'
       // standing in the groups a peripheral_control row comes through, judged whole, one scan.
       'apps/api/src/services/configPolicyPrecedence.ts': ['group', 'group+scan'],
-      'apps/api/src/services/configPolicyGroupGating.ts': ['group'],
+      // What the executing features of one policy reach through its groups.
+      'apps/api/src/services/configPolicyReach.ts': ['group'],
       // The groups an inline filter names; then a groups target, with the scan of a caller that
       // also words the verdicts (a script run's preview).
       'apps/api/src/services/deploymentTargetResolver.ts': ['group', 'group+scan'],

@@ -1,7 +1,8 @@
 // What the views of the timesheet share: an entry, its name and figures, the
 // technicians, and approving.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { billedLaborMinutes, laborHours } from '@breeze/shared';
+import { billedLaborMinutes } from '@breeze/shared';
+import { shownHours } from './laborBreakdown';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { watchOutcome } from '../../lib/billingWrite';
@@ -13,11 +14,15 @@ import { readBody } from '../shared/states/useRead';
 import { showToast } from '../shared/Toast';
 import type { WorkTypeOption } from '../shared/WorkTypeSelect';
 import type { BillingOutcomeStamp } from './BillingOutcome';
+import { CHIP_TONE } from '../shared/chipTones';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 export interface TsEntry extends BillingOutcomeStamp {
+  /** The rate, the minimum, or whether it is billed was set on this entry and not taken from the customer's billing profile. */
   billingOverridden?: boolean;
+  /** The customer approval that held time waits for; absent on an older API. */
+  approvalRequestId?: string | null;
   workTypeId?: string | null;
   workType?: WorkTypeOption | null;
   id: string;
@@ -61,10 +66,21 @@ export function billedVsWorked(
   durationMinutes: number | null,
   billableMinutes: number | null | undefined
 ): string | null {
-  const worked = laborHours(durationMinutes ?? 0);
-  const billed = laborHours(billedLaborMinutes({ billableMinutes, durationMinutes }));
+  const worked = shownHours(durationMinutes ?? 0);
+  const billed = shownHours(billedLaborMinutes({ billableMinutes, durationMinutes }));
   if (worked === billed) return null;
   return t('longTail.time.TimesheetPage.billedVsWorked', { worked, billed });
+}
+
+/** Marks an entry whose billing somebody set by hand: a new rate of the customer does not change it. */
+export function BillingByHandMark({ entry, className = '' }: { entry: TsEntry; className?: string }) {
+  const { t } = useTranslation('common');
+  if (!entry.billingOverridden) return null;
+  return (
+    <span data-testid={`time-entry-billing-by-hand-${entry.id}`} className={`w-fit rounded-full border px-2 py-0.5 text-xs ${CHIP_TONE.neutral} ${className}`}>
+      {t('tickets:billingOutcome.setByHand')}
+    </span>
+  );
 }
 
 /** What a control says about its entry: ticket, note and duration. */

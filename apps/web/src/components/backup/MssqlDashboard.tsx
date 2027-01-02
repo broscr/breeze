@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   Database,
   Loader2,
@@ -12,8 +12,10 @@ import MssqlInstanceList from './MssqlInstanceList';
 import { backupKeyOf, isBackupOf, nameOfDevice, type MssqlInstance, type MssqlNotice } from './mssqlInstances';
 import { watchBackupJob } from './mssqlBackupWatch';
 import { saidOnlyWhile, startedInOrg } from './orgOfAction';
+import { useDiscoveryFocus } from './useDiscoveryFocus';
 import { useInstanceAddress } from './useInstanceAddress';
 import MssqlBackupChains, { readMssqlChains, type MssqlChainsRead } from './MssqlBackupChains';
+import { DeviceNameLink } from './DeviceNameLink';
 import HashLink from '../shared/HashLink';
 import { usePermissions } from '@/lib/permissions';
 import { LinkNotFound, useLinkNotFound } from './LinkNotFound';
@@ -70,7 +72,13 @@ interface MssqlDashboardProps {
   onSeeJobs?: () => void;
 }
 
-export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps) {
+/** Around all states of the page, so that the focus can be brought to a place in the one that is shown. */
+export default function MssqlDashboard(props: MssqlDashboardProps) {
+  const root = useRef<HTMLDivElement>(null);
+  return <div ref={root}><MssqlPage {...props} root={root} /></div>;
+}
+
+function MssqlPage({ orgId, onSeeJobs, root }: MssqlDashboardProps & { root: RefObject<HTMLDivElement | null> }) {
   const { t } = useTranslation(['backup', 'common']);
   const stableT = useStableT(t);
   const [instances, setInstances] = useState<MssqlInstance[]>([]);
@@ -236,7 +244,10 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
   // One device that can answer is shown without a choice; the button must then mean that one.
   const selectedDiscoveryTarget =
     singleEligibleDiscoveryTarget ?? discoveryTargets.find((device) => device.id === discoveryDeviceId) ?? null;
-  const canDiscover = !!selectedDiscoveryTarget?.eligible && discoveringDeviceId === null;
+  const discovering = discoveringDeviceId !== null;
+  // Off for want of a device. While one is asked the button stays, and `handleDiscover` sends nothing again.
+  const cannotDiscover = !discovering && !selectedDiscoveryTarget?.eligible;
+  useDiscoveryFocus(root, discovering);
   const discoverSelected = () => {
     if (selectedDiscoveryTarget) void handleDiscover(selectedDiscoveryTarget.id);
   };
@@ -435,7 +446,7 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
         <button
           type="button"
           onClick={fetchData}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
         >
           {t('mssqlDashboard.tryAgain')} </button>
         {chainsWithoutInstances}
@@ -458,17 +469,18 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
         {discoveryResult && <div className="mt-4 max-w-lg">{discoveryResult}</div>}
         {backupResults.length > 0 && <div className="mt-4 max-w-lg space-y-2">{backupResults}</div>}
         {canExecute && discoveryTargets.length > 0 && (
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          <div className="mt-4 flex max-w-full flex-wrap items-center justify-center gap-2">
             {singleEligibleDiscoveryTarget ? (
               <div className="min-w-64 rounded-md border bg-background px-3 py-2 text-left text-sm">
                 <div className="font-medium text-foreground">
-                  {singleEligibleDiscoveryTarget.displayName ?? singleEligibleDiscoveryTarget.hostname ?? singleEligibleDiscoveryTarget.id}
+                  <DeviceNameLink id={singleEligibleDiscoveryTarget.id} name={deviceName(singleEligibleDiscoveryTarget)} />
                 </div>
                 <div className="text-xs text-muted-foreground">{t('mssqlDashboard.protectedWindowsDevice')}</div>
               </div>
             ) : (
               <select
-                className="min-w-64 rounded-md border bg-background px-3 py-2 text-sm"
+                aria-label={t('mssqlDashboard.deviceToDiscover')}
+                className="min-w-64 max-w-full rounded-md border bg-background px-3 py-2 text-sm"
                 value={discoveryDeviceId}
                 onChange={(event) => setDiscoveryDeviceId(event.target.value)}
               >
@@ -483,8 +495,9 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
             <button
               type="button"
               onClick={discoverSelected}
-              disabled={!canDiscover}
-              className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              disabled={cannotDiscover}
+              aria-disabled={discovering || undefined}
+              className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               {discoveringDeviceId ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
               {t('mssqlDashboard.runDiscovery')} </button>
@@ -508,18 +521,20 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
           <p className="text-sm text-muted-foreground">
             {t('mssqlDashboard.manageMssqlInstancesDatabasesAndBackupChains')} </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
           {canExecute && <>
           {discoveryTargets.length === 0 ? (
             <div className="rounded-md border bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
               {t('mssqlDashboard.noProtectedDevices')}
             </div>
           ) : singleEligibleDiscoveryTarget ? (
-            <div className="rounded-md border bg-muted/30 px-3 py-1.5 text-xs">{deviceName(singleEligibleDiscoveryTarget)}</div>
+            <div className="rounded-md border bg-muted/30 px-3 py-1.5 text-xs">
+              <DeviceNameLink id={singleEligibleDiscoveryTarget.id} name={deviceName(singleEligibleDiscoveryTarget)} />
+            </div>
           ) : (
             <select
               aria-label={t('mssqlDashboard.deviceToDiscover')}
-              className="h-9 min-w-56 rounded-md border bg-background px-3 text-xs"
+              className="h-9 min-w-56 max-w-full rounded-md border bg-background px-3 text-xs"
               value={discoveryDeviceId}
               onChange={(event) => setDiscoveryDeviceId(event.target.value)}
             >
@@ -534,8 +549,9 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
           <button
             type="button"
             onClick={discoverSelected}
-            disabled={!canDiscover}
-            className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
+            disabled={cannotDiscover}
+            aria-disabled={discovering || undefined}
+            className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             {discoveringDeviceId ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
             {t('mssqlDashboard.discoverInstances')} </button>
@@ -562,7 +578,7 @@ export default function MssqlDashboard({ orgId, onSeeJobs }: MssqlDashboardProps
       <MssqlInstanceList
         instances={instances}
         backingUp={backingUp}
-        discovering={discoveringDeviceId !== null}
+        discovering={discovering}
         onOpen={openDatabasesOf}
         onDiscover={(deviceId) => void handleDiscover(deviceId)}
       />

@@ -13,6 +13,9 @@ import type { DeviceRow } from '../../lib/deviceList/types';
 import type { DeviceAction } from '../devices/list/deviceActions';
 import type { TFunction } from 'i18next';
 import { SOFTWARE_REMOVAL_COLUMN_ID, softwareRemovalFilterFields } from './removal/removalColumn';
+import { inventorySiteHash, SOFTWARE_TABS as TABS } from './softwareLink';
+
+export { inventorySiteHash } from './softwareLink';
 
 /** Preference key of the drawer's list. */
 export const SOFTWARE_APP_DEVICES_LIST_ID = 'software.app-devices';
@@ -160,8 +163,6 @@ export interface DrawerHashState {
   vendor: string | null;
 }
 
-const TABS = ['inventory', 'policies'] as const;
-
 export function readDrawerHash(hash: string): DrawerHashState | null {
   const { params } = parseHashGrammar(hash, TABS);
   const name = params.app?.join(',') ?? '';
@@ -243,10 +244,10 @@ export function readSiteHash(hash: string): string | null {
   return parseHashGrammar(hash, TABS).params.site?.join(',') || null;
 }
 
-/** The hash (no leading `#`) with the site removed; the tab, the drawer and every other key stay. */
+/** The hash (no leading `#`) with the site and the page, a place in the rows of that site, removed; the tab, the drawer and every other key stay. */
 export function withoutSiteHash(hash: string): string {
   const base = parseHashGrammar(hash, TABS).tab === null ? `#inventory&${hash.replace(/^#/, '')}` : hash;
-  return writeHashKeys(base, { site: null }, TABS).replace(/^#/, '');
+  return writeHashKeys(base, { site: null, page: null }, TABS).replace(/^#/, '');
 }
 
 /** The inventory to come back to from another tab: its site, filter, search, sort and page, with no application open. */
@@ -265,9 +266,4 @@ export function inventoryHashAcrossOrgSwitch(hash: string): string {
   return writeListHash(`#${site ? inventorySiteHash(site) : 'inventory'}`, {
     ...EMPTY_LIST_HASH_STATE, filter, unreadableFilter, search, sort, pageSize,
   }).replace(/^#/, '');
-}
-
-/** The inventory on one site (no leading `#`). */
-export function inventorySiteHash(siteId: string): string {
-  return writeHashKeys('#inventory', { site: [siteId] }, TABS).replace(/^#/, '');
 }

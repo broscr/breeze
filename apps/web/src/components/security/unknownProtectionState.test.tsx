@@ -103,21 +103,20 @@ describe('unknown AV / firewall state (#8252)', () => {
     expect(row.querySelector('.text-red-500')).toBeNull();
   });
 
-  it('SecurityDashboard lists unknown devices in their own row and in the tracked total', async () => {
-    routeFetch({
-      '/security/dashboard': {
-        data: {
-          totalDevices: 4,
-          securityScore: 80,
-          antivirus: { protected: 2, unprotected: 1, unknown: 1 },
-          firewall: { enabled: 1, disabled: 1, unknown: 2 },
-        },
-      },
-    });
+  it('SecurityDashboard lists unknown devices in their own row and among the devices that reported', async () => {
+    // By the field and the value of each count: no answer of a device is "isNull", which has an empty value.
+    const counts: Record<string, number> = { 'antivirusStatus:protected': 2, 'antivirusStatus:unprotected': 1, 'antivirusStatus:unknown': 1, 'firewallEnabled:true': 1, 'firewallEnabled:false': 1, 'firewallEnabled:': 2 };
+    type Asked = { counts: Array<{ key: string; filter: { conditions: Array<{ field: string; value: unknown }> } }> };
+    const answer = (body: Asked) => Object.fromEntries(body.counts.map(({ key, filter: { conditions: [condition] } }) => [key, counts[`${condition!.field.split('.')[1]}:${String(condition!.value)}`] ?? 0]));
+    routeFetch({ '/security/dashboard': { data: { totalDevices: 4, securityScore: 80 } } });
+    const route = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation(async (url, init) => (String(url) === '/devices/query/counts'
+      ? json({ counts: answer(JSON.parse(String(init?.body))) })
+      : route(url, init)));
 
     render(<SecurityDashboard />);
     await screen.findByText(/4 devices tracked/i);
-    expect(screen.getByTestId('security-av-unknown').textContent).toContain('1 (25%)');
-    expect(screen.getByTestId('security-firewall-unknown').textContent).toContain('2 (50%)');
+    expect(screen.getByRole('link', { name: 'Unknown 1 (25%)' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Unknown 2 (50%)' })).toBeInTheDocument();
   });
 });

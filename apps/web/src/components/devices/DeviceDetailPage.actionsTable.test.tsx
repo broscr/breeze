@@ -104,7 +104,7 @@ let sent: Sent[] = [];
 
 function serve(state: StateId, os: 'windows' | 'macos' = 'windows') {
   const answers: Record<string, unknown> = {
-    'commands': state === 'offline' ? { id: 'c1', delivery: 'queued_offline', deliverBy: null } : { command: { id: 'c1', delivery: 'live' } },
+    'commands': state === 'offline' || state === 'maintenance' ? { id: 'c1', delivery: 'queued_offline', deliverBy: null } : { command: { id: 'c1', delivery: 'live' } },
     'restore': { success: true },
     'maintenance': { success: true },
     'homebrew-bootstrap': { success: true },
@@ -388,7 +388,7 @@ const RUNS: Run[] = [
   {
     label: 'Reboot when online', state: 'offline',
     asks: ['Reboot when online', 'alpha-01 is not online. The reboot is queued and runs when the device checks in again.'],
-    answer: press('Reboot when online'), sends: command('reboot'), says: { type: 'success', message: 'Runs when the device is online' },
+    answer: press('Reboot when online'), sends: command('reboot'), says: { type: 'success', message: 'Reboot queued for alpha-01. Runs when the device is online' },
   },
   {
     label: 'Reboot in safe mode',
@@ -396,6 +396,12 @@ const RUNS: Run[] = [
     answer: () => { byTestId('restart-bitlocker-none'); press('Reboot to Safe Mode')(); },
     sends: { ...command('reboot_safe_mode'), body: { type: 'reboot_safe_mode', bitLockerChoice: 'none' } },
     says: { type: 'success', message: 'Reboot in safe mode: command sent to alpha-01' },
+  },
+  {
+    label: 'Shut down', state: 'maintenance',
+    asks: ['Shut down device', 'The device is in maintenance: the command is queued and runs at its next check-in.'],
+    answer: press('Shut down'), sends: command('shutdown'),
+    says: { type: 'success', message: 'Shut down queued for alpha-01. Runs when the device is online' },
   },
   {
     label: 'Shut down',
@@ -514,11 +520,11 @@ describe.each(['wide', 'phone'] as const)('%s screen: what each action does', (w
     } else {
       expect(screen.queryByRole('dialog')).toBeNull();
     }
-    // Remove and Delete permanently wait 5 seconds for Undo before they send anything.
+    // Remove and Delete permanently wait 20 seconds for Undo before they send anything.
     if (says?.type === 'undo') vi.useFakeTimers();
     await act(async () => { await answer?.(); });
     if (says?.type === 'undo') {
-      await act(async () => { await vi.advanceTimersByTimeAsync(4_900); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(19_900); });
       expect(sent, 'nothing is sent while Undo is shown').toEqual([]);
       await act(async () => { await vi.advanceTimersByTimeAsync(200); });
       vi.useRealTimers();
@@ -585,7 +591,7 @@ describe.each(['wide', 'phone'] as const)('%s screen: one press, one device', (w
       if (says?.type === 'undo') vi.useFakeTimers();
       await act(async () => { await answer?.(); });
       if (says?.type === 'undo') {
-        await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
         vi.useRealTimers();
       }
       await waitFor(() => expect(sent.length).toBeGreaterThan(0));
@@ -630,7 +636,7 @@ describe.each(['wide', 'phone'] as const)('%s screen: one press, one device', (w
     expect(await screen.findByRole('dialog')).toHaveTextContent('beta-02');
     vi.useFakeTimers();
     await act(async () => { answer(); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
     expect(sent).toEqual([sends]);
   });
 
@@ -643,7 +649,7 @@ describe.each(['wide', 'phone'] as const)('%s screen: one press, one device', (w
     await act(async () => { await answer!(); });
     const undo = h.toast.mock.calls[0]![0] as { type: string; onUndo: () => void };
     expect(undo.type).toBe('undo');
-    await act(async () => { await vi.advanceTimersByTimeAsync(4_900); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(19_900); });
     act(() => undo.onUndo());
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
     expect(sent).toEqual([]);
@@ -768,12 +774,12 @@ describe('while a request is on its way', () => {
     await confirmOnce();
     expect(h.toast.mock.calls.at(-1)![0]).toEqual({ type: 'warning', message: 'This device is already being removed. Use Undo to stop it.' });
     act(() => undo.onUndo());
-    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
     expect(sent).toEqual([]);
     const open = screen.queryByRole('dialog');
     if (open) fireEvent.click(within(open).getByRole('button', { name: 'Cancel' }));
     await confirmOnce();
-    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
     expect(sent).toEqual([run.sends]);
   });
 
@@ -784,7 +790,7 @@ describe('while a request is on its way', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const confirmOnce = async () => { await choose(label); await act(async () => { await run.answer!(); }); };
     await confirmOnce();
-    await act(async () => { await vi.advanceTimersByTimeAsync(5_100); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_100); });
     expect(sent).toHaveLength(1);
     await confirmOnce();
     expect(h.toast.mock.calls.at(-1)![0]).toEqual({ type: 'warning', message: BUSY });
@@ -833,7 +839,7 @@ describe('while a request is on its way', () => {
     h.toast.mockClear();
     vi.useFakeTimers();
     await act(async () => { await run.answer!(); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
     expect(sent[1]).toEqual(run.sends);
     expect(sent).toHaveLength(2);
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -853,7 +859,7 @@ describe('an answer that comes after the person has gone on', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await act(async () => { await answer!(); });
     await then(view);
-    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
     expect(sent).toHaveLength(1);
     expect(sent[0]!.path).toContain(ID);
   }
@@ -911,7 +917,7 @@ describe('an answer that comes after the person has gone on', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await act(async () => { await answer!(); });
     await showOther(view);
-    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(21_000); });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(h.toast).toHaveBeenLastCalledWith({
       type: 'error',

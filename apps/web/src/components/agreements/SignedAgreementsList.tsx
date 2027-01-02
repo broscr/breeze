@@ -16,8 +16,8 @@ import { downloadPdf } from '../billing/shared/usePdfDownload';
 import { formatDate } from '../billing/invoiceTypes';
 import { OrgName } from '../scripts/ScriptScope';
 import { Dialog } from '../shared/Dialog';
-import { EntityLink } from '../shared/EntityLink';
-import { SearchBox } from '../shared/filter/SearchBox';
+import { EntityLink, WHOLE_ENTITY_NAME } from '../shared/EntityLink';
+import { FilterBar } from '../shared/filter';
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
 import { EmptyState, loadErrorFromStatus, MissingValue } from '../shared/states';
 import { showToast } from '../shared/Toast';
@@ -57,7 +57,7 @@ export default function SignedAgreementsList({ unlinkedOnly, lockedOrgId, locked
     if (!res.ok) throw loadErrorFromStatus(res.status, body);
     if (!body) throw new Error('the signed agreements came without a body');
     return body.data ?? [];
-  }, 'contract-documents');
+  });
   const { reload } = list.read;
   const seenReload = useRef(reloadKey);
   useEffect(() => {
@@ -167,7 +167,7 @@ export default function SignedAgreementsList({ unlinkedOnly, lockedOrgId, locked
         sortKey: 'template', exportValue: templateLabel,
         cell: (doc) => (
           <div className="min-w-44 max-w-80" data-testid="contract-document-row" data-document-id={doc.id}>
-            <EntityLink kind="agreementTemplate" id={doc.templateId} name={templateLabel(doc)} className="[&>span]:whitespace-normal [&>span]:break-words" />
+            <EntityLink kind="agreementTemplate" id={doc.templateId} name={templateLabel(doc)} className={WHOLE_ENTITY_NAME} />
             <div className="text-xs text-muted-foreground" data-testid="signed-agreement-subtitle">{subtitle(doc)}</div>
           </div>
         ),
@@ -275,7 +275,6 @@ export default function SignedAgreementsList({ unlinkedOnly, lockedOrgId, locked
 
   return (
     <>
-      {list.staleNotice}
       <ObjectList<ContractDocument, never>
         listId={lockedContractId ? 'signed-agreements-contract' : lockedOrgId ? 'signed-agreements-org' : 'signed-agreements'}
         hashPrefix={lockedOrgId || lockedContractId ? 'agreements' : undefined}
@@ -291,9 +290,7 @@ export default function SignedAgreementsList({ unlinkedOnly, lockedOrgId, locked
         rowSelection={false}
         actions={actions}
         toolbar={(bar) => (
-          <div className="flex min-w-0 grow basis-64 items-center rounded-lg max-sm:flex-col max-sm:items-stretch sm:max-w-md border bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring">
-            <SearchBox value={bar.search} onChange={bar.setSearch} scope={t('agreements.signedPage.search')} wait={false} testId="contract-documents-filter-search" />
-          </div>
+          <FilterBar state={bar} fields={[]} search={{ scope: t('agreements.signedPage.search'), wait: false }} testId="contract-documents-filter" />
         )}
         states={{
           empty: (

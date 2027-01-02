@@ -10,12 +10,15 @@ import { usePermissions } from '@/lib/permissions';
 import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 import { useScopeChange } from '@/hooks/useScopeChange';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Drawer } from '../shared/Drawer';
 import { EntityLink } from '../shared/EntityLink';
 import { NoMatchState } from '../shared/states';
 import { SearchBox } from '../shared/filter/SearchBox';
+import { useListFocus } from '../shared/list/useListFocus';
 import { fetchAllPages, LIST_PAGE_SIZE } from '@/lib/fetchAllPages';
 import { showToast } from '../shared/Toast';
 import { InviteMailChip } from './InviteMailChip';
+import { useDiscardGuard } from './useDiscardGuard';
 import { isRequesterTrustedContact } from '@breeze/shared';
 import BulkContactImport from '../organizations/BulkContactImport';
 import { useHashState } from '@/lib/useHashState';
@@ -251,6 +254,9 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
    * without this the slower response wins and paints a list nobody asked for.
    */
   const loadSeq = useRef(0);
+  /** What the rows on screen answer: a later read of the same that fails leaves them there. */
+  const rowsOf = useRef('');
+  const [keptRows, setKeptRows] = useState(false);
   // Caller verification (#6354): the drawer is hash-addressed
   // (#contacts/<id>/verification) and never mounts while the flag is off.
   const callerVerificationEnabled = useCallerVerificationEnabled();
@@ -280,6 +286,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     const superseded = () => seq !== loadSeq.current;
     setLoading(true);
     setLoadError(false);
+    const asked = JSON.stringify([orgId, readPage, siteFilter, roleFilter, order]);
     const request = (page: number, limit: number) => {
       const params = new URLSearchParams({ page: String(page), limit: String(limit) });
       if (siteFilter) params.set('siteId', siteFilter);
@@ -314,6 +321,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         }, { pageSize: LIST_PAGE_SIZE, strictShape: true });
         if (tooMany) setList({ kind: 'tooMany', rows: [], total: tooMany });
         else if (all) setList({ kind: 'all', rows: all, total: all.length });
+        if (tooMany || all) rowsOf.current = asked;
         return;
       }
       const res = await request(readPage, PAGE_SIZE);
@@ -334,9 +342,11 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         return;
       }
       setList({ kind: 'page', rows, total: count });
+      rowsOf.current = asked;
     } catch (err) {
       if (superseded()) return;
       console.warn('[ContactsCard] contacts load failed', err);
+      setKeptRows(rowsOf.current === asked);
       setLoadError(true);
     } finally {
       if (!clamping && !superseded()) setLoading(false);
@@ -366,6 +376,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     () => (unread ? [] : list.kind === 'all' ? found.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) : found),
     [unread, list.kind, found, page],
   );
+  const showKept = loadError && keptRows && contacts.length > 0;
   // Only what stands in the list: a contact that left it after a reload must not go into a request.
   const selected = useMemo(() => new Set(contacts.filter((c) => selectedIds.has(c.id)).map((c) => c.id)), [contacts, selectedIds]);
 
@@ -418,6 +429,17 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     setFormOpen(true);
   }
 
+  const closeForm = () => {
+    setFormOpen(false);
+    setEditing(null);
+  };
+  const opened = editing ? draftFrom(editing) : EMPTY_DRAFT;
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: formOpen && (JSON.stringify(draft) !== JSON.stringify(opened) || (!editing && grantPortal)),
+    busy: saving,
+    onClose: closeForm,
+  });
+
   const draftHasIdentifier = IDENTIFIER_FIELDS.some((f) => draft[f].trim() !== '');
 
   async function save() {
@@ -447,6 +469,8 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
       setEditing(null);
       setDraft(EMPTY_DRAFT);
       setGrantPortal(false);
+      // Saved: what is read after it must not hold the next form.
+      setSaving(false);
       notifyContactsChanged();
       if (wantsPortal && saved?.data?.id && saved.data.email) {
         // The contact exists either way; an invite failure toasts on its own
@@ -470,13 +494,15 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
       // A refused save leaves the form open with the operator's input intact.
       // Never rethrow: `save` is called through `void save()`, so a throw here
       // becomes an unhandled rejection rather than anything the user can see.
-      handleActionError(err, t('contactsCard.errors.update'));
-    } finally {
       setSaving(false);
+      handleActionError(err, t('contactsCard.errors.update'));
     }
   }
 
   const notePressed = useDialogReturnFocus(deleting !== null, deleting !== null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  useListFocus(cardRef, t('contactsCard.title'));
+  const named = (action: string, name: string) => t('orgRecordControls.named', { action, name });
 
   /** Deletes the contact the open question names, whatever the list shows by now. */
   async function confirmDelete() {
@@ -607,7 +633,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
   }
 
   return (
-    <div data-testid="org-contacts-card" className="space-y-4" onClickCapture={notePressed}>
+    <div ref={cardRef} data-testid="org-contacts-card" className="space-y-4" onClickCapture={notePressed}>
       <div className="rounded-lg border bg-card p-6 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -649,7 +675,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
             framed
             className="px-2 sm:h-8"
           />
-          <label className="block text-xs">
+          <label className="flex flex-wrap items-baseline gap-x-2 text-xs">
             <span className="text-muted-foreground">{t('contactsCard.filters.site')}</span>
             <select
               data-testid="org-contacts-filter-site"
@@ -668,7 +694,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
               )}
             </select>
           </label>
-          <label className="block text-xs">
+          <label className="flex flex-wrap items-baseline gap-x-2 text-xs">
             <span className="text-muted-foreground">{t('contactsCard.filters.role')}</span>
             <select
               data-testid="org-contacts-filter-role"
@@ -711,12 +737,16 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         />
       )}
 
-      {formOpen && (
-        <div data-testid="contact-form" className="rounded-lg border bg-card p-6 shadow-xs">
-          <h3 className="text-sm font-semibold">
-            {editing ? t('contactsCard.form.editHeading') : t('contactsCard.form.addHeading')}
-          </h3>
-          <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      <Drawer
+        open={formOpen}
+        onClose={requestClose}
+        closeDisabled={saving}
+        title={editing ? t('contactsCard.form.editHeading') : t('contactsCard.form.addHeading')}
+        width="max-w-xl"
+        dataTestId="contact-form-drawer"
+      >
+        <div data-testid="contact-form" className="flex-1 overflow-y-auto px-5 py-4">
+          <div className="grid gap-4 sm:grid-cols-2">
             <label className="block text-xs">
               <span className="text-muted-foreground">{t('contactsCard.form.fields.name')}</span>
               <input
@@ -840,16 +870,18 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
               type="button"
               data-testid="contact-form-submit"
               onClick={() => void save()}
-              disabled={saving || !draftHasIdentifier}
-              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              disabled={!draftHasIdentifier}
+              aria-disabled={saving || undefined}
+              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               {saving ? t('contactsCard.actions.saving') : t('contactsCard.actions.save')}
             </button>
             <button
               type="button"
               data-testid="contact-form-cancel"
-              onClick={() => { setFormOpen(false); setEditing(null); }}
-              className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
+              onClick={() => { if (!saving) closeForm(); }}
+              aria-disabled={saving || undefined}
+              className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               {t('contactsCard.actions.cancel')}
             </button>
@@ -860,7 +892,8 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
             )}
           </div>
         </div>
-      )}
+      </Drawer>
+      {discardDialog}
 
       {(loading || unread) && contacts.length === 0 && !loadError && (
         <p data-testid="org-contacts-loading" className="text-sm text-muted-foreground">
@@ -870,7 +903,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
 
       {loadError && (
         <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground" data-testid="org-contacts-load-error">
-          {t('contactsCard.errors.load')}{' '}
+          {showKept ? t('common:stateParts.error.refreshFailed') : t('contactsCard.errors.load')}{' '}
           <button type="button" onClick={() => void loadContacts()} className="underline hover:text-foreground">
             {t('contactsCard.actions.retry')}
           </button>
@@ -907,8 +940,8 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
             type="button"
             data-testid="org-contacts-portal-bulk-give"
             onClick={() => void giveBulkPortalAccess()}
-            disabled={bulkBusy}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+            aria-disabled={bulkBusy || undefined}
+            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             {t('contactsCard.portal.actions.bulkGive', { count: selected.size })}
           </button>
@@ -921,8 +954,8 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
             type="button"
             data-testid="contacts-requester-confirm-selected"
             onClick={() => void confirmRequesters(selectedUnconfirmedIds, `/orgs/organizations/${orgId}/contacts/confirm-requester`, { contactIds: selectedUnconfirmedIds })}
-            disabled={confirmBusy}
-            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
+            aria-disabled={confirmBusy || undefined}
+            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             {t('contactsCard.requesterConfirm.confirmSelected', { count: selectedUnconfirmedIds.length })}
           </button>
@@ -930,7 +963,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         </div>
       )}
 
-      {!loadError && contacts.length > 0 && (
+      {(!loadError || showKept) && contacts.length > 0 && (
         <div className="overflow-x-auto rounded-lg border bg-card shadow-xs">
           <table className="w-full text-sm" data-testid="org-contacts-table">
             <thead>
@@ -961,10 +994,12 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                 const pinned = siteName(c.siteId);
                 const missingSite = sitesSettled ? t('contactsCard.unknownSite') : '…';
                 const portalState = portal.available ? portal.statusFor(c) : null;
+                const label = c.name ?? c.email ?? c.phone ?? c.mobile ?? '';
                 return (
                   <tr
                     key={c.id}
                     data-testid={`org-contacts-row-${c.id}`}
+                    data-focus-row={c.id}
                     className="border-b border-border/50 last:border-0"
                   >
                     {portal.available && canWrite && (
@@ -1048,8 +1083,9 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                           type="button"
                           data-testid={`org-contacts-portal-${portalState.status === 'none' ? 'give' : 'resend'}-${c.id}`}
                           onClick={() => void givePortalAccess(c, portalState.status === 'invited')}
-                          disabled={portalBusyId !== null}
-                          className="rounded-md px-2 py-1 text-xs underline hover:bg-muted disabled:opacity-50"
+                          aria-disabled={portalBusyId !== null || undefined}
+                          aria-label={named(portalState.status === 'none' ? t('contactsCard.portal.actions.give') : t('contactsCard.portal.actions.resend'), label)}
+                          className="rounded-md px-2 py-1 text-xs underline hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                         >
                           {portalState.status === 'none'
                             ? t('contactsCard.portal.actions.give')
@@ -1062,8 +1098,9 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                           data-testid="contact-requester-confirm"
                           title={t('contactsCard.requesterConfirm.hint')}
                           onClick={() => void confirmRequesters([c.id], `/orgs/contacts/${c.id}/confirm-requester`)}
-                          disabled={confirmBusy}
-                          className="rounded-md px-2 py-1 text-xs underline hover:bg-muted disabled:opacity-50"
+                          aria-disabled={confirmBusy || undefined}
+                          aria-label={named(t('contactsCard.requesterConfirm.confirm'), label)}
+                          className="rounded-md px-2 py-1 text-xs underline hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                         >
                           {t('contactsCard.requesterConfirm.confirm')}
                         </button>
@@ -1072,6 +1109,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                         <button
                           type="button"
                           data-testid={`org-contacts-verify-${c.id}`}
+                          aria-label={named(t('callerVerificationTech:drawer.title'), label)}
                           onClick={() => { window.location.hash = `contacts/${c.id}/verification${otherKeys()}`; setVerifyingContactId(c.id); }}
                           className="rounded-md px-2 py-1 text-xs underline hover:bg-muted"
                         >
@@ -1083,6 +1121,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                       {canWrite && <button
                         type="button"
                         data-testid={`org-contacts-edit-${c.id}`}
+                        aria-label={named(t('contactsCard.actions.edit'), label)}
                         onClick={() => openEdit(c)}
                         className="rounded-md px-2 py-1 text-xs underline hover:bg-muted"
                       >
@@ -1091,7 +1130,8 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                       {canWrite && <button
                         type="button"
                         data-testid={`org-contacts-delete-${c.id}`}
-                        onClick={() => setDeleting({ id: c.id, label: c.name ?? c.email ?? c.phone ?? c.mobile ?? '' })}
+                        aria-label={named(t('contactsCard.actions.delete'), label)}
+                        onClick={() => setDeleting({ id: c.id, label })}
                         disabled={deletingId !== null}
                         className="ml-1 rounded-md px-2 py-1 text-xs text-destructive underline hover:bg-muted disabled:opacity-50"
                       >
@@ -1106,7 +1146,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
         </div>
       )}
 
-      {!loadError && !tooManyToSearch && total > PAGE_SIZE && (
+      {(!loadError || showKept) && !tooManyToSearch && total > PAGE_SIZE && (
         <div className="flex items-center justify-between text-xs text-muted-foreground">
           <span data-testid="org-contacts-page">
             {t('contactsCard.pagination.summary', { from: rangeFrom, to: rangeTo, total })}

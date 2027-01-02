@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../lib/authScope', () => ({ loginPathWithNext: () => '/login' }));
@@ -286,6 +286,22 @@ describe('EmailTemplateEditor', () => {
     expect(preview.textContent).toContain('Hi Sample Requester');
     expect(preview.innerHTML).not.toMatch(/<script/i);
     expect((window as unknown as { __emailTplPwned?: number }).__emailTplPwned).toBeUndefined();
+  });
+
+  it.each([
+    ['ticket_comment_notification', 'You can also reply to this email.'],
+    ['ticket_autoresponse', 'Reply to this email to add more detail; our team will follow up.'],
+    ['ticket_merged', 'Reply to this email to add more detail; it goes to T-2026-0002.'],
+  ] as const)('previews the sentence that asks for an answer in %s', (templateId, sentence) => {
+    render(
+      <EmailTemplateEditor
+        templateId={templateId}
+        value={{ subject: null, heading: null, buttonLabel: null, html: '<p>{{reply_hint}}</p>' }}
+        onBack={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('email-template-preview').textContent).toBe(sentence);
   });
 
   it('previews {{ticket_number}} as the T-number customers actually receive (#12865)', () => {

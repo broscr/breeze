@@ -170,7 +170,7 @@
       "cronExpression": "Cron Expression",
       "eventType": "Event Type",
       "webhookUrl": "Webhook URL",
-      "webhookSecret": "Webhook Secret (optional)",
+      "webhookSecret": "Webhook Secret",
       "mode": "Mode",
       "script": "Script",
       "runAs": "Run as",
@@ -195,7 +195,6 @@
     "placeholders": {
       "name": "Daily maintenance check",
       "description": "Describe what this automation does...",
-      "webhookSecret": "Leave blank to auto-generate",
       "value": "Value",
       "selectScript": "Select a script...",
       "selectChannel": "Select a channel...",
@@ -212,7 +211,13 @@
     },
     "webhook": {
       "generatedAfterSaving": "A webhook URL will be generated after saving.",
-      "postHint": "Send a POST request to this URL to trigger the automation"
+      "postHint": "Send a POST request to this URL to trigger the automation",
+      "secretNeeded": "A webhook job needs a secret. Type one, or choose “Make one”.",
+      "makeSecret": "Make one",
+      "copySecret": "Copy secret",
+      "copyFailed": "The secret could not be copied. Select it and copy it by hand.",
+      "newSecretHint": "Required. The sender signs each call with it. Copy it before you save: it is not shown again.",
+      "storedSecretHint": "Leave it empty to keep the present secret. A new one takes its place, and the sender then needs it too."
     },
     "manual": {
       "hint": "This automation will only run when triggered manually from the UI or API."
@@ -252,12 +257,14 @@
     },
     "title": "Jobs",
     "summary": "{{shown}} of {{total}} jobs",
+    "object": "jobs",
+    "sortCut": "Only a part of the jobs was read, so they cannot be sorted.",
     "searchPlaceholder": "Search jobs...",
     "filters": {
       "allTriggers": "All Triggers",
-      "allStatus": "All Status",
       "triggerLabel": "Trigger",
-      "statusLabel": "Status"
+      "statusLabel": "Status",
+      "notHere": "This list can only be filtered by one status at a time."
     },
     "trigger": {
       "schedule": "Schedule",
@@ -269,7 +276,7 @@
       "trigger": "Trigger",
       "lastRun": "Last Run"
     },
-    "empty": "No jobs found. Try adjusting your search or filters.",
+    "empty": "There are no jobs here yet.",
     "read": {
       "reading": "Reading the jobs: {{read}} of {{total}} so far.",
       "limit": "The {{read}} of {{total}} jobs that were changed last. Search, tabs and filters look only in these.",
@@ -282,21 +289,16 @@
       "emptyPart": "No match in the {{read}} jobs that were read. There can be one in the others."
     },
     "partnerWideTitle": "Partner-wide job: applies to every organization",
+    "partnerWideLocked": "This job applies to every organization. Only a person with access to all of them can change or run it.",
     "allOrgs": "Partner-wide",
     "managedByAgent": "Managed by AI agent",
     "managedByAgentHint": "This job is maintained by its AI agent. Configure the agent instead.",
+    "runDisabled": "This job is disabled. Enable it to run it.",
     "never": "Never",
     "actions": {
-      "runNow": "Run now",
       "runHistory": "Run History",
       "runNowNamed": "Run “{{name}}” now",
-      "editNamed": "Edit “{{name}}”",
-      "moreNamed": "More actions for “{{name}}”",
       "enabledNamed": "“{{name}}” is enabled"
-    },
-    "pagination": {
-      "showing": "Showing {{start}} to {{end}} of {{total}}",
-      "page": "Page {{page}} of {{total}}"
     },
     "movedToFlows": "{{formatted}} more moved to Flows",
     "movedToFlows_one": "{{formatted}} more moved to Flows",
@@ -341,10 +343,9 @@
       "partnerScopeTooltip": "This run applies to every organization under your partner account. Ask a full partner admin to cancel it, or stop individual executions on your own devices instead.",
       "confirmCancelRunTitle": "Cancel this run?",
       "confirmCancelRunMessage": "Breeze will stop every execution this run is still waiting on. Actions already in progress may finish before they can be stopped.",
-      "cancelRunSuccess_one": "Cancelled — {{count}} execution stopped.",
-      "cancelRunSuccess_other": "Cancelled — {{count}} executions stopped.",
-      "uncancellableActions_one": "{{count}} action could not be stopped and may still be running on its own.",
-      "uncancellableActions_other": "{{count}} actions could not be stopped and may still be running on their own.",
+      "cancelRunDone": "Run cancelled.",
+      "uncancellableActions_one": "Run started {{date}}: {{count}} action could not be stopped and may still be running on its own.",
+      "uncancellableActions_other": "Run started {{date}}: {{count}} actions could not be stopped and may still be running on their own.",
       "loadMore": "Load more"
     },
     "timestamps": {
@@ -457,6 +458,16 @@
       "title": "Delete job",
       "message": "Delete “{{name}}”? This action cannot be undone."
     },
+    "runDialog": {
+      "title": "Run job",
+      "message": "Run “{{name}}” now? It starts at once.",
+      "confirm": "Run now",
+      "groups": "Device groups: {{names}}",
+      "filter": "Devices that match its filter",
+      "conditions_one": "The devices that match its {{count}} condition",
+      "conditions_other": "The devices that match its {{count}} conditions",
+      "unknownTarget": "The target this job was saved with"
+    },
     "tabs": {
       "ariaLabel": "Job types",
       "all": "All",
@@ -525,7 +536,6 @@
       "runAgain": "Run again"
     },
     "title": "Execution Details",
-    "partial": "Some details of this run could not be loaded.",
     "statusDescription": {
       "running": "Script is currently executing...",
       "completed": "Script completed successfully",
@@ -673,8 +683,8 @@
       "title": "Approval Required",
       "approve": "Approve",
       "reject": "Deny",
-      "policyRefused": "Your organization's approval policy needs a stronger verification to approve this action. It is still waiting: approve it on the Approvals page.",
-      "openInApprovals": "Open in Approvals"
+      "policyRefused": "Your organization's approval policy needs a stronger verification to approve this action. It is still waiting: approve it on the Action approvals page.",
+      "openInApprovals": "Open in Action approvals"
     },
     "empty": {
       "title": "Breeze AI",
@@ -691,53 +701,11 @@
       "dismiss": "Dismiss"
     }
   },
-  "scriptCategoryTree": {
-    "errors": {
-      "fetch": "Failed to fetch scripts",
-      "generic": "An error occurred",
-      "rename": "Failed to rename category"
-    },
-    "allScripts": "All Scripts",
-    "selectedCategory": "Selected Category",
-    "loading": "Loading categories...",
-    "title": "Script Categories",
-    "description": "Organize scripts into nested folders.",
-    "actions": {
-      "newCategory": "New Category",
-      "rename": "Rename",
-      "addSubcategory": "Add Subcategory"
-    },
-    "empty": {
-      "categories": "No categories found. Create one to get started.",
-      "scripts": "No scripts found."
-    },
-    "highlightDescription": "Scripts tagged under {{category}} and its subcategories",
-    "selectDescription": "Select a category to highlight its scripts.",
-    "idLabel": "ID: {{id}}",
-    "renameDialog": {
-      "title": "Rename Category",
-      "description": "Update the category title."
-    },
-    "newDialog": {
-      "title": "New Category",
-      "subcategoryTitle": "Add Subcategory",
-      "description": "Create a new top-level category.",
-      "subcategoryDescription": "Name the new subcategory."
-    },
-    "deleteDialog": {
-      "title": "Delete Category",
-      "message": "Delete \"{{name}}\" and its subcategories? Scripts remain but become uncategorized."
-    },
-    "status": {
-      "active": "Active",
-      "draft": "Draft",
-      "archived": "Archived"
-    }
-  },
   "scriptEditPage": {
     "errors": {
       "fetch": "Failed to fetch script",
       "save": "Failed to save script",
+      "noOwner": "The script was not saved. Choose an organization under “{{picker}}”.",
       "duplicate": "Failed to duplicate script"
     },
     "toast": {
@@ -833,7 +801,8 @@
       "removedOutside_other": "{{count}} selected devices outside the filters were removed from the selection.",
       "tooManyConditions": "Advanced Filters can hold at most {{left}} conditions here. A filter has at most {{max}}, and the search, the status and the operating system use the others. Remove some conditions."
     },
-    "matchCount": "{{count}} match",
+    "matchCount_one": "{{count}} match",
+    "matchCount_other": "{{count}} matches",
     "empty": {
       "noCompatibleDevices": "No compatible devices found. This script requires {{os}}.",
       "offlineFiltered_one": "No {{status}} devices match. {{count}} compatible device is hidden by the status filter — show all devices to include it.",
@@ -847,9 +816,11 @@
     },
     "orSeparator": " or ",
     "progress": {
-      "submitting": "Submitting to {{count}} devices...",
+      "submitting_one": "Submitting to {{count}} device...",
+      "submitting_other": "Submitting to {{count}} devices...",
       "submitted": "Submitted to {{count}} devices",
-      "admitted": "{{admitted}} of {{count}} devices admitted to the queue",
+      "admitted_one": "{{admitted}} of {{count}} device admitted to the queue",
+      "admitted_other": "{{admitted}} of {{count}} devices admitted to the queue",
       "submittingTarget": "Submitting"
     },
     "admission": {
@@ -857,6 +828,15 @@
       "partiallyAdmitted": "Some devices were admitted and queued. Review the remaining targets.",
       "rejected": "No devices were admitted. Review the reasons below.",
       "queued": "Queued",
+      "notQueued": {
+        "excluded": "Left out",
+        "suppressed": "Skipped",
+        "denied": "Refused"
+      },
+      "judged": {
+        "excluded": "The server left this device out of the run",
+        "suppressed": "The server skipped this device"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Device not found or not accessible",
         "site_access_denied": "You don't have access to this device's site",
@@ -882,10 +862,15 @@
     },
     "confirm": {
       "title": "Confirm Execution",
-      "description": "Run “{{name}}” on {{count}} device(s) as {{runAs}}. Scripts are queued and begin executing immediately.",
-      "descriptionOffline": "Run “{{name}}” on {{count}} device(s) as {{runAs}}. Scripts are queued now: online devices start right away, and {{offline}} offline device(s) run when they come back online."
+      "question_one": "Run “{{name}}” on {{count}} device as {{runAs}}.",
+      "question_other": "Run “{{name}}” on {{count}} devices as {{runAs}}.",
+      "startsNow": "Scripts are queued and begin executing immediately.",
+      "offlineLater_one": "Scripts are queued now: online devices start right away, and {{count}} offline device runs when it comes back online.",
+      "offlineLater_other": "Scripts are queued now: online devices start right away, and {{count}} offline devices run when they come back online.",
+      "offlineUnknown": "Scripts are queued now: online devices start right away, and offline devices run when they come back online."
     },
-    "selectedCount": "{{count}} device(s) selected",
+    "selectedCount_one": "{{count}} device selected",
+    "selectedCount_other": "{{count}} devices selected",
     "executeBlocked": "Execute is unavailable: a selected device cannot run this script here (it may belong to a different organization than the one shown, or no longer be accessible).",
     "languages": {
       "powershell": "PowerShell",
@@ -906,38 +891,54 @@
     "groups": {
       "title": "Select device groups",
       "searchPlaceholder": "Search groups",
-      "selectedCount": "{{count}} group(s) selected",
+      "selectedCount_one": "{{count}} group selected",
+      "selectedCount_other": "{{count}} groups selected",
       "dynamic": "Dynamic",
-      "deviceCount": "{{count}} device(s)",
+      "deviceCount_one": "{{count}} device",
+      "deviceCount_other": "{{count}} devices",
       "loading": "Loading device groups...",
       "loadFailed": "Could not load device groups.",
       "retry": "Retry",
       "empty": "No device groups found.",
+      "allOrganizationsHint": "Groups of all organizations appear when the header shows All organizations.",
       "tooManyGroups": "A run can target at most {{max}} groups.",
       "countingMembers": "Counting members...",
       "countFailed": "Could not count the members of the selected groups. The server checks the limit when you run.",
       "detailsFailed": "Could not read which of these devices match the script's operating system and which are offline.",
-      "summaryUnique": "{{count}} unique device(s) in the selected groups",
-      "summaryCompatible": "{{count}} can run this script (matching operating system)",
-      "summaryOffline": "{{count}} of those are offline and run when the device is online",
+      "summaryUnique_one": "{{count}} unique device in the selected groups",
+      "summaryUnique_other": "{{count}} unique devices in the selected groups",
+      "summaryCompatible_one": "{{count}} can run this script (matching operating system)",
+      "summaryCompatible_other": "{{count}} can run this script (matching operating system)",
+      "summaryOffline_one": "{{count}} of those is offline and runs when the device is online",
+      "summaryOffline_other": "{{count}} of those are offline and run when the device is online",
       "membershipNote": "Dynamic group membership is as of the last evaluation and is read again when the run starts.",
       "overCap": "These groups contain {{count}} unique devices, above the limit of {{max}} per run. Deselect a group or split the run.",
-      "submitting": "Submitting to {{count}} group(s)...",
+      "submitting_one": "Submitting to {{count}} group...",
+      "submitting_other": "Submitting to {{count}} groups...",
       "warningsTitle": "Notes from the server",
-      "confirmDescription": "Run “{{name}}” on {{groups}} device group(s) as {{runAs}}. Scripts are queued and begin executing immediately.",
-      "confirmDescriptionOffline": "Run “{{name}}” on {{groups}} device group(s) as {{runAs}}. Scripts are queued now: online devices start right away, and {{offline}} offline device(s) run when they come back online.",
-      "confirmDescriptionUnknown": "Run “{{name}}” on {{groups}} device group(s) as {{runAs}}. Scripts are queued now: online devices start right away, and offline devices run when they come back online.",
-      "confirmMembers": "{{count}} unique device(s) are in these groups right now; membership is read again when you confirm.",
+      "question_one": "Run “{{name}}” on {{count}} device group as {{runAs}}.",
+      "question_other": "Run “{{name}}” on {{count}} device groups as {{runAs}}.",
+      "confirmMembers_one": "{{count}} unique device is in these groups right now; membership is read again when you confirm.",
+      "confirmMembers_other": "{{count}} unique devices are in these groups right now; membership is read again when you confirm.",
       "confirmMembersUnknown": "The number of devices is not known yet; membership is read when you confirm.",
+      "notReadAgain": "The selected groups could not be read again and may have changed. The server decides which devices the script runs on.",
       "errors": {
         "selectGroup": "Please select at least one device group",
         "tooManyTargets": "These groups resolve to {{count}} devices, above the limit of {{max}} per run. Deselect a group or split the run.",
         "perGroup": "Devices per group: {{groups}}.",
-        "groupNotFound": "{{count}} selected group(s) no longer exist or are not accessible. Reload the list and try again.",
+        "groupNotFound_one": "{{count}} selected group no longer exists or is not accessible. Check the selected groups and try again.",
+        "groupNotFound_other": "{{count}} selected groups no longer exist or are not accessible. Check the selected groups and try again.",
+        "takenOut_one": "This group no longer exists, or you have no access to it: {{groups}}. It was taken out of your selection.",
+        "takenOut_other": "These groups no longer exist, or you have no access to them: {{groups}}. They were taken out of your selection.",
         "noTargets": "The selected groups contain no devices this run can target; nothing was run.",
         "partnerGroupNeedsAllOrgs": "Running a script on a partner-wide device group requires access to all of the partner's organizations.",
         "partnerGroupNotForThisRun": "Partner-wide device groups cannot be used for this run."
-      }
+      },
+      "otherOrganizations": "Other organizations",
+      "unknownGroup": "Unknown device group",
+      "andMore_one": "and {{count}} more",
+      "andMore_other": "and {{count}} more",
+      "showFewer": "Show fewer"
     },
     "overDeviceCap": "{{count}} devices are selected, above the limit of {{max}} per run. Deselect devices or split the run."
   },
@@ -986,14 +987,17 @@
     "editor": {
       "loadError": "Failed to load the code editor. Try refreshing the page.",
       "refreshPage": "Refresh page",
+      "leaveHint": "Tab indents in the editor. Press {{shortcut}} to let Tab move on from it, and again to indent.",
       "loading": "Loading editor..."
     },
     "unsavedConfirm": "You have unsaved changes. Leave this page?",
     "actions": {
       "saveScript": "Save script",
       "removeParameter": "Remove parameter",
+      "removeParameterNamed": "Remove parameter: {{name}}",
       "addParameter": "Add parameter",
       "removeMapping": "Remove mapping",
+      "removeMappingNamed": "Remove mapping: exit code {{code}}",
       "addExitCode": "Add exit code"
     },
     "availability": {
@@ -1004,6 +1008,10 @@
       "selectOrganization": "Select an organization",
       "requiresFullPartnerAccess": "Requires full partner org access. Ask a partner admin with access to all organizations.",
       "partnerWideReadOnly": "This script applies to all your organizations. Editing it requires full partner org access."
+    },
+    "readOnly": {
+      "noWrite": "View only. To make changes here, you need permission to edit scripts.",
+      "provider": "View only. Your service provider shares this script with your organization, so only they can change it."
     },
     "fields": {
       "name": "Script name",
@@ -1047,14 +1055,15 @@
       "exitCodeSeverity": "Exit Code Severity"
     },
     "ai": {
-      "toggleTitle": "Toggle Breeze AI (⌘⇧I)",
+      "toggleTitle": "Toggle Breeze AI ({{shortcut}})",
       "button": "Breeze AI"
     },
     "parameters": {
       "emptyPrefix": "No parameters yet. Parameters let users supply values at runtime — reference them in your script as",
       "emptyMiddle": "(PowerShell/Bash) or",
       "emptySuffix": "(Python).",
-      "sourceAriaLabel": "Source for parameter {{index}}"
+      "sourceAriaLabel": "Source for parameter {{index}}",
+      "rowLabel": "Parameter {{index}}"
     },
     "execution": {
       "timeoutHint": "Script is killed after this duration. Default 300s (5 min) is suitable for most tasks. Maximum 3600s (1 hour).",
@@ -1179,8 +1188,7 @@
       "daysAgo": "{{count}}d ago"
     },
     "filters": {
-      "allCategories": "All Categories",
-      "allLanguages": "All Languages"
+      "allCategories": "All Categories"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1204,8 +1212,6 @@
     },
     "bulk": {
       "changeCategory": "Change category",
-      "deleteTitle": "Delete scripts",
-      "deleteMessage": "Delete the selected scripts ({{formatted}})? Scripts that cannot be deleted are skipped and named afterwards.",
       "categoryTitle": "Change category",
       "categoryMessage": "Set the category of the selected scripts ({{formatted}}).",
       "categoryPlaceholder": "Choose or type a category",
@@ -1236,61 +1242,6 @@
       "deviceCustomField": "Supplied automatically from device custom field {{key}}",
       "builtin": "Supplied automatically from {{key}}",
       "tenantSecret": "Supplied securely from secret variable {{key}} as an environment variable"
-    }
-  },
-  "scriptTagManager": {
-    "errors": {
-      "fetch": "Failed to fetch scripts",
-      "generic": "An error occurred",
-      "add": "Failed to add tag",
-      "delete": "Failed to delete tag",
-      "assign": "Failed to assign tags"
-    },
-    "loading": "Loading tags...",
-    "title": "Script Tags",
-    "summary": "{{tagCount}} tags across {{scriptCount}} scripts",
-    "description": "Manage reusable labels",
-    "sections": {
-      "allTags": "All Tags",
-      "addNew": "Add New Tag",
-      "bulkAssign": "Bulk Assign Tags"
-    },
-    "empty": {
-      "tags": "No tags found. Create one below.",
-      "scripts": "No scripts found."
-    },
-    "usedOn": "Used on {{count}} scripts",
-    "actions": {
-      "deleteTag": "Delete tag",
-      "applyTags": "Apply tags to selected scripts"
-    },
-    "placeholders": {
-      "tagName": "Tag name"
-    },
-    "bulkDescription": "Select scripts, then choose tags to apply.",
-    "deleteDialog": {
-      "title": "Delete Tag",
-      "message": "Delete the tag \"{{name}}\"? This removes it from all scripts."
-    }
-  },
-  "scriptTemplateGallery": {
-    "errors": {
-      "fetch": "Failed to fetch templates",
-      "load": "Failed to load templates"
-    },
-    "title": "Template Gallery",
-    "description": "Browse reusable script templates.",
-    "searchPlaceholder": "Search templates",
-    "languages": {
-      "powershell": "PowerShell",
-      "bash": "Bash",
-      "python": "Python",
-      "cmd": "CMD"
-    },
-    "empty": "No templates found matching your criteria.",
-    "downloadCount": "{{count}} downloads",
-    "actions": {
-      "useTemplate": "Use Template"
     }
   },
   "scriptVersionHistory": {
@@ -1328,9 +1279,6 @@
       "linkForbidden": "You do not have the permission that this link needs."
     },
     "toast": {
-      "deleting": "Deleting \"{{name}}\"...",
-      "deleteCancelled": "Script deletion cancelled",
-      "deleteTooLate": "Too late to undo: “{{name}}” is already being deleted",
       "deleted": "\"{{name}}\" deleted"
     },
     "loading": "Loading scripts...",
@@ -1344,12 +1292,27 @@
     },
     "empty": {
       "title": "No scripts yet",
-      "description": "Create your first script to automate tasks across your fleet."
+      "description": "Import a ready script from the library, or write your own.",
+      "askAdmin": "Ask an administrator to add one."
     },
-    "deleteDialog": {
-      "title": "Delete Script",
-      "confirmPrefix": "Are you sure you want to delete",
-      "confirmSuffix": "This action cannot be undone."
+    "deletion": {
+      "title_one": "Delete script",
+      "title_other": "Delete {{formatted}} scripts",
+      "question_one": "Delete “{{name}}”?",
+      "question_other": "Delete these {{formatted}} scripts?",
+      "consequence_one": "Jobs and flows that use it can no longer run it. You can undo this for 20 seconds after you confirm.",
+      "consequence_other": "Jobs and flows that use them can no longer run them. You can undo this for 20 seconds after you confirm.",
+      "skipped": "Scripts that cannot be deleted are skipped and named afterwards.",
+      "waiting_one": "Deleting “{{name}}”…",
+      "waiting_other": "Deleting {{formatted}} scripts…",
+      "undone_one": "“{{name}}” was not deleted.",
+      "undone_other": "The {{formatted}} scripts were not deleted.",
+      "tooLate_one": "Too late to undo: “{{name}}” is already being deleted.",
+      "tooLate_other": "Too late to undo: the {{formatted}} scripts are already being deleted."
+    },
+    "copy": {
+      "target": "Copy into",
+      "message": "The copy belongs to one organization. Choose which one."
     },
     "library": {
       "target": "Import into",
@@ -1374,6 +1337,9 @@
     "exportTitle": "Export script bundle",
     "exportDescription": "Select scripts to download as a portable JSON bundle.",
     "exportSelected": "Export {{count}} selected",
+    "exportSearch": "Search scripts",
+    "exportChosen": "{{chosen}} of {{total}} chosen. A bundle holds {{max}} scripts at most.",
+    "exportObjects": "scripts",
     "exportEmpty": "No scripts available to export.",
     "incomplete": "This list is not complete: it shows {{shown}} scripts, and there are more. “Select all” takes only the scripts shown.",
     "loadFailed": "The scripts could not be loaded",
@@ -1469,6 +1435,89 @@
     "approvedBy": "Approved by",
     "evidenceErased": "Review evidence erased"
   },
+  "scriptPatterns": {
+    "name": {
+      "delete_root": "recursive delete on root directory",
+      "delete_root_wildcard": "recursive delete on root wildcard",
+      "delete_system_directory": "recursive delete on system directory",
+      "make_filesystem": "filesystem format command",
+      "disk_write": "direct disk write to block device",
+      "redirect_to_disk": "redirect to block device",
+      "chmod_root": "dangerous recursive chmod on root",
+      "chown_root": "dangerous recursive chown on root",
+      "fork_bomb": "fork bomb pattern",
+      "passwd_destroy": "attempt to destroy passwd file",
+      "shadow_modify": "attempt to modify shadow file",
+      "windows_format": "disk format command",
+      "windows_file_delete": "Windows system file deletion",
+      "windows_directory_delete": "Windows directory deletion",
+      "program_files_delete": "Program Files deletion",
+      "windows_attributes": "modify Windows file attributes",
+      "powershell_windows_delete": "PowerShell Windows deletion",
+      "powershell_root_delete": "PowerShell root deletion",
+      "powershell_format_volume": "PowerShell volume format",
+      "powershell_clear_disk": "PowerShell disk clear",
+      "powershell_initialize_disk": "PowerShell disk initialize",
+      "curl_pipe_bash": "remote code execution via curl",
+      "wget_pipe_bash": "remote code execution via wget",
+      "curl_pipe_sh": "remote code execution via curl",
+      "wget_pipe_sh": "remote code execution via wget",
+      "powershell_remote_execution": "PowerShell remote execution",
+      "powershell_download_cradle": "PowerShell download cradle",
+      "powershell_download_string": "PowerShell download string",
+      "credential_dumping_tool": "credential dumping tool",
+      "credential_extraction": "credential extraction",
+      "lsa_secrets": "LSA dump",
+      "powershell_credential_prompt": "PowerShell credential prompt",
+      "powershell_secure_string": "PowerShell secure string (may be legitimate)",
+      "scheduled_task_create": "scheduled task creation",
+      "at_job_create": "at job creation",
+      "crontab_modify": "crontab modification",
+      "powershell_scheduled_task": "PowerShell scheduled task",
+      "powershell_service_create": "PowerShell service creation",
+      "setuid": "setuid manipulation",
+      "setgid": "setgid manipulation",
+      "setuid_setgid_chmod": "setuid/setgid chmod",
+      "hklm_add": "HKLM registry modification",
+      "powershell_hklm_set": "PowerShell HKLM modification",
+      "powershell_hklm_new": "PowerShell HKLM property creation",
+      "sudoers_edit": "sudoers modification",
+      "sudoers_access": "sudoers file access",
+      "password_remove": "password removal",
+      "sudo_group_modify": "sudo group modification",
+      "windows_admin_group": "Windows admin group modification"
+    },
+    "explanation": {
+      "curl_pipe_bash": "Downloads a remote script with curl and pipes it straight into a shell. Whatever the remote server serves at run time is executed with this script’s privileges.",
+      "wget_pipe_bash": "Downloads a remote script with wget and pipes it straight into a shell. Whatever the remote server serves at run time is executed with this script’s privileges.",
+      "curl_pipe_sh": "Downloads a remote script with curl and pipes it straight into a shell. Whatever the remote server serves at run time is executed with this script’s privileges.",
+      "wget_pipe_sh": "Downloads a remote script with wget and pipes it straight into a shell. Whatever the remote server serves at run time is executed with this script’s privileges.",
+      "powershell_remote_execution": "Fetches remote content and evaluates it as PowerShell. The code that runs is whatever the remote host returns at run time, not what is reviewed here.",
+      "powershell_download_cradle": "The classic PowerShell download-and-execute cradle. Legitimate in installers, but it executes code that is not visible in this script.",
+      "powershell_download_string": "Pulls a string from a remote URL, usually as the first half of a download-and-execute chain.",
+      "credential_dumping_tool": "References a well-known credential-dumping tool. Acknowledge only for a deliberate, authorised security exercise — this extracts passwords and hashes from memory.",
+      "credential_extraction": "References a known credential-extraction technique. Acknowledge only for a deliberate, authorised security exercise.",
+      "lsa_secrets": "Dumps the Windows LSA secrets store, which holds cached credentials and service account passwords.",
+      "powershell_credential_prompt": "Prompts for credentials. On an unattended agent run there is no one to answer the prompt, so this usually hangs until the timeout.",
+      "powershell_secure_string": "Builds a SecureString, commonly from a plaintext password embedded in the script. Prefer a secret parameter over a literal credential in the script body.",
+      "scheduled_task_create": "Creates a Windows scheduled task, which keeps running after this script finishes and survives reboots.",
+      "at_job_create": "Schedules a job to run later. Also matches ordinary prose containing a clock time, so it fires on some harmless scripts.",
+      "crontab_modify": "Reads or edits a crontab. Editing installs work that keeps running after this script finishes.",
+      "powershell_scheduled_task": "Registers a Windows scheduled task, which keeps running after this script finishes and survives reboots.",
+      "powershell_service_create": "Creates a Windows service, which runs as SYSTEM and starts automatically at boot.",
+      "setuid": "Touches the setuid bit, which lets a binary run as its owner rather than as the caller.",
+      "setgid": "Touches the setgid bit, which lets a binary run with its group rather than the caller’s.",
+      "setuid_setgid_chmod": "A chmod mode with the setuid/setgid bit set. Also matches some ordinary four-digit modes, so it fires on harmless scripts too.",
+      "hklm_add": "Writes a machine-wide registry value. Routine configuration management — acknowledge it if the script is meant to change HKLM.",
+      "powershell_hklm_set": "Sets a machine-wide registry value. Routine configuration management — acknowledge it if the script is meant to change HKLM.",
+      "powershell_hklm_new": "Creates a machine-wide registry value. Routine configuration management — acknowledge it if the script is meant to change HKLM.",
+      "sudoers_edit": "Edits the sudoers file, which decides who can act as root on the device.",
+      "sudoers_access": "Reads or writes the sudoers file, which decides who can act as root on the device.",
+      "password_remove": "Removes a local account’s password, leaving the account able to log in with none.",
+      "sudo_group_modify": "Adds an account to the sudo group, granting it root on the device.",
+      "windows_admin_group": "Reads or changes the local Administrators group. Changing it grants or removes local admin on the device."
+    }
+  },
   "scriptProposalDetail": {
     "loadError": "Couldn't load this proposal.",
     "object": "script proposal",
@@ -1494,11 +1543,7 @@
     "noDevices": "No target device that you can see.",
     "visibleDevicesOnly": "Only target devices that you can see are listed, here and under Runs. There may be others.",
     "deviceUnnamed": "Device without a name",
-    "riskLow": "Low",
-    "riskMedium": "Medium",
-    "riskHigh": "High",
-    "riskCritical": "Critical",
-    "reviewInApprovals": "Review in Approvals",
+    "reviewInApprovals": "Review in Action approvals",
     "status": {
       "proposed": "Awaiting review",
       "scan_rejected": "Rejected by the security scan",

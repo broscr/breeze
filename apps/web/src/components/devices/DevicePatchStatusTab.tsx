@@ -21,7 +21,9 @@ import {
   type DevicePatchApprovalEvaluation,
   type DevicePatchEffectiveApproval,
 } from '@breeze/shared';
-import { useRecordFetch } from '@/hooks/useRecordOrg';
+import { useRecordFetch, useRecordOrgId } from '@/hooks/useRecordOrg';
+import { useOrgStore } from '@/stores/orgStore';
+import { useSwitchToOrgFirst } from '../organizations/record/useSwitchToOrgFirst';
 import { usePermissions } from '@/lib/permissions';
 import type { OSType } from './deviceTypes';
 import PatchInstallHistory from '../patches/PatchInstallHistory';
@@ -35,6 +37,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { agentTooOldItems, confirmHeldFor, parseHeldInstallRefusal, type HeldInstallRefusal, type HeldInstallRefusalItem } from '@/lib/api/heldVersions';
 import HeldVersionDialog from './HeldVersionDialog';
 import type { PatchInstallFailure } from '../patches/PatchList';
+import { useDevicePatchApproval } from './useDevicePatchApproval';
 import { readInstallFailure } from '../patches/patchHelpers';
 import {
   INSTALL_POLL_INTERVAL_MS,
@@ -961,6 +964,10 @@ const RECENT_LINUX_INSTALL_WINDOW_MS = RECENT_LINUX_INSTALL_DAYS * 24 * 60 * 60 
 
 export default function DevicePatchStatusTab({ deviceId, timezone, osType, offline = false }: DevicePatchStatusTabProps) {
   const fetchWithAuth = useRecordFetch();
+  // The Patches page follows the header, which can stand on another organization than this device.
+  const recordOrgId = useRecordOrgId();
+  const recordOrgName = useOrgStore((state) => state.organizations.find((org) => org.id === recordOrgId)?.name);
+  const switchToOrgFirst = useSwitchToOrgFirst(recordOrgId ?? '', recordOrgName);
   const { can, permissions } = usePermissions();
   const { t } = useTranslation('devices');
   const [payload, setPayload] = useState<PatchPayload | null>(null);
@@ -1137,6 +1144,12 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
     await fetchRecentLinuxInstalls(false);
     return data;
   }, [fetchPatchStatus, fetchRecentLinuxInstalls]);
+
+  const { approveAction, approvalDialog } = useDevicePatchApproval({
+    evaluation: payload?.approvalEvaluation ?? null,
+    canRun: permissions === undefined || can('devices', 'execute'),
+    onDecided: () => refreshPatchView(true),
+  });
 
   // Clean up polling on unmount
   useEffect(() => {
@@ -1641,7 +1654,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
               </p>
             )}
             {approvalEvaluation?.available && (
-              <p data-testid="device-patch-approval-ring" className="mt-1 text-xs text-muted-foreground">
+              <p data-testid="device-patch-approval-ring" className="mt-1 [overflow-wrap:anywhere] text-xs text-muted-foreground">
                 {approvalRingName
                   ? t('devicePatchStatusTab.approval.ringLine', { ring: approvalRingName })
                   : t('devicePatchStatusTab.approval.noRingLine')}
@@ -1660,6 +1673,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
             </button>
             <a
               href="/patches"
+              onClick={recordOrgId ? (event) => switchToOrgFirst(event) : undefined}
               className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
             >
               {t('devicePatchStatusTab.controls.managePatches')}
@@ -1933,6 +1947,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
                           </td>
                           <td className="px-4 py-3">
                             <PatchApprovalCell patch={patch} timezone={effectiveTimezone} ringName={approvalRingName} />
+                            {approveAction(patch, patchName)}
                           </td>
                           <td className="px-2 py-3">
                             {patchId && canRunPatches && (
@@ -2025,9 +2040,9 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
                       return (
                         <tr key={patch.id ?? `${patch.name ?? patch.title ?? 'pending-other'}-${index}`} className="text-sm">
                           <td className="px-4 py-3">
-                            <div className="space-y-1">
+                            <div className="min-w-32 space-y-1">
                               <div className="flex items-center gap-1.5">
-                                <div className="font-medium">
+                                <div className="min-w-0 font-medium [overflow-wrap:anywhere]">
                                   {brewUrl ? (
                                     <a
                                       href={brewUrl}
@@ -2112,6 +2127,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
                           </td>
                           <td className="px-4 py-3">
                             <PatchApprovalCell patch={patch} timezone={effectiveTimezone} ringName={approvalRingName} />
+                            {approveAction(patch, patchName)}
                           </td>
                           <td className="px-2 py-3">
                             {patchId && canRunPatches && (
@@ -2306,6 +2322,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
           ) : ''
         }
       />
+      {approvalDialog}
       {/* #14134: the server refused an install because a version is held. Confirming repeats it with
           `confirmHeld`, which names exactly the versions the refusal listed. */}
       <HeldVersionDialog

@@ -1,5 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectReady, expectWaiting, held } from '@/testUtils/waitingButton';
 
 /**
  * #13279: a critical (L4) approve needs a fresh account re-authentication (the
@@ -110,13 +112,49 @@ describe('AiRunCard — critical re-auth on a step approval (#13279)', () => {
     expect(screen.queryByTestId('approval-reauth-field-a')).toBeNull();
   });
 
+  it('reauth_required puts the person into the field it asks for, and says why', async () => {
+    await renderCard();
+    screen.getByTestId('ai-run-card-step-approve-a').focus();
+    await openReauthField();
+    const field = screen.getByTestId('approval-reauth-password-a');
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(screen.getByTestId('ai-run-card-step-error-a')).toHaveTextContent(/critical request/i);
+    // The read behind the answer takes nothing away from the field.
+    await waitFor(() => expect(fetchWithAuth.mock.calls.length).toBeGreaterThan(1));
+    expect(field).toHaveFocus();
+  });
+
+  it('Safari gives the pressed button no focus: the field is reached from what stands around it', async () => {
+    await renderCard();
+    const around = screen.getByTestId('ai-run-card').parentElement!;
+    around.tabIndex = -1;
+    around.focus();
+    await openReauthField();
+    await waitFor(() => expect(screen.getByTestId('approval-reauth-password-a')).toHaveFocus());
+  });
+
+  it('a late reauth_required leaves a person who went on where they are', async () => {
+    await renderCard();
+    let refuse!: (err: unknown) => void;
+    decideIntentApproval.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject; }));
+    const approve = screen.getByTestId('ai-run-card-step-approve-a');
+    approve.focus();
+    fireEvent.click(approve);
+    const other = screen.getByTestId('ai-run-card-step-deny-b');
+    other.focus();
+    await act(async () => refuse(REAUTH_REQUIRED()));
+    expect(await screen.findByTestId('approval-reauth-field-a')).toBeInTheDocument();
+    expect(other).toHaveFocus();
+  });
+
   it('reauth_required asks for the password on that step only; the retry sends it and succeeds', async () => {
     await renderCard();
     await openReauthField();
     expect(screen.getByTestId('ai-run-card-step-error-a')).toHaveTextContent(/critical request/i);
     expect(screen.queryByTestId('approval-reauth-field-b')).toBeNull();
-    expect(screen.getByTestId('ai-run-card-step-approve-a')).toBeDisabled();
-    expect(screen.getByTestId('ai-run-card-step-approve-b')).not.toBeDisabled();
+    expect(screen.getByTestId('ai-run-card-step-approve-a')).toBeEnabled();
+    expect(screen.getByTestId('ai-run-card-step-approve-a')).toHaveAttribute('aria-disabled', 'true');
+    expectReady(screen.getByTestId('ai-run-card-step-approve-b'));
 
     fireEvent.change(screen.getByTestId('approval-reauth-password-a'), { target: { value: 'hunter2' } });
     // The next poll no longer lists step a.
@@ -135,6 +173,64 @@ describe('AiRunCard — critical re-auth on a step approval (#13279)', () => {
     expect(lastOpts()?.mfaCode).toBeUndefined();
     await waitFor(() => expect(screen.queryByTestId('ai-run-card-step-approve-a')).toBeNull());
     expect(screen.queryByTestId('approval-reauth-field-a')).toBeNull();
+  });
+
+  it.each(['approve', 'deny'])('"%s" keeps the focus while its answer is on its way, and a second Enter sends nothing', async (decision) => {
+    await renderCard();
+    const answer = held<string>();
+    decideIntentApproval.mockReturnValue(answer.promise);
+    const user = userEvent.setup();
+    const button = screen.getByTestId(`ai-run-card-step-${decision}-a`);
+    button.focus();
+    await user.keyboard('{Enter}');
+    expectWaiting(button);
+    expect(screen.getByTestId(`ai-run-card-step-${decision === 'deny' ? 'approve' : 'deny'}-a`)).toHaveAttribute('aria-disabled', 'true');
+    expectReady(screen.getByTestId('ai-run-card-step-approve-b'));
+    await user.keyboard('{Enter}');
+    expect(decideIntentApproval).toHaveBeenCalledTimes(1);
+
+    await act(async () => answer.answer('needs_device'));
+    expectReady(button);
+    expect(button).toHaveFocus();
+    const again = createEvent.keyDown(button, { key: 'Enter', repeat: true });
+    fireEvent(button, again);
+    expect(again.defaultPrevented).toBe(true);
+  });
+
+  it('a decided step takes its buttons with it: the focus goes to the card, not to Approve of the next step', async () => {
+    await renderCard();
+    const button = screen.getByTestId('ai-run-card-step-approve-a');
+    button.focus();
+    fetchWithAuth.mockResolvedValue(awaiting([intent('b'), intent('a', { status: 'approved' })]));
+    fireEvent.click(button);
+    await waitFor(() => expect(button).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('ai-run-card')).toHaveFocus());
+    expect(screen.getByRole('group', { name: 'Analysis run' })).toHaveFocus();
+  });
+
+  it('leaves the focus where the person went while the step was decided', async () => {
+    await renderCard();
+    const button = screen.getByTestId('ai-run-card-step-approve-a');
+    button.focus();
+    fetchWithAuth.mockResolvedValue(awaiting([intent('b'), intent('a', { status: 'approved' })]));
+    fireEvent.click(button);
+    const other = screen.getByTestId('ai-run-card-step-deny-b');
+    act(() => other.focus());
+    await waitFor(() => expect(button).not.toBeInTheDocument());
+    expect(other).toHaveFocus();
+  });
+
+  it('an Approve that is pressed without the password says why and goes back to the field', async () => {
+    await renderCard();
+    screen.getByTestId('ai-run-card-step-approve-a').focus();
+    await openReauthField();
+    const approve = screen.getByTestId('ai-run-card-step-approve-a');
+    approve.focus();
+    expectWaiting(approve);
+    await userEvent.setup().keyboard('{Enter}');
+    expect(decideIntentApproval).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('ai-run-card-step-error-a')).toHaveTextContent(/critical request/i);
+    expect(screen.getByTestId('approval-reauth-password-a')).toHaveFocus();
   });
 
   it('switching to the authenticator code sends it as the code, and it is cleared once sent', async () => {

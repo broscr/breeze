@@ -78,6 +78,12 @@
     "back": "Akışlara dön",
     "trigger": "Tetikleyici",
     "inputs": "Girdiler",
+    "inputType": {
+      "string": "Metin",
+      "number": "Sayı",
+      "boolean": "Evet veya hayır",
+      "uuid": "Kimlik"
+    },
     "steps": "Adımlar",
     "version": "Revizyon {{version}}",
     "quietPeriod": "Bekleme süresi: {{duration}}",
@@ -316,7 +322,7 @@
     "title": "Akış çalıştırması",
     "object": "akış çalıştırması",
     "awaitingApproval": "Bu çalıştırma, biri bir adımı onaylayana kadar duraklatıldı.",
-    "openApprovals": "Onayları aç",
+    "openApprovals": "Eylem Onayları'nı aç",
     "openRequest": "İsteği aç",
     "openRequestOfItem": "{{step}} adımının {{index}}. öğesi için isteği aç",
     "cancel": {
@@ -390,6 +396,11 @@
       "output": "Çıktı",
       "records": {
         "script": "Betik:",
+        "result": {
+          "label": "Sonuç:",
+          "withScript": "Bu adım yalnızca betiğin gönderildiğini söyler. Nasıl sonuçlandığı betiğin sayfasındadır.",
+          "open": "Bu betiğin tüm çalıştırmalarını gör"
+        },
         "devices": {
           "all": "Cihazlar:",
           "sent": "Gönderilenler:",
@@ -927,6 +938,7 @@
     "notFormShaped": "Form bu belgedeki her şeyi gösteremediği için burada salt okunurdur. Bunun yerine belgeyi düzenleyin.",
     "openDocument": "Belgeyi aç",
     "validateFailed": "Belge denetlenemedi: {{message}}",
+    "validateNoReason": "sunucu bir neden bildirmedi",
     "conflict": "Siz düzenlerken başka biri bu akışı kaydetti. Değişiklikleriniz hâlâ burada. En son sürümü almak için yeniden yükleyin; yeniden yüklemek değişikliklerinizi siler.",
     "reload": "Yeniden yükle",
     "saveInvalid": "Belgede hatalar olduğu için akış kaydedilmedi. Listelenen sorunları düzeltin ve yeniden kaydedin.",

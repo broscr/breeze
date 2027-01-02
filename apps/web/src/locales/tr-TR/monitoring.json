@@ -50,7 +50,7 @@
       "deleteConfirm": "{{formatted}} izleyici silinsin mi? Uyarı kuralları ve yanıt otomasyonları da kaldırılır.",
       "deleteConfirm_one": "{{formatted}} izleyici silinsin mi? Uyarı kuralı ve yanıt otomasyonu da kaldırılır.",
       "deleteConfirm_other": "{{formatted}} izleyici silinsin mi? Uyarı kuralları ve yanıt otomasyonları da kaldırılır.",
-      "disableTitle_one": "Bu monitör devre dışı bırakılsın mı?",
+      "disableTitle_one": "{{name}} monitörü devre dışı bırakılsın mı?",
       "disableTitle_other": "{{formatted}} monitör devre dışı bırakılsın mı?",
       "disableMessage": "Devre dışı bırakılan bir monitör yeniden etkinleştirilene kadar uyarı oluşturmaz.",
       "attached_one": "Bunlardan {{formatted}} tanesi yapılandırma politikalarına bağlı: uyarıları bu politikaların cihazlarında durur.",
@@ -62,10 +62,14 @@
     "builtInHint": "Breeze tarafından sağlandı. Eşikleri düzenleyin, devre dışı bırakın veya silin; geri gelmez.",
     "recommended": {
       "title": "Önerilenler",
-      "description": "Yerleşik monitörleri bir yapılandırma politikasına ekleyin."
+      "description": "Yerleşik monitörleri bir yapılandırma politikasına ekleyin.",
+      "notAttachedFor": "Şunlar için eklenmedi: {{names}}",
+      "notAttachedForMore_one": "Şunlar için eklenmedi: {{names}} ve {{formatted}} kuruluş daha",
+      "notAttachedForMore_other": "Şunlar için eklenmedi: {{names}} ve {{formatted}} kuruluş daha"
     },
     "attachedOne_one": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikanın cihazlarında durur.",
     "attachedOne_other": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikaların cihazlarında durur.",
+    "attachedUnknown": "Kaç yapılandırma politikasına bağlı olduğu kontrol edilemedi: uyarıları bunların her birinin cihazlarında durur.",
     "readOnly": "Monitörleri değiştirme izniniz yok.",
     "attachedOne": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikaların cihazlarında durur."
   },
@@ -241,6 +245,7 @@
       "site": "Konum",
       "noSite": "Site yok",
       "sitesFailed": "Siteler yüklenemedi.",
+      "noSiteToTest": "Bu kuruluşta siteniz yok, bu nedenle test edilecek bir uyarı da yok.",
       "manage": "Teslimatı yönet",
       "draft": "Önizleme düzenleyicideki güncel değerleri kullanır.",
       "skipped": "Atlandı {{name}}: {{reason}}",
@@ -286,8 +291,7 @@
     },
     "load": {
       "notFound": "Bu monitör bulunamadı. Silinmiş olabilir.",
-      "noAccess": "Bu monitöre erişiminiz yok.",
-      "reloadFailed": "Monitör yeniden yüklenemedi. Değişiklikleriniz hâlâ formda."
+      "noAccess": "Bu monitöre erişiminiz yok."
     },
     "pickers": {
       "scriptsFailed": "Komut dosyaları yüklenemedi.",
@@ -505,7 +509,10 @@
       "loadPolicies": "Yapılandırma politikaları yüklenemedi."
     },
     "partnerWideGroups": "Tüm kuruluşlar (iş ortağı genelinde)",
-    "organizationGroups": "Kuruluş grupları"
+    "organizationGroups": "Kuruluş grupları",
+    "inactiveOption": "{{name}} ({{owner}}, etkin değil)",
+    "inactivePolicy": "Bu yapılandırma politikası etkin değil. Etkinleşene kadar hiçbir şey izlenmez.",
+    "openPolicy": "Yapılandırma politikasını aç"
   },
   "policyTab": {
     "title": "Monitörler",
@@ -534,6 +541,8 @@
     "title": "Eski uyarı kuralları",
     "description": "Bir monitör tarafından yönetilmeyen bağımsız uyarı kuralları. Yanıtları, teslimatı ve yükseltmeyi bir arada almak için bunları dönüştürün.",
     "empty": "Dönüştürülmesi gereken bağımsız uyarı kuralı yok.",
+    "object": "eski uyarı kuralı",
+    "searchScope": "Uyarı kurallarını ada, şablona veya kuruluşa göre ara",
     "columns": {
       "name": "Ad",
       "template": "Şablon",
@@ -548,6 +557,8 @@
       "device": "Cihaz"
     },
     "convert": "Monitöre dönüştür",
+    "convertNamed": "Monitöre dönüştür: {{name}}",
+    "partnerWideLocked": "Bu kural her kuruluş için geçerlidir. Yalnızca hepsine erişimi olan bir kişi onu dönüştürebilir.",
     "converted": "Dönüştürüldü",
     "notConvertible": "Bu kuralın koşulları tek bir monitör olarak ifade edilemez.",
     "systemManaged": "Sistem tarafından yönetilen kural. Breeze bu uyarıyı kendisi oluşturur, bu nedenle dönüştürülecek bir şey yoktur.",
@@ -557,9 +568,17 @@
     },
     "truncated": "Tüm kurallar listelenmiyor. Burada gösterilen kuralları dönüştürün, ardından kalanları görmek için bu listeyi yeniden açın."
   },
+  "ruleLists": {
+    "filterNotHere": "Bu liste aynı anda yalnızca bir öneme ve bir duruma göre filtrelenebilir.",
+    "cut": "Yerleşik uyarıların tümü listelenmiyor. Bir kuruluşun tüm uyarılarını görmek için onu seçin.",
+    "noneInPart": "Okunan kuralların hiçbiri eşleşmiyor. Kuralların tümü okunmadı.",
+    "sortCut": "Kuralların yalnızca bir kısmı okunduğu için sıralanamazlar."
+  },
   "builtInRules": {
     "title": "Yerleşik uyarılar",
     "description": "Breeze'in kendisinin oluşturduğu uyarılar. Bir uyarıyı kendi kuruluşu için durdurmak üzere kapatın; zaten açık olan uyarılar siz çözene kadar açık kalır.",
+    "object": "yerleşik uyarı",
+    "searchScope": "Yerleşik uyarıları ada veya kuruluşa göre ara",
     "columns": {
       "name": "Ad",
       "organization": "Kuruluş",
@@ -581,7 +600,7 @@
     "title": "Cihazlar",
     "count": "Cihazlar ({{formatted}})",
     "countAtLeast": "Cihazlar ({{formatted}} veya daha fazla)",
-    "limit": "Bu liste eksik olabilir: en fazla {{formatted}} cihaz içerir ve monitör daha fazlasını kapsayabilir. Buradaki sayılar yalnızca listelenen cihazlara aittir.",
+    "limit": "Bu liste eksik olabilir: bir monitör için en fazla {{formatted}} cihaz denetlenir ve kapsayabileceği başka cihazlar da vardır. Buradaki sayılar yalnızca listelenen cihazlara aittir.",
     "unavailable": "Kaldırıldı veya kullanılamıyor",
     "unavailableTitle": "Kaldırılan veya kullanılamayan ({{formatted}})",
     "unavailableHint": "Monitörde bu cihazlar için hâlâ bir durum var. Üzerlerinde hiçbir işlem çalıştırılamaz.",
@@ -592,6 +611,7 @@
       "source": "Kaynak politika"
     },
     "empty": "Bu monitör tarafından henüz kapsanan bir cihaz yok.",
+    "noneOfFirst": "İlk {{formatted}} cihazın hiçbiri bu monitör tarafından kapsanmıyor. Denetlenmeyen başka cihazlar da var.",
     "openPolicy": "Politikayı aç",
     "errors": {
       "fetch": "Cihazlar yüklenemedi"
@@ -600,7 +620,7 @@
   "activity": {
     "title": "Etkinlik",
     "columns": {
-      "state": "Durum",
+      "state": "İzleyici durumu",
       "openSince": "Şu zamandan beri açık",
       "episodesInWindow": "Pencere içindeki olaylar",
       "escalated": "Yükseltildi",
@@ -647,6 +667,12 @@
         "failed": "Başarısız",
         "skippedPaused": "Atlandı (yanıtlar duraklatıldı)",
         "skippedNoResponse": "Atlandı (yanıt yapılandırılmadı)"
+      },
+      "columns": {
+        "startedAt": "Başlangıç",
+        "endReason": "Bitiş",
+        "response": "Yanıt",
+        "alert": "Uyarı"
       }
     }
   },

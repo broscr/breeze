@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   canonicalizeTimezone,
+  CURRENT_ZONE_NAMES,
   isValidIanaTimezone,
   listIanaTimezones,
   normalizeTimezone,
@@ -70,6 +71,67 @@ describe('canonicalizeTimezone', () => {
     expect(canonicalizeTimezone(null)).toBeNull();
     expect(canonicalizeTimezone(undefined)).toBeNull();
     expect(canonicalizeTimezone(42)).toBeNull();
+  });
+});
+
+// PostgreSQL does not know the former names, and a browser reports them.
+describe('a name that a zone had before', () => {
+  it.each(Object.entries(CURRENT_ZONE_NAMES))('%s is read as %s', (former, current) => {
+    expect(canonicalizeTimezone(former)).toBe(current);
+    expect(canonicalizeTimezone(former.toLowerCase())).toBe(current);
+    expect(canonicalizeTimezone(former.toUpperCase())).toBe(current);
+    expect(canonicalizeTimezone(current)).toBe(current);
+    expect(normalizeTimezone(former)).toBe(current);
+    expect(normalizeTimezone(null, former)).toBe(current);
+    expect(resolveEffectiveTimezone({ orgTz: former })).toBe(current);
+  });
+
+  it.each([
+    ['US/Mountain', 'America/Denver'],
+    ['us/east-indiana', 'America/Indiana/Indianapolis'],
+    ['CANADA/ATLANTIC', 'America/Halifax'],
+    ['Australia/act', 'Australia/Sydney'],
+    ['america/montreal', 'America/Toronto'],
+    ['Asia/Dacca', 'Asia/Dhaka'],
+    ['GB', 'Europe/London'],
+    // Its link leads to Africa/Abidjan, which has the same clock today and another history.
+    ['Iceland', 'Atlantic/Reykjavik'],
+  ])('%s, which JavaScript takes and does not list, is %s', (former, current) => {
+    expect(Intl.supportedValuesOf('timeZone')).not.toContain(former);
+    expect(canonicalizeTimezone(former)).toBe(current);
+  });
+
+  it('leads to a name that Intl takes here and that has no newer one', () => {
+    for (const current of Object.values(CURRENT_ZONE_NAMES)) {
+      expect(isValidIanaTimezone(current), current).toBe(true);
+      expect(CURRENT_ZONE_NAMES[current], current).toBeUndefined();
+    }
+  });
+
+  it('is the same zone as its name of today', () => {
+    const resolved = (timeZone: string) => new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone;
+    for (const [former, current] of Object.entries(CURRENT_ZONE_NAMES)) expect(resolved(former)).toBe(resolved(current));
+  });
+
+  it('stays as it is where the runtime does not know the name of today yet', () => {
+    const Original = Intl.DateTimeFormat;
+    const spy = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (locale, options) {
+      if (options?.timeZone === 'Europe/Kyiv') throw new RangeError('Invalid time zone specified: Europe/Kyiv');
+      return new Original(locale, options);
+    } as typeof Intl.DateTimeFormat);
+    try {
+      expect(canonicalizeTimezone('Europe/Kiev')).toBe('Europe/Kiev');
+      expect(canonicalizeTimezone('Asia/Calcutta')).toBe('Asia/Kolkata');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('keeps every other name as it is', () => {
+    // Europe/Oslo and America/Aruba are links in the IANA data too, and still the names of their places.
+    for (const zone of ['GMT', 'Etc/GMT+5', 'EST', 'America/Argentina/Ushuaia', 'Europe/Oslo', 'America/Aruba']) {
+      expect(canonicalizeTimezone(zone)).toBe(zone);
+    }
   });
 });
 
@@ -162,6 +224,27 @@ describe('listIanaTimezones', () => {
     expect(new Set(rest).size).toBe(rest.length);
     expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));
     expect(rest.every((zone) => isValidIanaTimezone(zone))).toBe(true);
+  });
+
+  it('has each renamed zone once, under its name of today and in its place', () => {
+    const zones = listIanaTimezones();
+    for (const [former, current] of Object.entries(CURRENT_ZONE_NAMES)) {
+      expect(zones).not.toContain(former);
+      expect(zones.filter((zone) => zone === current)).toEqual([current]);
+    }
+    expect(zones[zones.indexOf('Asia/Kolkata') - 1]).toBe('Asia/Khandyga');
+  });
+
+  it('has a zone once when the runtime lists both of its names', async () => {
+    vi.resetModules();
+    const spy = vi.spyOn(Intl, 'supportedValuesOf').mockReturnValue(['Asia/Calcutta', 'Asia/Dubai', 'Asia/Kolkata']);
+    try {
+      const fresh = await import('./timezone');
+      expect(fresh.listIanaTimezones()).toEqual(['UTC', 'Asia/Dubai', 'Asia/Kolkata']);
+    } finally {
+      spy.mockRestore();
+      vi.resetModules();
+    }
   });
 
   it('returns a defensive copy so a caller mutating the result cannot poison the cache', () => {

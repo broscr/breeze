@@ -186,6 +186,7 @@ const docsMapping: DocsEntry[] = [
     },
   },
   { pattern: '/ai-script-proposals', docsPath: '/features/ai-script-authoring/', label: 'AI Script Proposal' },
+  { pattern: '/endpoint-messages', docsPath: '/features/endpoint-messaging/', label: 'Messages' },
   { pattern: '/scripts', docsPath: '/features/scripts/', label: 'Scripts' },
   { pattern: '/patches', docsPath: '/features/patch-management/', label: 'Patch Management' },
   { pattern: '/vulnerabilities', docsPath: '/features/vulnerability-management/', label: 'Vulnerability Management' },
@@ -208,7 +209,7 @@ const docsMapping: DocsEntry[] = [
   { pattern: '/security', docsPath: '/features/security/', label: 'Security' },
   { pattern: '/pam', docsPath: '/features/pam/', label: 'Privileged Access' },
   { pattern: '/sensitive-data', docsPath: '/features/sensitive-data/', label: 'Sensitive Data' },
-  { pattern: '/ai-risk', docsPath: '/features/user-risk/', label: 'AI Risk' },
+  { pattern: '/ai-risk', docsPath: '/features/ai/', label: 'AI Governance' },
   { pattern: '/cis-hardening', docsPath: '/features/cis-hardening/', label: 'CIS Hardening' },
   { pattern: '/audit-baselines', docsPath: '/features/audit-baselines/', label: 'Audit Baselines' },
   { pattern: '/software-inventory', docsPath: '/features/software-inventory/', label: 'Software Inventory' },
@@ -250,11 +251,21 @@ const docsMapping: DocsEntry[] = [
       onedrive_helper: { docsPath: '/features/onedrive-helper/', label: 'OneDrive Helper' },
     },
   },
+  { pattern: '/onedrive', docsPath: '/features/onedrive-helper/', label: 'OneDrive' },
   { pattern: '/policies', docsPath: '/features/policy-management/', label: 'Policies' },
   { pattern: '/jobs', docsPath: '/features/automations/', label: 'Jobs' },
+  { pattern: '/flows', docsPath: '/features/flows/', label: 'Flows' },
   { pattern: '/automations', docsPath: '/features/automations/', label: 'Automations' },
-  { pattern: '/integrations/webhooks', docsPath: '/features/webhooks/', label: 'Webhooks' },
-  { pattern: '/integrations', docsPath: '/features/integrations/', label: 'Integrations' },
+  {
+    pattern: '/integrations',
+    docsPath: '/features/integrations/',
+    label: 'Integrations',
+    // IntegrationsPage writes the tab id to the hash.
+    tabs: {
+      psa: { docsPath: '/features/psa-integrations/', label: 'PSA Integrations' },
+      webhooks: { docsPath: '/features/webhooks/', label: 'Webhooks' },
+    },
+  },
   { pattern: '/incidents', docsPath: '/features/incident-response/', label: 'Incident Response' },
   { pattern: '/reports', docsPath: '/features/reports/', label: 'Reports' },
   {
@@ -269,8 +280,8 @@ const docsMapping: DocsEntry[] = [
   { pattern: '/fleet', docsPath: '/features/fleet-hygiene/', label: 'Fleet Hygiene Findings' },
   { pattern: '/ai-agents/impact', docsPath: '/features/ai-impact/', label: 'AI Impact' },
   { pattern: '/ai-agents', docsPath: '/features/ai-agents/', label: 'AI Agents' },
-  { pattern: '/operator/tasks', docsPath: '/features/ai-agents/#ai-operator-preview', label: 'AI Operator Tasks' },
-  { pattern: '/operator', docsPath: '/features/ai-agents/#ai-operator-preview', label: 'AI Operator' },
+  { pattern: '/operator', docsPath: '/features/ai-tasks/', label: 'AI Tasks' },
+  { pattern: '/ai-for-office', docsPath: '/features/ai-for-office/', label: 'Breeze AI for Office' },
   { pattern: '/approvals', docsPath: '/features/ai-agents/', label: 'Approvals' },
   // The full-page Breeze AI chat lives at /ai/chat (W05 #10136); /wisp/chat and
   // /workspace only redirect there. /wisp/chat stays before /wisp (the home) —
@@ -292,14 +303,23 @@ const docsMapping: DocsEntry[] = [
   { pattern: '/profile', docsPath: '/reference/users-and-roles/', label: 'Profile' },
 
   // Dashboard fallback
-  { pattern: '/', docsPath: '/getting-started/quickstart/', label: 'Getting Started' },
+  { pattern: '/', docsPath: '/getting-started/introduction/', label: 'Getting Started' },
 ];
+
+/** Every docs path the list can open, of pages and of tabs; a test checks that each exists. */
+export function docsTargets(): string[] {
+  return docsMapping.flatMap((entry) => [
+    entry.docsPath,
+    ...Object.values(entry.tabs ?? {}).map((tab) => tab.docsPath),
+  ]);
+}
 
 /**
  * Resolve the best-matching documentation URL and label for a given app path,
  * optionally narrowing to a tab-specific doc using the current URL hash.
  *
- * `hash` may be passed with or without a leading `#`; the first two
+ * `hash` may be passed with or without a leading `#`; what a tab keeps behind
+ * its name (`psa&tickets.page=2`, `webhooks?ownerScope=partner`) is ignored. The first two
  * slash-delimited segments are tried as a key (`performance/storage`), then the
  * first alone (so `#anomalies/<id>` matches the `anomalies` tab). When it matches a tab of the winning path entry, that tab's doc is
  * returned; otherwise the page-level doc is used. Omitting `hash` preserves the
@@ -310,7 +330,7 @@ export function getDocsForPath(
   hash?: string,
 ): { url: string; label: string } {
   const normalized = pathname.replace(/\/$/, '') || '/';
-  const segments = hash ? hash.replace(/^#/, '').split('/') : [];
+  const segments = hash ? hash.replace(/^#/, '').split(/[&?]/)[0]!.split('/') : [];
   const firstKey = segments[0] ?? '';
   // A two-segment key (`performance/storage`) is tried before the first segment.
   const pairKey = segments.length > 1 && segments[1] ? `${segments[0]}/${segments[1]}` : '';

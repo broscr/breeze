@@ -169,7 +169,7 @@
       "cronExpression": "Cron İfadesi",
       "eventType": "Etkinlik Türü",
       "webhookUrl": "Web kancası URL'si",
-      "webhookSecret": "Webhook Sırrı (isteğe bağlı)",
+      "webhookSecret": "Webhook Sırrı",
       "mode": "Modu",
       "script": "Komut Dosyası",
       "runAs": "Farklı Çalıştır",
@@ -195,7 +195,6 @@
     "placeholders": {
       "name": "Günlük bakım kontrolü",
       "description": "Bu otomasyonun ne yaptığını açıklayın...",
-      "webhookSecret": "Otomatik olarak oluşturmak için boş bırakın",
       "value": "Değer",
       "selectScript": "Bir komut dosyası seçin...",
       "selectChannel": "Bir kanal seçin...",
@@ -212,7 +211,13 @@
     },
     "webhook": {
       "generatedAfterSaving": "Kaydedildikten sonra bir webhook URL'si oluşturulacaktır.",
-      "postHint": "Otomasyonu tetiklemek için bu URL'ye bir POST isteği gönderin"
+      "postHint": "Otomasyonu tetiklemek için bu URL'ye bir POST isteği gönderin",
+      "secretNeeded": "Webhook işi için bir sır gerekir. Bir sır yazın veya “Bir tane oluştur” seçeneğini kullanın.",
+      "makeSecret": "Bir tane oluştur",
+      "copySecret": "Sırrı kopyala",
+      "copyFailed": "Sır kopyalanamadı. Seçip elle kopyalayın.",
+      "newSecretHint": "Gerekli. Gönderen her çağrıyı bununla imzalar. Kaydetmeden önce kopyalayın: bir daha gösterilmez.",
+      "storedSecretHint": "Mevcut sırrı korumak için boş bırakın. Yeni bir sır onun yerini alır ve gönderenin de yenisini kullanması gerekir."
     },
     "manual": {
       "hint": "Bu otomasyon yalnızca kullanıcı arayüzünden veya API üzerinden manuel olarak tetiklendiğinde çalışacaktır."
@@ -252,12 +257,14 @@
     },
     "title": "İşler",
     "summary": "{{total}} işten {{shown}} tanesi",
+    "object": "iş",
+    "sortCut": "İşlerin yalnızca bir kısmı okunduğu için sıralanamazlar.",
     "searchPlaceholder": "İş ara...",
     "filters": {
       "allTriggers": "Tüm Tetikleyiciler",
-      "allStatus": "Tüm Durumlar",
       "triggerLabel": "Tetikleyici",
-      "statusLabel": "Durum"
+      "statusLabel": "Durum",
+      "notHere": "Bu liste aynı anda yalnızca bir duruma göre filtrelenebilir."
     },
     "trigger": {
       "schedule": "Program",
@@ -269,7 +276,7 @@
       "trigger": "Tetikleyici",
       "lastRun": "Son Çalıştırma"
     },
-    "empty": "İş bulunamadı. Aramanızı veya filtrelerinizi ayarlamayı deneyin.",
+    "empty": "Burada henüz iş yok.",
     "read": {
       "reading": "İşler okunuyor: şu ana kadar {{read}} / {{total}}.",
       "limit": "{{total}} işten en son değiştirilen {{read}} tanesi. Arama, sekmeler ve filtreler yalnızca bunlara bakar.",
@@ -282,21 +289,16 @@
       "emptyPart": "Okunan {{read}} işte eşleşme yok. Diğerlerinde olabilir."
     },
     "partnerWideTitle": "İş ortağı genelinde iş: her kuruluş için geçerlidir",
+    "partnerWideLocked": "Bu iş her kuruluş için geçerlidir. Yalnızca hepsine erişimi olan bir kişi onu değiştirebilir veya çalıştırabilir.",
     "allOrgs": "İş ortağı çapında",
     "managedByAgent": "Yapay zeka aracısı tarafından yönetiliyor",
     "managedByAgentHint": "Bu iş, kendi yapay zeka aracısı tarafından yönetilir. Bunun yerine aracıyı yapılandırın.",
+    "runDisabled": "Bu iş devre dışı. Çalıştırmak için etkinleştirin.",
     "never": "Hiçbir zaman",
     "actions": {
-      "runNow": "Şimdi çalıştır",
       "runHistory": "Çalıştırma Geçmişi",
       "runNowNamed": "“{{name}}” işini şimdi çalıştır",
-      "editNamed": "“{{name}}” işini düzenle",
-      "moreNamed": "“{{name}}” için diğer eylemler",
       "enabledNamed": "“{{name}}” etkin"
-    },
-    "pagination": {
-      "showing": "{{start}} ila {{end}} / {{total}} gösteriliyor",
-      "page": "Sayfa {{page}} / {{total}}"
     },
     "movedToFlows": "{{formatted}} tane daha Akışlar’a taşındı",
     "movedToFlows_one": "{{formatted}} tane daha Akışlar’a taşındı",
@@ -336,10 +338,9 @@
       "partnerScopeTooltip": "Bu çalıştırma, iş ortağı hesabınızdaki tüm kuruluşlar için geçerlidir. İptal etmesi için tam yetkili bir iş ortağı yöneticisinden isteyin veya bunun yerine kendi cihazlarınızdaki tek tek yürütmeleri durdurun.",
       "confirmCancelRunTitle": "Bu çalıştırma iptal edilsin mi?",
       "confirmCancelRunMessage": "Breeze, bu çalıştırmanın hâlâ beklediği her komut dosyası yürütmesini durduracak. Zaten devam etmekte olan işlemler durdurulmadan önce tamamlanabilir.",
-      "uncancellableActions_one": "{{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
-      "uncancellableActions_other": "{{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
-      "cancelRunSuccess_one": "İptal edildi — {{count}} yürütme durduruldu.",
-      "cancelRunSuccess_other": "İptal edildi — {{count}} yürütme durduruldu.",
+      "cancelRunDone": "Çalıştırma iptal edildi.",
+      "uncancellableActions_one": "{{date}} tarihinde başlayan çalıştırma: {{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
+      "uncancellableActions_other": "{{date}} tarihinde başlayan çalıştırma: {{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
       "loadMore": "Daha fazla yükle"
     },
     "timestamps": {
@@ -457,6 +458,16 @@
       "title": "İşi sil",
       "message": "“{{name}}” silinsin mi? Bu işlem geri alınamaz."
     },
+    "runDialog": {
+      "title": "İşi çalıştır",
+      "message": "“{{name}}” şimdi çalıştırılsın mı? İş hemen başlar.",
+      "confirm": "Şimdi çalıştır",
+      "groups": "Cihaz grupları: {{names}}",
+      "filter": "Filtresiyle eşleşen cihazlar",
+      "conditions_one": "{{count}} koşuluyla eşleşen cihazlar",
+      "conditions_other": "{{count}} koşuluyla eşleşen cihazlar",
+      "unknownTarget": "Bu işte kayıtlı hedef"
+    },
     "tabs": {
       "ariaLabel": "İş türleri",
       "all": "Tümü",
@@ -525,7 +536,6 @@
       "runAgain": "Tekrar çalıştır"
     },
     "title": "Yürütme Ayrıntıları",
-    "partial": "Bu yürütmenin bazı ayrıntıları yüklenemedi.",
     "statusDescription": {
       "running": "Komut dosyası şu anda yürütülüyor...",
       "completed": "Komut dosyası başarıyla tamamlandı",
@@ -665,16 +675,16 @@
   },
   "scriptAiMessages": {
     "tool": {
-      "applyFailed": "Editöre başvuru yapılamadı",
-      "applied": "Editöre uygulandı",
+      "applyFailed": "Düzenleyiciye uygulanamadı",
+      "applied": "Düzenleyiciye uygulandı",
       "call": "Araç çağrısı"
     },
     "approval": {
       "title": "Onay Gerekli",
       "approve": "Onayla",
       "reject": "Reddet",
-      "policyRefused": "Organizasyonunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Onaylar sayfasında onaylayın.",
-      "openInApprovals": "Onaylar'da aç"
+      "policyRefused": "Kuruluşunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Eylem Onayları sayfasında onaylayın.",
+      "openInApprovals": "Eylem Onayları'nda aç"
     },
     "empty": {
       "title": "Breeze AI",
@@ -691,53 +701,11 @@
       "dismiss": "Kapat"
     }
   },
-  "scriptCategoryTree": {
-    "errors": {
-      "fetch": "Komut dosyaları getirilemedi",
-      "generic": "Bir hata oluştu",
-      "rename": "Kategori yeniden adlandırılamadı"
-    },
-    "allScripts": "Tüm Komut Dosyaları",
-    "selectedCategory": "Seçilen Kategori",
-    "loading": "Kategoriler yükleniyor...",
-    "title": "Komut Dosyası Kategorileri",
-    "description": "Komut dosyalarını iç içe geçmiş klasörler halinde düzenleyin.",
-    "actions": {
-      "newCategory": "Yeni Kategori",
-      "rename": "Yeniden adlandır",
-      "addSubcategory": "Alt Kategori Ekle"
-    },
-    "empty": {
-      "categories": "Kategori bulunamadı. Başlamak için bir tane oluşturun.",
-      "scripts": "Komut dosyası bulunamadı."
-    },
-    "highlightDescription": "{{category}} ve alt kategorileri altında etiketlenen komut dosyaları",
-    "selectDescription": "Komut dosyalarını vurgulamak için bir kategori seçin.",
-    "idLabel": "Kimlik: {{id}}",
-    "renameDialog": {
-      "title": "Kategoriyi Yeniden Adlandır",
-      "description": "Kategori başlığını güncelleyin."
-    },
-    "newDialog": {
-      "title": "Yeni Kategori",
-      "subcategoryTitle": "Alt Kategori Ekle",
-      "description": "Yeni bir üst düzey kategori oluşturun.",
-      "subcategoryDescription": "Yeni alt kategoriyi adlandırın."
-    },
-    "deleteDialog": {
-      "title": "Kategoriyi Sil",
-      "message": "\"{{name}}\" ve alt kategorileri silinsin mi? Komut dosyaları kalır ancak kategorisiz olur."
-    },
-    "status": {
-      "active": "Aktif",
-      "draft": "Taslak",
-      "archived": "Arşivlendi"
-    }
-  },
   "scriptEditPage": {
     "errors": {
       "fetch": "Komut dosyası getirilemedi",
       "save": "Komut dosyası kaydedilemedi",
+      "noOwner": "Komut dosyası kaydedilmedi. “{{picker}}” altında bir kuruluş seçin.",
       "duplicate": "Komut dosyası çoğaltılamadı"
     },
     "toast": {
@@ -825,11 +793,12 @@
       "removedOutside_other": "Filtrelerin dışındaki {{count}} seçili cihaz seçimden kaldırıldı.",
       "tooManyConditions": "Gelişmiş Filtreler burada en fazla {{left}} koşul içerebilir. Bir filtrede en fazla {{max}} koşul olur; kalanını arama, durum ve işletim sistemi kullanır. Bazı koşulları kaldırın."
     },
-    "matchCount": "{{count}} eşleşmesi",
+    "matchCount_one": "{{count}} eşleşme",
+    "matchCount_other": "{{count}} eşleşme",
     "empty": {
       "noCompatibleDevices": "Uyumlu cihaz bulunamadı. Bu komut dosyası {{os}} gerektirir.",
-      "offlineFiltered_one": "Hiçbir {{status}} cihaz eşleşmiyor. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
-      "offlineFiltered_other": "Hiçbir {{status}} cihaz eşleşmiyor. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
+      "offlineFiltered_one": "“{{status}}” durumunda eşleşen cihaz yok. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
+      "offlineFiltered_other": "“{{status}}” durumunda eşleşen cihaz yok. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
       "showAllDevices": "Tüm cihazları göster"
     },
     "leftOut": {
@@ -837,11 +806,13 @@
       "counted_one": "Yalnızca “{{status}}” durumundaki cihazlar listeleniyor. {{formatted}} cihaz daha bu komut dosyasını çalıştırabilir.",
       "counted_other": "Yalnızca “{{status}}” durumundaki cihazlar listeleniyor. {{formatted}} cihaz daha bu komut dosyasını çalıştırabilir."
     },
-    "orSeparator": "veya ",
+    "orSeparator": " veya ",
     "progress": {
-      "submitting": "{{count}} cihazlara gönderiliyor...",
+      "submitting_one": "{{count}} cihaza gönderiliyor...",
+      "submitting_other": "{{count}} cihaza gönderiliyor...",
       "submitted": "{{count}} cihazlara gönderildi",
-      "admitted": "{{count}} cihazdan {{admitted}} tanesi kuyruğa kabul edildi",
+      "admitted_one": "{{count}} cihazdan {{admitted}} tanesi kuyruğa kabul edildi",
+      "admitted_other": "{{count}} cihazdan {{admitted}} tanesi kuyruğa kabul edildi",
       "submittingTarget": "Gönderiliyor"
     },
     "admission": {
@@ -849,6 +820,15 @@
       "partiallyAdmitted": "Bazı cihazlar kabul edildi ve kuyruğa alındı. Kalan hedefleri inceleyin.",
       "rejected": "Hiçbir cihaz kabul edilmedi. Aşağıdaki nedenleri inceleyin.",
       "queued": "Kuyruğa alındı",
+      "notQueued": {
+        "excluded": "Dışarıda bırakıldı",
+        "suppressed": "Atlandı",
+        "denied": "Reddedildi"
+      },
+      "judged": {
+        "excluded": "Sunucu bu cihazı çalıştırmanın dışında bıraktı",
+        "suppressed": "Sunucu bu cihazı atladı"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Cihaz bulunamadı veya erişilemiyor",
         "site_access_denied": "Bu cihazın sitesine erişiminiz yok",
@@ -874,10 +854,15 @@
     },
     "confirm": {
       "title": "Yürütmeyi Onayla",
-      "description": "{{count}} cihaz(lar)ında {{runAs}} olarak “{{name}}” komutunu çalıştırın. Komut dosyaları sıraya alınır ve hemen yürütülmeye başlar.",
-      "descriptionOffline": "“{{name}}” betiğini {{count}} cihazda {{runAs}} olarak çalıştırın. Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, {{offline}} çevrimdışı cihaz tekrar çevrimiçi olduğunda çalışır."
+      "question_one": "“{{name}}” betiğini {{count}} cihazda {{runAs}} olarak çalıştırın.",
+      "question_other": "“{{name}}” betiğini {{count}} cihazda {{runAs}} olarak çalıştırın.",
+      "startsNow": "Betikler sıraya alınır ve hemen çalışmaya başlar.",
+      "offlineLater_one": "Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, {{count}} çevrimdışı cihaz tekrar çevrimiçi olduğunda çalışır.",
+      "offlineLater_other": "Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, {{count}} çevrimdışı cihaz tekrar çevrimiçi olduğunda çalışır.",
+      "offlineUnknown": "Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, çevrimdışı cihazlar tekrar çevrimiçi olduğunda çalışır."
     },
-    "selectedCount": "{{count}} cihaz seçildi",
+    "selectedCount_one": "{{count}} cihaz seçildi",
+    "selectedCount_other": "{{count}} cihaz seçildi",
     "executeBlocked": "Çalıştırma kullanılamıyor: seçili bir cihaz bu betiği burada çalıştıramıyor (gösterilenden farklı bir kuruluşa ait olabilir veya artık erişilebilir değil).",
     "languages": {
       "powershell": "PowerShell",
@@ -906,38 +891,54 @@
     "groups": {
       "title": "Cihaz gruplarını seçin",
       "searchPlaceholder": "Gruplarda ara",
-      "selectedCount": "{{count}} grup seçildi",
+      "selectedCount_one": "{{count}} grup seçildi",
+      "selectedCount_other": "{{count}} grup seçildi",
       "dynamic": "Dinamik",
-      "deviceCount": "{{count}} cihaz",
+      "deviceCount_one": "{{count}} cihaz",
+      "deviceCount_other": "{{count}} cihaz",
       "loading": "Cihaz grupları yükleniyor...",
       "loadFailed": "Cihaz grupları yüklenemedi.",
       "retry": "Yeniden dene",
       "empty": "Cihaz grubu bulunamadı.",
+      "allOrganizationsHint": "Tüm kuruluşların grupları, üst bilgide Tüm kuruluşlar gösterildiğinde görünür.",
       "tooManyGroups": "Bir çalıştırma en fazla {{max}} grubu hedefleyebilir.",
       "countingMembers": "Üyeler sayılıyor...",
       "countFailed": "Seçilen grupların üyeleri sayılamadı. Sunucu, çalıştırma sırasında sınırı denetler.",
       "detailsFailed": "Bu cihazlardan hangilerinin betiğin işletim sistemiyle uyumlu, hangilerinin çevrimdışı olduğu okunamadı.",
-      "summaryUnique": "Seçilen gruplarda {{count}} benzersiz cihaz",
-      "summaryCompatible": "{{count}} cihaz bu betiği çalıştırabilir (uyumlu işletim sistemi)",
-      "summaryOffline": "Bunlardan {{count}} tanesi çevrimdışı ve cihaz çevrimiçi olduğunda çalışacak",
+      "summaryUnique_one": "Seçilen gruplarda {{count}} benzersiz cihaz",
+      "summaryUnique_other": "Seçilen gruplarda {{count}} benzersiz cihaz",
+      "summaryCompatible_one": "{{count}} cihaz bu betiği çalıştırabilir (uyumlu işletim sistemi)",
+      "summaryCompatible_other": "{{count}} cihaz bu betiği çalıştırabilir (uyumlu işletim sistemi)",
+      "summaryOffline_one": "Bunlardan {{count}} tanesi çevrimdışı ve cihaz çevrimiçi olduğunda çalışacak",
+      "summaryOffline_other": "Bunlardan {{count}} tanesi çevrimdışı ve cihaz çevrimiçi olduğunda çalışacak",
       "membershipNote": "Dinamik grup üyeliği son değerlendirmeye göredir ve çalıştırma başlarken yeniden okunur.",
       "overCap": "Bu gruplar {{count}} benzersiz cihaz içeriyor; bu, çalıştırma başına {{max}} sınırını aşıyor. Bir grubun seçimini kaldırın veya çalıştırmayı bölün.",
-      "submitting": "{{count}} gruba gönderiliyor...",
+      "submitting_one": "{{count}} gruba gönderiliyor...",
+      "submitting_other": "{{count}} gruba gönderiliyor...",
       "warningsTitle": "Sunucudan notlar",
-      "confirmDescription": "“{{name}}” betiğini {{groups}} cihaz grubunda {{runAs}} olarak çalıştırın. Betikler sıraya alınır ve hemen çalışmaya başlar.",
-      "confirmDescriptionOffline": "“{{name}}” betiğini {{groups}} cihaz grubunda {{runAs}} olarak çalıştırın. Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, {{offline}} çevrimdışı cihaz tekrar çevrimiçi olduğunda çalışır.",
-      "confirmDescriptionUnknown": "“{{name}}” betiğini {{groups}} cihaz grubunda {{runAs}} olarak çalıştırın. Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, çevrimdışı cihazlar tekrar çevrimiçi olduğunda çalışır.",
-      "confirmMembers": "Şu anda bu gruplarda {{count}} benzersiz cihaz var; üyelik onayladığınızda yeniden okunur.",
+      "question_one": "“{{name}}” betiğini {{count}} cihaz grubunda {{runAs}} olarak çalıştırın.",
+      "question_other": "“{{name}}” betiğini {{count}} cihaz grubunda {{runAs}} olarak çalıştırın.",
+      "confirmMembers_one": "Şu anda bu gruplarda {{count}} benzersiz cihaz var; üyelik onayladığınızda yeniden okunur.",
+      "confirmMembers_other": "Şu anda bu gruplarda {{count}} benzersiz cihaz var; üyelik onayladığınızda yeniden okunur.",
       "confirmMembersUnknown": "Cihaz sayısı henüz bilinmiyor; üyelik onayladığınızda okunur.",
+      "notReadAgain": "Seçilen gruplar yeniden okunamadı ve değişmiş olabilir. Betiğin hangi cihazlarda çalışacağına sunucu karar verir.",
       "errors": {
         "selectGroup": "Lütfen en az bir cihaz grubu seçin",
         "tooManyTargets": "Bu gruplar {{count}} cihaza karşılık geliyor; bu, çalıştırma başına {{max}} sınırını aşıyor. Bir grubun seçimini kaldırın veya çalıştırmayı bölün.",
         "perGroup": "Grup başına cihazlar: {{groups}}.",
-        "groupNotFound": "Seçilen {{count}} grup artık mevcut değil veya erişilemiyor. Listeyi yeniden yükleyip tekrar deneyin.",
+        "groupNotFound_one": "Seçilen {{count}} grup artık mevcut değil veya erişilemiyor. Seçilen grupları kontrol edip tekrar deneyin.",
+        "groupNotFound_other": "Seçilen {{count}} grup artık mevcut değil veya erişilemiyor. Seçilen grupları kontrol edip tekrar deneyin.",
+        "takenOut_one": "Bu grup artık yok veya ona erişiminiz yok: {{groups}}. Seçiminizden çıkarıldı.",
+        "takenOut_other": "Bu gruplar artık yok veya onlara erişiminiz yok: {{groups}}. Seçiminizden çıkarıldılar.",
         "noTargets": "Seçilen gruplar bu çalıştırmanın hedefleyebileceği hiçbir cihaz içermiyor; hiçbir şey çalıştırılmadı.",
         "partnerGroupNeedsAllOrgs": "İş ortağı çapındaki bir cihaz grubunda komut dosyası çalıştırmak için iş ortağının tüm kuruluşlarına erişiminiz olmalıdır.",
         "partnerGroupNotForThisRun": "İş ortağı çapındaki cihaz grupları bu çalıştırmada kullanılamaz."
-      }
+      },
+      "otherOrganizations": "Diğer kuruluşlar",
+      "unknownGroup": "Bilinmeyen cihaz grubu",
+      "andMore_one": "ve {{count}} tane daha",
+      "andMore_other": "ve {{count}} tane daha",
+      "showFewer": "Daha az göster"
     },
     "overDeviceCap": "{{count}} cihaz seçildi; bu, çalıştırma başına {{max}} sınırını aşıyor. Bazı cihazların seçimini kaldırın veya çalıştırmayı bölün."
   },
@@ -986,14 +987,17 @@
     "editor": {
       "loadError": "Kod düzenleyici yüklenemedi. Sayfayı yenilemeyi deneyin.",
       "refreshPage": "Sayfayı yenile",
+      "leaveHint": "Düzenleyicide Tab girinti ekler. Tab ile düzenleyiciden çıkmak için {{shortcut}} tuşlarına basın, yeniden girinti eklemek için bir kez daha basın.",
       "loading": "Düzenleyici yükleniyor..."
     },
     "unsavedConfirm": "Kaydedilmemiş değişiklikleriniz var. Bu sayfadan ayrılmak mı istiyorsunuz?",
     "actions": {
       "saveScript": "Komut dosyasını kaydet",
       "removeParameter": "Parametreyi kaldır",
+      "removeParameterNamed": "Parametreyi kaldır: {{name}}",
       "addParameter": "Parametre ekle",
       "removeMapping": "Eşlemeyi kaldır",
+      "removeMappingNamed": "Eşlemeyi kaldır: çıkış kodu {{code}}",
       "addExitCode": "Çıkış kodunu ekleyin"
     },
     "availability": {
@@ -1004,6 +1008,10 @@
       "selectOrganization": "Bir kuruluş seçin",
       "requiresFullPartnerAccess": "Tam iş ortağı kuruluş erişimi gerektirir. Tüm kuruluşlara erişimi olan bir iş ortağı yöneticisine sorun.",
       "partnerWideReadOnly": "Bu komut dosyası tüm kuruluşlarınız için geçerlidir. Düzenlemek için tam iş ortağı kuruluşu erişimi gerekir."
+    },
+    "readOnly": {
+      "noWrite": "Yalnızca görüntüleme. Burada değişiklik yapmak için komut dosyalarını düzenleme izniniz olmalıdır.",
+      "provider": "Yalnızca görüntüleme. Hizmet sağlayıcınız bu komut dosyasını kuruluşunuzla paylaşıyor; bu nedenle onu yalnızca hizmet sağlayıcınız değiştirebilir."
     },
     "fields": {
       "name": "Komut dosyası adı",
@@ -1047,14 +1055,15 @@
       "exitCodeSeverity": "Çıkış Kodu Önem Derecesi"
     },
     "ai": {
-      "toggleTitle": "Breeze AI'ı Aç/Kapat (⌘⇧I)",
+      "toggleTitle": "Breeze AI'ı Aç/Kapat ({{shortcut}})",
       "button": "Breeze AI"
     },
     "parameters": {
       "emptyPrefix": "Henüz parametre yok. Parametreler, kullanıcıların çalışma zamanında değerler sağlamasına olanak tanır; komut dosyanızda bunlara şu şekilde başvurun:",
       "emptyMiddle": "(PowerShell/Bash) veya",
       "emptySuffix": "(Python).",
-      "sourceAriaLabel": "{{index}} parametresinin kaynağı"
+      "sourceAriaLabel": "{{index}} parametresinin kaynağı",
+      "rowLabel": "Parametre {{index}}"
     },
     "parameterBinding": {
       "variableLabel": "Değişken anahtarı",
@@ -1095,7 +1104,7 @@
       "emptyPrefix": "Çıkış kodlarını uyarı önem derecelerine eşleyin. Gözetimsiz bir çalıştırma (zamanlanmış, otomasyon, ilke veya uyarı tetiklemeli) bu kodlardan birini döndürdüğünde, yapılandırılan önem derecesinde bir uyarı oluşturulur; el ile çalıştırmalar hiçbir zaman uyarı oluşturmaz. Daha sonra başarıyla biten bir çalıştırma uyarıyı çözer. Bir kodu bilgi amaçlı işaretlemek için",
       "suppressAlert": "Uyarıyı bastır",
       "emptySuffix": "seçeneğini seçin (uyarı oluşturulmaz). Listelemediğiniz sıfır dışı bir kod, listelenen en yakın düşük kodun önem derecesini veya orta derecesini kullanır.",
-      "suppressHint": "Uyarıyı gizle — çıkış kodu bilgi amaçlı olarak değerlendirilir, herhangi bir olay ortaya çıkmaz."
+      "suppressHint": "Uyarıyı bastır — çıkış kodu bilgi amaçlı olarak değerlendirilir, herhangi bir olay ortaya çıkmaz."
     },
     "keyboardSave": "{{shortcut}} kaydetmek için",
     "savedWithMore": "Kaydedildi. Kaydetme sırasında yaptığınız değişiklikler henüz kaydedilmedi.",
@@ -1121,9 +1130,9 @@
     },
     "parameterTypes": {
       "string": "Metin",
-      "number": "Numara",
+      "number": "Sayı",
       "boolean": "Boolean",
-      "select": "Seç"
+      "select": "Seçim"
     },
     "severity": {
       "critical": "Kritik",
@@ -1164,7 +1173,7 @@
     "category": "Komut dosyası ayrıntıları",
     "search": "Komut dosyalarında ara",
     "builtIn": "Yerleşik komut dosyaları",
-    "unknownOrganization": "Bilinmeyen organizasyon",
+    "unknownOrganization": "Bilinmeyen kuruluş",
     "includesNeverRun": "Hiç çalıştırılmamış komut dosyalarını içerir",
     "orNever": "{{condition}} veya hiçbir zaman",
     "wholeMonths": "Aylar için yalnızca tam sayılar kullanılabilir",
@@ -1179,8 +1188,7 @@
       "daysAgo": "{{count}}d önce"
     },
     "filters": {
-      "allCategories": "Tüm Kategoriler",
-      "allLanguages": "Tüm Diller"
+      "allCategories": "Tüm Kategoriler"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1204,8 +1212,6 @@
     },
     "bulk": {
       "changeCategory": "Kategoriyi değiştir",
-      "deleteTitle": "Komut dosyalarını sil",
-      "deleteMessage": "Seçili komut dosyaları ({{formatted}}) silinsin mi? Silinemeyen komut dosyaları atlanır ve sonradan belirtilir.",
       "categoryTitle": "Kategoriyi değiştir",
       "categoryMessage": "Seçili komut dosyalarının ({{formatted}}) kategorisini belirleyin.",
       "categoryPlaceholder": "Bir kategori seçin veya yazın",
@@ -1236,61 +1242,6 @@
       "deviceCustomField": "{{key}} cihaz özel alanından otomatik sağlanır",
       "builtin": "{{key}} değerinden otomatik sağlanır",
       "tenantSecret": "{{key}} gizli değişkeninden ortam değişkeni olarak güvenli biçimde sağlanır"
-    }
-  },
-  "scriptTagManager": {
-    "errors": {
-      "fetch": "Komut dosyaları getirilemedi",
-      "generic": "Bir hata oluştu",
-      "add": "Etiket eklenemedi",
-      "delete": "Etiket silinemedi",
-      "assign": "Etiketler atanamadı"
-    },
-    "loading": "Etiketler yükleniyor...",
-    "title": "Komut Dosyası Etiketleri\n__BREEZE_TOKEN_1__ komut dosyalarında ",
-    "summary": "{{scriptCount}} betikte {{tagCount}} etiket",
-    "description": "Yeniden kullanılabilir etiketleri yönetin",
-    "sections": {
-      "allTags": "Tüm Etiketler",
-      "addNew": "Yeni Etiket Ekle",
-      "bulkAssign": "Etiketleri Toplu Ata"
-    },
-    "empty": {
-      "tags": "Etiket bulunamadı. Aşağıda bir tane oluşturun.",
-      "scripts": "Komut dosyası bulunamadı."
-    },
-    "usedOn": "{{count}} komut dosyalarında kullanılır",
-    "actions": {
-      "deleteTag": "Etiketi sil",
-      "applyTags": "Seçili komut dosyalarına etiket uygulama"
-    },
-    "placeholders": {
-      "tagName": "Etiket adı"
-    },
-    "bulkDescription": "Komut dosyalarını seçin, ardından uygulanacak etiketleri seçin.",
-    "deleteDialog": {
-      "title": "Etiketi Sil",
-      "message": "\"{{name}}\" etiketi silinsin mi? Tüm komut dosyalarından kaldırılır."
-    }
-  },
-  "scriptTemplateGallery": {
-    "errors": {
-      "fetch": "Şablonlar getirilemedi",
-      "load": "Şablonlar yüklenemedi"
-    },
-    "title": "Şablon Galerisi",
-    "description": "Yeniden kullanılabilir komut dosyası şablonlarına göz atın.",
-    "searchPlaceholder": "Arama şablonları",
-    "languages": {
-      "powershell": "PowerShell",
-      "bash": "Bash",
-      "python": "Python",
-      "cmd": "CMD"
-    },
-    "empty": "Kriterlerinizle eşleşen şablon bulunamadı.",
-    "downloadCount": "{{count}} indirmeler",
-    "actions": {
-      "useTemplate": "Şablonu Kullan"
     }
   },
   "scriptVersionHistory": {
@@ -1328,9 +1279,6 @@
       "linkForbidden": "Bu bağlantının gerektirdiği izne sahip değilsiniz."
     },
     "toast": {
-      "deleting": "\"{{name}}\" siliniyor...",
-      "deleteCancelled": "Komut dosyasının silinmesi iptal edildi",
-      "deleteTooLate": "Geri almak için çok geç: “{{name}}” zaten siliniyor",
       "deleted": "\"{{name}}\" silindi"
     },
     "loading": "Komut dosyaları yükleniyor...",
@@ -1344,12 +1292,27 @@
     },
     "empty": {
       "title": "Henüz komut dosyası yok",
-      "description": "Filonuzdaki görevleri otomatikleştirmek için ilk komut dosyanızı oluşturun."
+      "description": "Kütüphaneden hazır bir komut dosyası içe aktarın veya kendinizinkini yazın.",
+      "askAdmin": "Bir yöneticiden eklemesini isteyin."
     },
-    "deleteDialog": {
-      "title": "Komut Dosyasını Sil",
-      "confirmPrefix": "Silmek istediğinizden emin misiniz?",
-      "confirmSuffix": "Bu işlem geri alınamaz."
+    "deletion": {
+      "title_one": "Komut dosyasını sil",
+      "title_other": "{{formatted}} komut dosyasını sil",
+      "question_one": "“{{name}}” silinsin mi?",
+      "question_other": "Bu {{formatted}} komut dosyası silinsin mi?",
+      "consequence_one": "Onu kullanan işler ve akışlar artık çalıştıramaz. Onayladıktan sonra 20 saniye boyunca geri alabilirsiniz.",
+      "consequence_other": "Onları kullanan işler ve akışlar artık çalıştıramaz. Onayladıktan sonra 20 saniye boyunca geri alabilirsiniz.",
+      "skipped": "Silinemeyen komut dosyaları atlanır ve ardından adlarıyla bildirilir.",
+      "waiting_one": "“{{name}}” siliniyor…",
+      "waiting_other": "{{formatted}} komut dosyası siliniyor…",
+      "undone_one": "“{{name}}” silinmedi.",
+      "undone_other": "{{formatted}} komut dosyası silinmedi.",
+      "tooLate_one": "Geri almak için çok geç: “{{name}}” zaten siliniyor.",
+      "tooLate_other": "Geri almak için çok geç: {{formatted}} komut dosyası zaten siliniyor."
+    },
+    "copy": {
+      "target": "Kopyalama hedefi",
+      "message": "Kopya tek bir kuruluşa ait olur. Hangisi olacağını seçin."
     },
     "library": {
       "target": "İçe aktarma hedefi",
@@ -1374,6 +1337,9 @@
     "exportTitle": "Komut dosyası paketini dışa aktar",
     "exportDescription": "Taşınabilir bir JSON paketi olarak indirilecek komut dosyalarını seçin.",
     "exportSelected": "Dışa aktarma {{count}} seçildi",
+    "exportSearch": "Komut dosyası ara",
+    "exportChosen": "{{total}} komut dosyasından {{chosen}} tanesi seçildi. Bir paket en fazla {{max}} komut dosyası içerir.",
+    "exportObjects": "komut dosyaları",
     "exportEmpty": "Dışa aktarılacak komut dosyası yok.",
     "incomplete": "Bu liste eksik: {{shown}} komut dosyası gösteriyor ve daha fazlası var. “Tümünü seç” yalnızca gösterilen komut dosyalarını alır.",
     "loadFailed": "Komut dosyaları yüklenemedi",
@@ -1469,11 +1435,94 @@
     "approvedBy": "Onaylayan",
     "evidenceErased": "İnceleme kanıtı silindi"
   },
+  "scriptPatterns": {
+    "name": {
+      "delete_root": "Kök dizinin özyinelemeli silinmesi",
+      "delete_root_wildcard": "Kök dizindeki tüm içeriğin özyinelemeli silinmesi",
+      "delete_system_directory": "Bir sistem dizininin özyinelemeli silinmesi",
+      "make_filesystem": "Dosya sistemi biçimlendirme komutu",
+      "disk_write": "Blok aygıtına doğrudan yazma",
+      "redirect_to_disk": "Çıktının blok aygıtına yönlendirilmesi",
+      "chmod_root": "Kök dizinde tehlikeli özyinelemeli chmod",
+      "chown_root": "Kök dizinde tehlikeli özyinelemeli chown",
+      "fork_bomb": "Fork bombası deseni",
+      "passwd_destroy": "passwd dosyasını yok etme girişimi",
+      "shadow_modify": "shadow dosyasını değiştirme girişimi",
+      "windows_format": "Disk biçimlendirme komutu",
+      "windows_file_delete": "Windows sistem dosyalarının silinmesi",
+      "windows_directory_delete": "Windows dizininin silinmesi",
+      "program_files_delete": "\"Program Files\" klasörünün silinmesi",
+      "windows_attributes": "Windows dosya özniteliklerinin değiştirilmesi",
+      "powershell_windows_delete": "PowerShell ile Windows’un silinmesi",
+      "powershell_root_delete": "PowerShell ile kök dizinin silinmesi",
+      "powershell_format_volume": "PowerShell ile birim biçimlendirme",
+      "powershell_clear_disk": "PowerShell ile disk temizleme",
+      "powershell_initialize_disk": "PowerShell ile disk başlatma",
+      "curl_pipe_bash": "curl ile uzaktan kod çalıştırma",
+      "wget_pipe_bash": "wget ile uzaktan kod çalıştırma",
+      "curl_pipe_sh": "curl ile uzaktan kod çalıştırma",
+      "wget_pipe_sh": "wget ile uzaktan kod çalıştırma",
+      "powershell_remote_execution": "PowerShell ile uzaktan kod çalıştırma",
+      "powershell_download_cradle": "PowerShell ile indirip çalıştırma (download cradle)",
+      "powershell_download_string": "PowerShell ile dize indirme",
+      "credential_dumping_tool": "Kimlik bilgisi dökme aracı",
+      "credential_extraction": "Kimlik bilgilerinin ele geçirilmesi",
+      "lsa_secrets": "LSA dökümü",
+      "powershell_credential_prompt": "PowerShell ile kimlik bilgisi isteme",
+      "powershell_secure_string": "PowerShell SecureString (meşru olabilir)",
+      "scheduled_task_create": "Zamanlanmış görev oluşturma",
+      "at_job_create": "at işi oluşturma",
+      "crontab_modify": "crontab değişikliği",
+      "powershell_scheduled_task": "PowerShell ile zamanlanmış görev",
+      "powershell_service_create": "PowerShell ile hizmet oluşturma",
+      "setuid": "setuid üzerinde değişiklik",
+      "setgid": "setgid üzerinde değişiklik",
+      "setuid_setgid_chmod": "setuid/setgid içeren chmod",
+      "hklm_add": "HKLM altında kayıt defteri değişikliği",
+      "powershell_hklm_set": "PowerShell ile HKLM değişikliği",
+      "powershell_hklm_new": "PowerShell ile HKLM özelliği oluşturma",
+      "sudoers_edit": "sudoers değişikliği",
+      "sudoers_access": "sudoers dosyasına erişim",
+      "password_remove": "Parolanın kaldırılması",
+      "sudo_group_modify": "sudo grubunda değişiklik",
+      "windows_admin_group": "Windows yöneticiler grubunda değişiklik"
+    },
+    "explanation": {
+      "curl_pipe_bash": "curl ile uzak bir komut dosyası indirir ve doğrudan bir kabuğa aktarır. Uzak sunucu çalışma anında ne gönderirse bu komut dosyasının ayrıcalıklarıyla çalıştırılır.",
+      "wget_pipe_bash": "wget ile uzak bir komut dosyası indirir ve doğrudan bir kabuğa aktarır. Uzak sunucu çalışma anında ne gönderirse bu komut dosyasının ayrıcalıklarıyla çalıştırılır.",
+      "curl_pipe_sh": "curl ile uzak bir komut dosyası indirir ve doğrudan bir kabuğa aktarır. Uzak sunucu çalışma anında ne gönderirse bu komut dosyasının ayrıcalıklarıyla çalıştırılır.",
+      "wget_pipe_sh": "wget ile uzak bir komut dosyası indirir ve doğrudan bir kabuğa aktarır. Uzak sunucu çalışma anında ne gönderirse bu komut dosyasının ayrıcalıklarıyla çalıştırılır.",
+      "powershell_remote_execution": "Uzak içeriği alır ve PowerShell olarak değerlendirir. Çalışan kod burada incelenen değil, uzak ana bilgisayarın çalışma anında döndürdüğü koddur.",
+      "powershell_download_cradle": "PowerShell’in klasik indir ve çalıştır yöntemi. Yükleyicilerde meşrudur, ancak bu komut dosyasında görünmeyen bir kodu çalıştırır.",
+      "powershell_download_string": "Uzak bir URL’den dize alır; bu genellikle indir ve çalıştır zincirinin ilk adımıdır.",
+      "credential_dumping_tool": "Bilinen bir kimlik bilgisi dökme aracına başvuruyor. Yalnızca bilinçli ve yetkili bir güvenlik tatbikatı için onaylayın: bellekten parolaları ve karmaları çıkarır.",
+      "credential_extraction": "Bilinen bir kimlik bilgisi ele geçirme tekniğine başvuruyor. Yalnızca bilinçli ve yetkili bir güvenlik tatbikatı için onaylayın.",
+      "lsa_secrets": "Önbelleğe alınmış kimlik bilgilerini ve hizmet hesabı parolalarını tutan Windows LSA gizli veri deposunun dökümünü alır.",
+      "powershell_credential_prompt": "Kimlik bilgisi ister. Aracının gözetimsiz çalıştırmasında yanıt verecek kimse olmadığından komut dosyası genellikle zaman aşımına kadar takılı kalır.",
+      "powershell_secure_string": "Genellikle komut dosyasına yazılmış düz metin bir paroladan SecureString oluşturur. Komut dosyası gövdesine kimlik bilgisi yazmak yerine gizli bir parametre kullanın.",
+      "scheduled_task_create": "Bu komut dosyası bittikten sonra da çalışmaya devam eden ve yeniden başlatmalardan etkilenmeyen bir Windows zamanlanmış görevi oluşturur.",
+      "at_job_create": "Bir işi daha sonra çalışacak şekilde zamanlar. Saat içeren sıradan metinlerle de eşleştiğinden bazı zararsız komut dosyalarında da görünür.",
+      "crontab_modify": "Bir crontab’ı okur veya düzenler. Düzenleme, bu komut dosyası bittikten sonra da çalışmaya devam eden işler ekler.",
+      "powershell_scheduled_task": "Bu komut dosyası bittikten sonra da çalışmaya devam eden ve yeniden başlatmalardan etkilenmeyen bir Windows zamanlanmış görevi kaydeder.",
+      "powershell_service_create": "SYSTEM olarak çalışan ve açılışta otomatik başlayan bir Windows hizmeti oluşturur.",
+      "setuid": "Bir programın çağıran kişi olarak değil, sahibi olarak çalışmasını sağlayan setuid bitini değiştirir.",
+      "setgid": "Bir programın çağıran kişinin grubuyla değil, kendi grubuyla çalışmasını sağlayan setgid bitini değiştirir.",
+      "setuid_setgid_chmod": "setuid/setgid biti ayarlanmış bir chmod kipi. Bazı sıradan dört basamaklı kiplerle de eşleştiğinden zararsız komut dosyalarında da görünür.",
+      "hklm_add": "Makine genelinde geçerli bir kayıt defteri değeri yazar. Olağan yapılandırma yönetimidir; komut dosyasının HKLM’yi değiştirmesi amaçlanıyorsa onaylayın.",
+      "powershell_hklm_set": "Makine genelinde geçerli bir kayıt defteri değeri ayarlar. Olağan yapılandırma yönetimidir; komut dosyasının HKLM’yi değiştirmesi amaçlanıyorsa onaylayın.",
+      "powershell_hklm_new": "Makine genelinde geçerli bir kayıt defteri değeri oluşturur. Olağan yapılandırma yönetimidir; komut dosyasının HKLM’yi değiştirmesi amaçlanıyorsa onaylayın.",
+      "sudoers_edit": "Cihazda kimlerin root olarak işlem yapabileceğini belirleyen sudoers dosyasını düzenler.",
+      "sudoers_access": "Cihazda kimlerin root olarak işlem yapabileceğini belirleyen sudoers dosyasını okur veya yazar.",
+      "password_remove": "Yerel bir hesabın parolasını kaldırır; hesap parolasız oturum açabilir hale gelir.",
+      "sudo_group_modify": "Bir hesabı sudo grubuna ekleyerek cihazda root yetkisi verir.",
+      "windows_admin_group": "Yerel Yöneticiler grubunu okur veya değiştirir. Değişiklik, cihazda yerel yönetici yetkisi verir veya kaldırır."
+    }
+  },
   "scriptProposalDetail": {
     "loadError": "Bu öneri yüklenemedi.",
     "object": "komut dosyası önerisi",
     "pageName": "Komut dosyası önerisi",
-    "evidenceErased": "Bu önerinin inceleme kanıtları silindi (kaynak organizasyon birleştirildi veya veri saklama süresi doldu). Bu öneriden doğan komut dosyası çalıştırması cihaz geçmişinde görünmeye devam ediyor.",
+    "evidenceErased": "Bu önerinin inceleme kanıtları silindi (kaynak kuruluş birleştirildi veya veri saklama süresi doldu). Bu öneriden doğan komut dosyası çalıştırması cihaz geçmişinde görünmeye devam ediyor.",
     "riskTierLabel": "Risk düzeyi",
     "reviewSummaryLabel": "İnceleme özeti",
     "savedScript": "Kitaplığa kaydedildi",
@@ -1494,11 +1543,7 @@
     "noDevices": "Görebildiğiniz hedef cihaz yok.",
     "visibleDevicesOnly": "Burada ve Çalıştırmalar bölümünde yalnızca görebildiğiniz hedef cihazlar listelenir. Başka cihazlar da olabilir.",
     "deviceUnnamed": "Adı olmayan cihaz",
-    "riskLow": "Düşük",
-    "riskMedium": "Orta",
-    "riskHigh": "Yüksek",
-    "riskCritical": "Kritik",
-    "reviewInApprovals": "Onaylar’da incele",
+    "reviewInApprovals": "Eylem Onayları’nda incele",
     "status": {
       "proposed": "İnceleme bekliyor",
       "scan_rejected": "Güvenlik taramasında reddedildi",

@@ -11,6 +11,7 @@ const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
 import TicketQuickTimeEntry from './TicketQuickTimeEntry';
+import { UnsavedFormsContext } from '../settings/unsavedForms';
 import { resetWorkTypeCache } from '../shared/WorkTypeSelect';
 import { localDayOf, timesheetDayOf } from '../time/timeEntryDay';
 import { BILLING_CHANGED_EVENT } from '../../lib/timerActions';
@@ -476,5 +477,106 @@ describe('Log time with a choice of ticket (/timesheet F2)', () => {
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(sent()).toMatchObject({ ticketId: 'tk-8' });
     expect(sent()).not.toHaveProperty('hourlyRate');
+  });
+});
+
+describe('Log time: what was typed', () => {
+  const told: boolean[] = [];
+  const register = (_id: string, dirty: boolean) => { told.push(dirty); };
+  const typed = () => told.at(-1);
+  const show = (props: Partial<Parameters<typeof TicketQuickTimeEntry>[0]> = {}) => render(
+    <UnsavedFormsContext.Provider value={register}>
+      <TicketQuickTimeEntry ticketId="tk-1" defaults={defaults} onLogged={vi.fn()} {...props} />
+    </UnsavedFormsContext.Provider>,
+  );
+  beforeEach(() => { told.length = 0; });
+
+  it('is nothing in a form as it opens, with the day, ticket, rate and billable filled in', () => {
+    show();
+    expect(value('rate')).toBe('100.00');
+    expect(typed()).toBe(false);
+  });
+
+  it.each([
+    ['the minutes', 'minutes', '45', ''],
+    ['the description', 'description', 'patched', ''],
+    ['another day', 'day', daysAgo(2), daysAgo(0)],
+    ['another rate', 'rate', '120', '100.00'],
+  ])('is %s, and no longer once it is as it was', (_what, field, next, before) => {
+    show();
+    type(field, next);
+    expect(typed()).toBe(true);
+    type(field, before);
+    expect(typed()).toBe(false);
+  });
+
+  it('is a chosen start on an earlier day', () => {
+    show();
+    type('day', daysAgo(2));
+    type('start', '07:15');
+    expect(typed()).toBe(true);
+    // Today has no start to choose, so it goes with the day.
+    type('day', daysAgo(0));
+    expect(typed()).toBe(false);
+  });
+
+  it('is a changed billable flag', () => {
+    show();
+    fireEvent.click(screen.getByTestId(`${P}-billable`));
+    expect(typed()).toBe(true);
+    fireEvent.click(screen.getByTestId(`${P}-billable`));
+    expect(typed()).toBe(false);
+  });
+
+  it('is a search for a ticket, until it is emptied or the chosen ticket is taken back', async () => {
+    show({ ticketId: undefined, chooseTicket: true });
+    const search = (text: string) => fireEvent.change(screen.getByTestId(`${P}-ticket-search`), { target: { value: text } });
+    search('printer');
+    expect(typed()).toBe(true);
+    search('');
+    expect(typed()).toBe(false);
+    search('printer');
+    fireEvent.click(await screen.findByTestId(`${P}-ticket-result-tk-7`));
+    fireEvent.click(screen.getByTestId(`${P}-ticket-change`));
+    expect(value('ticket-search')).toBe('');
+    expect(typed()).toBe(false);
+  });
+
+  it('is a ticket the person chose', async () => {
+    show({ ticketId: undefined, chooseTicket: true });
+    fireEvent.change(screen.getByTestId(`${P}-ticket-search`), { target: { value: 'printer' } });
+    fireEvent.click(await screen.findByTestId(`${P}-ticket-result-tk-7`));
+    expect(typed()).toBe(true);
+  });
+
+  it('is nothing any more once the entry is saved', async () => {
+    const onLogged = vi.fn();
+    show({ onLogged });
+    type('minutes', '45');
+    save();
+    await waitFor(() => expect(onLogged).toHaveBeenCalled());
+    await waitFor(() => expect(typed()).toBe(false));
+  });
+});
+
+describe('Log time that waits for the approval of the customer', () => {
+  const HELD = "It waits for the customer's approval before it can be invoiced.";
+  const log = async (hold: unknown, savedMessage?: () => string) => {
+    post = async (init) => json({ data: { id: 'te-1', startedAt: JSON.parse(init.body as string).startedAt, ...(hold === undefined ? {} : { approvalHold: hold }) } }, 201);
+    render(<TicketQuickTimeEntry ticketId="tk-1" defaults={defaults} onLogged={vi.fn()} savedMessage={savedMessage} />);
+    type('minutes', '45');
+    save();
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    return (showToast.mock.calls.at(-1)![0] as { message: string }).message;
+  };
+
+  it('says so', async () => {
+    expect(await log({ requestId: 'r-1', trigger: 'budget' })).toBe(`Time logged. ${HELD}`);
+  });
+  it('says so behind the message of the host, too', async () => {
+    expect(await log({ requestId: 'r-1', trigger: 'budget' }, () => 'It is under Monday.')).toBe(`It is under Monday. ${HELD}`);
+  });
+  it.each([['not held', null], ['an older API', undefined]])('says what it said before: %s', async (_name, hold) => {
+    expect(await log(hold)).toBe('Time logged');
   });
 });

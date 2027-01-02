@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import '@/lib/i18n';
+import { applyLocale } from '@/lib/i18n';
+import type { SupportedLocale } from '@breeze/shared';
 import { encodeAlertsHash, parseAlertsHash } from '../alerts/alertsHash';
 import { statusOrder } from '../alerts/alertConfig';
 import { parseListHash } from '../configurationPolicies/policyListQuery';
@@ -12,6 +13,7 @@ import { parseListHash } from '../configurationPolicies/policyListQuery';
 const h = vi.hoisted(() => ({
   permissions: [] as Array<{ resource: string; action: string }>,
   askOnPickedTab: vi.fn(),
+  setPageContext: vi.fn(),
   refused: null as RegExp | null,
 }));
 vi.mock('../../stores/auth', () => ({
@@ -21,7 +23,7 @@ vi.mock('../../stores/auth', () => ({
     const path = url.split('?')[0];
     const body =
       path === '/alerts/summary' ? { total: 9, bySeverity: { critical: 2, high: 1 }, byStatus: { active: 4, resolved: 5 } }
-      : path === '/deployments' ? { data: [], total: 5, byStatus: { failed: 1 } }
+      : path === '/deployments' ? { data: [], total: 5, byStatus: { failed: 1, running: 1, installing: 1 } }
       : path === '/patches/compliance' ? { data: { summary: { pending: 6, installed: 3, failed: 2 } } }
       : { data: [], total: 7 };
     return new Response(JSON.stringify(body), { status: 200 });
@@ -34,7 +36,7 @@ vi.mock('@/hooks/useOrgScope', () => ({
   orgScopeKey: () => 'org:org-1',
 }));
 vi.mock('@/stores/aiStore', () => ({
-  useAiStore: { getState: () => ({ setPageContext: vi.fn(), askOnPickedTab: h.askOnPickedTab }) },
+  useAiStore: { getState: () => ({ setPageContext: h.setPageContext, askOnPickedTab: h.askOnPickedTab }) },
 }));
 vi.mock('./FindingsFeed', () => ({ default: () => <div>Findings</div> }));
 vi.mock('./FixPickerModal', () => ({ default: () => null }));
@@ -49,9 +51,11 @@ const chip = (id: string) => screen.getByTestId(`fleet-stat-${id}`);
 const linkIn = (id: string) => within(chip(id)).getByRole('link');
 
 beforeEach(() => {
-  h.permissions = [{ resource: 'devices', action: 'read' }];
+  // Everything that the figures count, and no AI.
+  h.permissions = ['devices', 'alerts', 'automations', 'reports'].map((resource) => ({ resource, action: 'read' }));
   h.refused = null;
   h.askOnPickedTab.mockClear();
+  h.setPageContext.mockClear();
 });
 
 describe('a figure opens the rows it counts, without the right to use AI', () => {
@@ -100,6 +104,12 @@ describe('a figure opens the rows it counts, without the right to use AI', () =>
     expect(screen.getByRole('link', { name: 'View devices with failed patches' })).toHaveAttribute('href', '/patches#compliance&status=failed');
   });
 
+  it('the deployments say that only the active ones are counted', async () => {
+    await show();
+    // 5 in all, of which 2 are under way.
+    expect(chip('deployments')).toHaveTextContent(/^2\s*Active deployments/);
+  });
+
   it('a figure that was refused opens nothing', async () => {
     h.refused = /^\/alerts/;
     await show();
@@ -116,5 +126,38 @@ describe('asking Breeze AI', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Alert overview' }));
     await waitFor(() => expect(h.askOnPickedTab).toHaveBeenCalledWith('Give me a summary of active alerts by severity'));
     expect(h.askOnPickedTab).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('asking Breeze AI in another language', () => {
+  afterEach(async () => { await act(() => applyLocale('en')); });
+
+  it('sends the question in the language that was applied after the page was drawn', async () => {
+    h.permissions = [{ resource: '*', action: '*' }];
+    await show();
+    await act(async () => { await applyLocale('de-DE'); });
+    fireEvent.click(screen.getByRole('button', { name: 'Alarmübersicht' }));
+    await waitFor(() => expect(h.askOnPickedTab).toHaveBeenCalledWith('Gib mir eine Übersicht über die aktiven Warnungen nach Schweregrad'));
+    expect(h.askOnPickedTab).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the mark above the chat (#14905)', () => {
+  afterEach(async () => { await act(() => applyLocale('en')); });
+
+  it.each<[SupportedLocale, string]>([['en', 'Findings'], ['de-DE', 'Befunde']])('has the title of the page in %s', async (locale, title) => {
+    await act(async () => { await applyLocale(locale); });
+    await show();
+    await waitFor(() => expect(h.setPageContext).toHaveBeenCalled());
+    expect(h.setPageContext.mock.calls.at(-1)![0]).toMatchObject({ label: title, data: { page: 'fleet' } });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title);
+  });
+
+  it('follows a language whose texts arrive after the figures', async () => {
+    await show();
+    await waitFor(() => expect(h.setPageContext.mock.calls.at(-1)?.[0]).toMatchObject({ label: 'Findings' }));
+    const { data } = h.setPageContext.mock.calls.at(-1)![0];
+    await act(async () => { await applyLocale('de-DE'); });
+    expect(h.setPageContext.mock.calls.at(-1)![0]).toMatchObject({ label: 'Befunde', data });
   });
 });

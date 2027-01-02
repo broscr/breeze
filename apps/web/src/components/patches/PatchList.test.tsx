@@ -978,3 +978,39 @@ describe('PatchList rows read like the filter and fit', () => {
     expect(desktop.getByRole('columnheader', { name: /^patch/i })).not.toHaveClass('w-full');
   });
 });
+
+describe('PatchList: the way to an installation', () => {
+  it('says the same true words in the row, on the card and in the bulk bar', async () => {
+    const onDeploy = vi.fn();
+    render(<List patches={[makePatch({ approvalStatus: 'approved' })]} onDeploy={onDeploy} />);
+    const name = 'Choose devices to patch';
+    expect(within(screen.getByTestId('responsive-table-desktop')).getByRole('button', { name })).toBeInTheDocument();
+    expect(within(screen.getByTestId('responsive-table-cards')).getByRole('button', { name })).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Select Example Patch' })[0]!);
+    expect(screen.getByTestId('patch-bulk-deploy')).toHaveTextContent(/^Choose devices to patch$/);
+    expect(screen.queryByRole('button', { name: /deploy/i })).toBeNull();
+    fireEvent.click(screen.getByTestId('patch-bulk-deploy'));
+    await waitFor(() => expect(onDeploy).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('PatchList — the bar for a person who may not decide', () => {
+  it('leaves Approve and Decline to the keyboard, says why, and does nothing', () => {
+    const onBulkApprove = vi.fn();
+    const onBulkDecline = vi.fn();
+    const reason = 'Patches are decided for the whole MSP.';
+    render(<List patches={makePatches(2)} onBulkApprove={onBulkApprove} onBulkDecline={onBulkDecline} approvalDisabledReason={reason} />);
+    fireEvent.click(within(screen.getByTestId('responsive-table-desktop')).getByRole('button', { name: 'Select Patch 001' }));
+    for (const id of ['patch-bulk-approve', 'patch-bulk-decline']) {
+      const button = screen.getByTestId(id);
+      button.focus();
+      expect(button).toHaveFocus();
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      expect(button).toHaveAccessibleDescription(reason);
+      expect(button).toHaveClass('aria-disabled:cursor-not-allowed', 'aria-disabled:opacity-50', 'aria-disabled:active:transform-none');
+      fireEvent.click(button);
+    }
+    expect(onBulkApprove).not.toHaveBeenCalled();
+    expect(onBulkDecline).not.toHaveBeenCalled();
+  });
+});

@@ -25,10 +25,14 @@ export interface ListContext {
 export interface ListColumn<Row> {
   id: string; // stable; stored in preferences
   label: string; // i18n'd
+  /** What the column says, in a sentence: behind a help mark at its header, and under its name in the column chooser. */
+  hint?: string;
   cell: (row: Row) => ReactNode;
   sortKey?: string; // present only if the source can sort on it
   /** Set without `sortKey`: why the column cannot be sorted right now (shown on its header). */
   sortDisabledReason?: string;
+  /** Set without `sortKey`: the list has one order, and it is by this column. Its header says so and has no button. */
+  fixedOrder?: 'asc' | 'desc';
   defaultVisible?: boolean;
   locked?: boolean; // cannot be hidden
   available?: (ctx: ListContext) => boolean | { reason: string };
@@ -126,8 +130,8 @@ export type ListSource<Row, Q> =
       kind: 'static';
       /** Every row: the list sorts and pages them in the browser. */
       rows: Row[];
-      /** The page holds every row on purpose (its read has no pages): no warning in development for a long source. */
-      whole?: true;
+      /** True when the page holds every row on purpose (its read has no pages): no warning in development for a long source. */
+      whole?: boolean;
       /**
        * Whether a row is in the list for this state: its filter, search and
        * class. The list leaves the others out, counts and pages what is left,
@@ -139,7 +143,13 @@ export type ListSource<Row, Q> =
       loading?: boolean;
       /** The page's fetch failed: the list shows the error with Retry, which calls `onRetry`. */
       error?: ListLoadError | LoadError | null;
-      onRetry?(): void;
+      /**
+       * Reading `rows` again failed: they stay, and the list says above them that
+       * they may be old, with Retry. After a refusal it shows that in their place.
+       */
+      staleError?: ListLoadError | LoadError | null;
+      /** Return the read's promise, and the Retry above old rows takes no second press until it settles. */
+      onRetry?(): unknown;
     });
 
 /** The facts actions gate on, kept for a ticked row after its page is gone. */
@@ -195,7 +205,15 @@ export interface ObjectAction<Row, Q> {
   /** Why the action cannot run at all right now (the server refused this session); shown, disabled, on every surface. */
   blockedReason?: string;
   confirm?: 'destructive' | 'none';
-  run: (targets: ActionTargets<Q>) => Promise<void>;
+  /**
+   * `rows` are the rows of `targets`, as the list has them: the one of a row menu, or the ticked ones, also of
+   * other pages. Absent for "all matching", and from a caller that has ids only (a record's header).
+   */
+  run: (targets: ActionTargets<Q>, rows?: readonly Row[]) => Promise<void>;
+  /** The page a row's entry opens: it is a real link then, and `run` runs as it is followed. `opensPage` gives both. */
+  href?: (row: Row) => string;
+  /** What the entry does, one muted line under its name in the row menu. The reason stands there instead while it does not apply. */
+  hint?: (row: Row) => string | undefined;
   surfaces: Array<'row' | 'bulk' | 'record'>;
   primary?: boolean; // the inline row action: the first primary action visible for the row
 }

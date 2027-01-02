@@ -25,7 +25,9 @@ const {
   writeRouteAuditMock,
   selectMock,
   isMonitorAttachableToPolicyMock,
+  readMonitorCoverageMock,
 } = vi.hoisted(() => ({
+  readMonitorCoverageMock: vi.fn(),
   loadPolicyApplicationProvidersMock: vi.fn(async (): Promise<string[]> => []),
   hasPermMock: vi.fn<(resource: string, action: string) => boolean>(() => true),
   mfaOkMock: vi.fn(() => true),
@@ -108,6 +110,11 @@ vi.mock('../services/monitors/monitorCompiler', () => ({
 
 vi.mock('../services/monitors/monitorBatchResolver', () => ({
   resolveMonitorsForDevices: vi.fn(),
+}));
+
+// Proven against a real database in monitorCoverage.integration.test.ts.
+vi.mock('../services/monitors/monitorCoverage', () => ({
+  readMonitorCoverage: readMonitorCoverageMock,
 }));
 
 vi.mock('../services/monitors/ruleConversionService', () => ({
@@ -368,6 +375,48 @@ describe('GET /monitor-definitions/kinds', () => {
       overridableKeys: ['minHealth', 'includePredictiveFailure', 'consecutiveSnapshots'],
       defaultSeverity: 'high', agentDelivered: false,
     });
+  });
+});
+
+describe('GET /monitor-definitions/coverage', () => {
+  const SITE_ID = '99999999-9999-4999-8999-999999999999';
+
+  it('answers for each organization, with nothing more than the service says', async () => {
+    const rows = [{ orgId: ORG_ID, watched: 'yes' }, { orgId: OTHER_ORG_ID, watched: 'unknown' }];
+    readMonitorCoverageMock.mockResolvedValue(rows);
+    const res = await jsonRequest(buildApp({ scope: 'partner', orgId: null }), 'GET', '/coverage');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: rows });
+    // Not read as the id of a monitor.
+    expect(getMonitorDefinitionMock).not.toHaveBeenCalled();
+    expect(readMonitorCoverageMock).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: 'partner' }),
+      { orgId: undefined, siteId: undefined, recommendedOnly: false },
+    );
+  });
+
+  it('passes the organization, the site and the choice of monitors on', async () => {
+    readMonitorCoverageMock.mockResolvedValue([]);
+    const res = await jsonRequest(buildApp(), 'GET', `/coverage?orgId=${ORG_ID}&siteId=${SITE_ID}&monitors=recommended`);
+    expect(res.status).toBe(200);
+    expect(readMonitorCoverageMock.mock.calls[0]![1]).toEqual({ orgId: ORG_ID, siteId: SITE_ID, recommendedOnly: true });
+  });
+
+  it('refuses an organization the caller may not use, without a read', async () => {
+    const app = buildApp({ canAccessOrg: (id: string) => id === ORG_ID });
+    expect((await jsonRequest(app, 'GET', `/coverage?orgId=${OTHER_ORG_ID}`)).status).toBe(403);
+    expect(readMonitorCoverageMock).not.toHaveBeenCalled();
+  });
+
+  it('needs the permission to read alerts', async () => {
+    hasPermMock.mockImplementation((resource, action) => !(resource === 'alerts' && action === 'read'));
+    expect((await jsonRequest(buildApp(), 'GET', '/coverage')).status).toBe(403);
+    expect(readMonitorCoverageMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['?orgId=acme', '?siteId=main', '?monitors=some'])('answers 400 for %s', async (query) => {
+    expect((await jsonRequest(buildApp(), 'GET', `/coverage${query}`)).status).toBe(400);
+    expect(readMonitorCoverageMock).not.toHaveBeenCalled();
   });
 });
 
@@ -731,6 +780,12 @@ describe('POST /monitor-definitions/:id/attachments', () => {
     expect(assignPolicyMock).not.toHaveBeenCalled();
   });
 
+  it('needs a target', async () => {
+    const res = await jsonRequest(buildApp(), 'POST', `/${MONITOR_ID}/attachments`, { createPolicyFor: { level: 'organization' } });
+    expect(res.status).toBe(400);
+    expect(createConfigPolicyMock).not.toHaveBeenCalled();
+  });
+
   describe('createPolicyFor writes the entries of the policy routes (#15859)', () => {
     const SITE_ID = '99999999-9999-4999-8999-999999999999';
     const entries = () => writeRouteAuditMock.mock.calls.map(([, entry]) => entry);
@@ -1007,7 +1062,7 @@ describe('site scope on device-reading monitor routes', () => {
       const res = await jsonRequest(buildApp({ allowedSiteIds: [] }), 'GET', `/${MONITOR_ID}/devices`);
 
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ data: [] });
+      expect(await res.json()).toEqual({ data: [], hasMore: false });
       expect(selectMock).toHaveBeenCalledTimes(3); // the device query is never issued
       expect(resolveMonitorsForDevicesMock).not.toHaveBeenCalled();
     });
@@ -1033,6 +1088,18 @@ describe('site scope on device-reading monitor routes', () => {
       const body = (await res.json()) as { data: Array<{ deviceId: string }> };
       expect(body.data.map((d) => d.deviceId)).toEqual([DEVICE_IN_A, DEVICE_IN_B]);
       expect(dialect.sqlToQuery(wheres[0] as SQL).sql).not.toMatch(/"site_id"/);
+    });
+
+    it.each([
+      ['no policy attaches the monitor', [[]]],
+      ['the policies are assigned to nothing', [[{ configPolicyId: POLICY_ID }], [], []]],
+      ['the assignments reach no device by themselves', [[{ configPolicyId: POLICY_ID }], [], [{ level: 'unknown', targetId: ORG_ID }]]],
+    ] as const)('says that there are no more devices when %s', async (_when, answers) => {
+      getMonitorDefinitionMock.mockResolvedValue(monitorRow());
+      for (const rows of answers) selectMock.mockReturnValueOnce(selectChain(rows));
+      const res = await jsonRequest(buildApp(), 'GET', `/${MONITOR_ID}/devices`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ data: [], hasMore: false });
     });
 
     it('drops a device that raced a delete (resolver returns device_missing) from the listing, same as no match (#5677)', async () => {

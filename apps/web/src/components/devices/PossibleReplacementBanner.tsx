@@ -7,10 +7,12 @@ import RemoveDeviceDialog from './RemoveDeviceDialog';
 import ReattachDeviceDialog from './ReattachDeviceDialog';
 import { useReinstallCandidates } from './useReinstallCandidates';
 import type { ReattachCandidate, ReinstallCandidatesView } from '../../lib/deviceReattach';
+import { usePermissions } from '../../lib/permissions';
 import { useCanReattachDevice } from '../../lib/reattachCapability';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { useDeviceTimezone } from './deviceTimezone';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -72,10 +74,12 @@ export default function PossibleReplacementBanner({
   sourceOrgId,
 }: PossibleReplacementBannerProps) {
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
   const oldDeviceId = possibleReplacementOfDeviceId ?? null;
   // #8318: the reattach read runs only where the banner shows and the caller
   // named the source. A refused or failed read just leaves the action out.
   const reattach = useReinstallCandidates(oldDeviceId && sourceDeviceId ? sourceDeviceId : null);
+  const mayRemove = usePermissions().can('devices', 'delete');
   // Partner scope + devices:write + devices:delete, as the route requires.
   const canReattach = useCanReattachDevice();
   // The rows the dialog was opened with, held so the re-read after the
@@ -138,7 +142,8 @@ export default function PossibleReplacementBanner({
     oldDevice?.hostname ||
     t('possibleReplacementBanner.unknownDevice');
   const alreadyDecommissioned = oldDevice?.status === 'decommissioned';
-  const canDecommission = !unavailable && oldDevice != null && !alreadyDecommissioned;
+  // DELETE /devices/:id asks for devices:delete.
+  const canDecommission = mayRemove && !unavailable && oldDevice != null && !alreadyDecommissioned;
 
   // Reattach (#8318 §8 "Web"): the same-org case only. The flagged old record
   // must be one of the candidates this viewer is shown (partner users, in
@@ -206,9 +211,12 @@ export default function PossibleReplacementBanner({
         </p>
         <p
           data-testid="possible-replacement-message"
-          className="mt-1 text-sm text-muted-foreground"
+          className="mt-1 text-sm break-words text-muted-foreground"
         >
-          {t('possibleReplacementBanner.message', { hostname: label })}
+          {/* Only a person who may remove a device is asked to. */}
+          {mayRemove
+            ? t('possibleReplacementBanner.message', { hostname: label })
+            : t('possibleReplacementBanner.messageNoAction', { hostname: label })}
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <a
@@ -234,7 +242,7 @@ export default function PossibleReplacementBanner({
               type="button"
               data-testid="possible-replacement-reattach"
               onClick={() => setReattachTarget({ source: reattachView.source, candidate: reattachCandidate })}
-              className="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-sm font-medium text-primary hover:bg-primary/20"
+              className="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-sm font-medium text-primary-ink hover:bg-primary/20"
             >
               {t('possibleReplacementBanner.reattach')}
             </button>
@@ -259,8 +267,8 @@ export default function PossibleReplacementBanner({
         {reattachPending && (
           <p data-testid="possible-replacement-reattach-pending" className="mt-2 text-sm text-muted-foreground">
             {reattachPending.targetDeviceId === oldDeviceId
-              ? t('possibleReplacementBanner.reattachPending', { expiresAt: formatDateTime(reattachPending.expiresAt) })
-              : t('possibleReplacementBanner.reattachPendingOther', { expiresAt: formatDateTime(reattachPending.expiresAt) })}
+              ? t('possibleReplacementBanner.reattachPending', { expiresAt: formatDateTime(reattachPending.expiresAt, { timeZone: timezone }) })
+              : t('possibleReplacementBanner.reattachPendingOther', { expiresAt: formatDateTime(reattachPending.expiresAt, { timeZone: timezone }) })}
           </p>
         )}
         {reviewPending && (

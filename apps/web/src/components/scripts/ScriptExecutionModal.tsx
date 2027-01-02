@@ -7,6 +7,7 @@ import { formatNumber } from '@/lib/i18n/format';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { replaceUrl } from '@/lib/replaceUrl';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { showToast } from '../shared/Toast';
 import { Dialog, armGestureTailGuard, armTouchTailGuard } from '../shared/Dialog';
 import ProgressBar from '../shared/ProgressBar';
@@ -21,6 +22,7 @@ import ScriptParametersForm, { validateParameters as validateParamsHelper } from
 import { useRequestOrgId } from '../../hooks/useRequestOrgId';
 import { useDeviceOptions, type UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
+import { ChosenGroups } from './ChosenGroups';
 import GroupTargetPicker, { type GroupSelectionSummary } from './GroupTargetPicker';
 import { ScheduleButton } from './schedule/ScheduleButton';
 import { useScheduleScript, type ScheduleTarget } from './schedule/useScheduleScript';
@@ -28,6 +30,7 @@ import { launchRunContextFor, RunContextPermissionHint, useMayChooseRunContext }
 import {
   MAX_SCRIPT_RUN_TARGETS,
   describeScriptExecuteError,
+  goneGroupIds,
   type ScriptExecuteResult,
   type ScriptRunTarget,
 } from '../../lib/scriptExecute';
@@ -79,6 +82,11 @@ type ScriptExecutionModalProps = {
   // org switcher's (callers opened from a device page pass the device's org).
   orgId?: string;
 };
+
+/** How long a question that opens after a read takes no press: one made out of impatience must not answer it. */
+const QUESTION_HOLD_MS = 500;
+/** How long a press waits for the groups. Then it goes on with what is known, and the question says so. */
+const GROUP_READ_LIMIT_MS = 10_000;
 
 type ExecutionState = 'idle' | 'submitting' | 'admitted' | 'partially_admitted' | 'rejected' | 'transport_error';
 
@@ -161,14 +169,46 @@ export default function ScriptExecutionModal({
   const [targetMode, setTargetMode] = useState<'devices' | 'groups'>('devices');
   const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
   const [groupSummary, setGroupSummary] = useState<GroupSelectionSummary | null>(null);
+  /** Names stay known while the picker reads its list again: the question must not call a chosen group unknown. */
+  const seenGroups = useRef(new Map<string, GroupSelectionSummary['groups'][number]>());
+  const handleGroupSummary = useCallback((summary: GroupSelectionSummary) => {
+    for (const group of summary.groups) seenGroups.current.set(group.id, group);
+    setGroupSummary(summary);
+  }, []);
   const groupMode = targetMode === 'groups';
   const [errorMessage, setErrorMessage] = useState<string>();
+  /** Presses on Execute: the same reason twice is a new text, which is read again. */
+  const [presses, setPresses] = useState(0);
   const [showConfirm, setShowConfirm] = useState(false);
+  /** Counts the questions that opened after a read: each takes no press at first. */
+  const [held, setHeld] = useState(0);
+  const [released, setReleased] = useState(0);
+  const holding = showConfirm && held !== released;
+  useEffect(() => {
+    if (held === released) return;
+    const timer = setTimeout(() => setReleased(held), QUESTION_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [held, released]);
   const [showAdvancedFilter, setShowAdvancedFilter] = useState(false);
   const [advancedFilter, setAdvancedFilter] = useState<FilterConditionGroup>({
     operator: 'AND',
     conditions: [{ field: 'hostname', operator: 'contains', value: '' }]
   });
+
+  const questionId = useId();
+  const footerNotesId = useId();
+  const offReasonId = useId();
+  const filterReasonId = useId();
+  const runAsLabelId = useId();
+  const saidRef = useRef<HTMLDivElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  // They stand at the end of a part that scrolls. The focus stays on the button, so they are brought into view.
+  useEffect(() => {
+    if ((showConfirm || admissionResult) && saidRef.current) scrollWithinNearest(saidRef.current);
+  }, [showConfirm, admissionResult]);
+  useEffect(() => {
+    if (errorMessage && errorRef.current) scrollWithinNearest(errorRef.current);
+  }, [errorMessage, presses]);
 
   const touched = executionState !== 'idle' || parametersEdited || query !== '' || showAdvancedFilter
     || selectedGroupIds.length > 0 || runAs !== launchRunContextFor(script.runAs)
@@ -473,10 +513,26 @@ export default function ScriptExecutionModal({
     }
   }, []);
 
-  useEffect(() => cancelAutoClose, [cancelAutoClose]);
+  // The result goes with the dialog, maybe before it was read out. The region of a message stays, also when a
+  // run leads to another page. Who closes the dialog by hand was done with it.
+  const sayAdmitted = () => showToast({ type: 'success', message: t('scriptExecutionModal.admission.allAdmitted') });
+  const sayAdmittedNow = useRef(sayAdmitted);
+  sayAdmittedNow.current = sayAdmitted;
+  useEffect(() => () => {
+    if (autoCloseTimer.current !== null) sayAdmittedNow.current();
+    cancelAutoClose();
+  }, [cancelAutoClose]);
+
+  const handleSelectedGroupsChange = (ids: string[]) => {
+    setSelectedGroupIds(ids);
+    setShowConfirm(false);
+    // What was said about the groups before is not about these. While Execute
+    // stays locked, the text is the reason for that and stays too.
+    if (executionState === 'idle') setErrorMessage(undefined);
+  };
 
   const handleClearSelection = () => {
-    if (groupMode) setSelectedGroupIds([]);
+    if (groupMode) handleSelectedGroupsChange([]);
     else handleSelectedIdsChange([]);
   };
 
@@ -494,8 +550,22 @@ export default function ScriptExecutionModal({
   );
   const overGroupCap = groupDeviceCount !== null && groupSummary?.overLimit === true;
   const noGroupDevice = groupDeviceCount === 0;
+  /** A run now leaves these devices out; a schedule runs on the groups as they are. */
+  const groupsHoldOtherSystems = groupDeviceCount !== null && groupSummary?.compatibleDevices != null
+    && groupSummary.compatibleDevices < groupDeviceCount;
   const overDeviceCap = !groupMode && selectedDeviceIds.size > MAX_SCRIPT_RUN_TARGETS;
   const groupNames = groupSummary?.groupNames ?? new Map<string, string>();
+  // One that a later list no longer holds is still chosen, so it is not left out.
+  const chosenGroups = selectedGroupIds.map((id) => seenGroups.current.get(id)
+    ?? { id, name: t('scriptExecutionModal.groups.unknownGroup'), ownerLabel: null });
+  const groupOwners = new Map(chosenGroups.flatMap(({ id, ownerLabel }) => (ownerLabel === null ? [] : [[id, ownerLabel] as const])));
+  /** When the runs start. `offline`: on how many devices not at once; null when that is not known. */
+  const startsText = (offline: number | null) => {
+    if (offline === null) return t('scriptExecutionModal.confirm.offlineUnknown');
+    return offline > 0
+      ? t('scriptExecutionModal.confirm.offlineLater', { count: offline })
+      : t('scriptExecutionModal.confirm.startsNow');
+  };
 
   const handleParameterChange = (name: string, value: string | number | boolean) => {
     setParameters(prev => ({ ...prev, [name]: value }));
@@ -521,11 +591,24 @@ export default function ScriptExecutionModal({
   // when that changes, the answer goes, and a press still at work opens nothing.
   const scheduler = useScheduleScript();
   const scheduleNoticesId = useId();
-  const choice = JSON.stringify([
-    isOpen, script.id, orgId, targetMode, groupMode ? selectedGroupIds : [...selectedDeviceIds], parameters, runAs,
+  const choiceWith = (groupIds: string[]) => JSON.stringify([
+    isOpen, script.id, orgId, targetMode, groupMode ? groupIds : [...selectedDeviceIds], parameters, runAs,
     // The refusal can be about the filter, so it goes with it.
     !groupMode && filterIncomplete,
   ]);
+  const choice = choiceWith(selectedGroupIds);
+  /**
+   * How often the groups were read again. A press on Execute or Schedule… for
+   * groups waits for such a read, so that what follows counts and names what is
+   * there now. It belongs to the choice on screen: with another one it is over.
+   */
+  const [groupReading, setGroupReading] = useState(0);
+  const [waiting, setWaiting] = useState<{ reading: number; choice: string; then: 'ask' | 'schedule' } | null>(null);
+  if (waiting && waiting.choice !== choice) setWaiting(null);
+  const readGroupsThen = (then: 'ask' | 'schedule') => {
+    setGroupReading(groupReading + 1);
+    setWaiting({ reading: groupReading + 1, choice, then });
+  };
   /** `ended`: the press is over and the page was not left. */
   const [pressed, setPressed] = useState<{ choice: string; refusal: string | null; ended?: boolean } | null>(null);
   if (pressed && pressed.choice !== choice) setPressed(null);
@@ -562,11 +645,15 @@ export default function ScriptExecutionModal({
   // Before a run, and again after one that was clearly refused.
   const offersSchedule = scheduler.available && executionState === 'idle';
 
+  /** Of the chosen groups, as far as is known. */
+  const goneGroups = groupMode ? selectedGroupIds.filter((id) => groupSummary?.goneIds.includes(id)) : [];
   const scheduleTarget = (): ScheduleTarget => {
     if (groupMode) {
       const known = new Map((groupSummary?.groups ?? []).map((group) => [group.id, group]));
-      // One that the list does not hold stays in the choice, without an owner: then nothing is handed over.
-      return { type: 'groups', groups: selectedGroupIds.map((id) => known.get(id) ?? { id, name: id, partnerWide: false }) };
+      // One that is gone is taken out when the groups are read again. One that the list does not name
+      // for another reason stays in the choice, without an owner: then nothing is handed over.
+      const there = selectedGroupIds.filter((id) => !goneGroups.includes(id));
+      return { type: 'groups', groups: there.map((id) => known.get(id) ?? { id, name: id, partnerWide: false }) };
     }
     // The server's settled list for the pinned organization holds only its devices.
     // For any other device the organization is read on the press, never taken from the header.
@@ -588,6 +675,14 @@ export default function ScriptExecutionModal({
   };
   const scheduleBlock = offersSchedule ? scheduler.blockFor(script, scheduleTarget()) : null;
 
+  /** Takes groups that are gone out of the choice, as it is by now. Returns the text that names them. */
+  const takeOut = (gone: readonly string[]): string => {
+    const names = chosenGroups.filter(({ id }) => gone.includes(id)).map(({ name, ownerLabel }) =>
+      (ownerLabel !== null && chosenGroups.filter((group) => group.name === name).length > 1 ? `${name} · ${ownerLabel}` : name));
+    setSelectedGroupIds((now) => now.filter((id) => !gone.includes(id)));
+    return t('scriptExecutionModal.groups.errors.takenOut', { count: names.length, groups: names.join(', ') });
+  };
+
   /**
    * What a run would refuse too, except the limit for groups, which counts for
    * each organization of a flow. A device that the list does not hold is no
@@ -596,9 +691,6 @@ export default function ScriptExecutionModal({
   const scheduleRefusal = (): string | null => {
     if (overDeviceCap) return t('scriptExecutionModal.overDeviceCap', { count: selectedDeviceIds.size, max: MAX_SCRIPT_RUN_TARGETS });
     if (groupMode && (noGroupDevice || groupSummary?.allSkipped)) return t('devices:deviceGroupsPage.bulkScriptNoDevices');
-    const groupsRead = groupMode && groupSummary !== null && groupSummary.groupNames.size > 0;
-    const goneGroups = groupsRead ? selectedGroupIds.filter((id) => !groupSummary.groupNames.has(id)).length : 0;
-    if (goneGroups > 0) return t('scriptExecutionModal.groups.errors.groupNotFound', { count: goneGroups });
     const wrongValue = script.parameters ? validateParamsHelper(script.parameters, parameters, t) : null;
     if (wrongValue) return wrongValue;
     if (selectedTargetCount === 0) return groupMode ? t('scriptExecutionModal.groups.errors.selectGroup') : t('scriptExecutionModal.errors.selectDevice');
@@ -610,10 +702,26 @@ export default function ScriptExecutionModal({
     // An open question of the run must not be answered by a click meant for this.
     setShowConfirm(false);
     setErrorMessage(undefined);
+    if (groupMode && selectedGroupIds.length > 0) {
+      setPressed(null);
+      readGroupsThen('schedule');
+    } else startSchedule();
+  };
+
+  /** The names or the count: the last read failed, or has not answered within the limit. */
+  const groupsNotRead = groupSummary?.readFailed === true || groupSummary?.countedReading == null;
+
+  const startSchedule = () => {
+    if (goneGroups.length > 0) {
+      setPressed({ choice: choiceWith(selectedGroupIds.filter((id) => !goneGroups.includes(id))), refusal: takeOut(goneGroups) });
+      return;
+    }
     const press = { choice, refusal: scheduleRefusal() };
     livePress.current = press;
     setPressed(press);
     if (press.refusal !== null) return;
+    // The page is left, so this stays above the next one.
+    if (groupMode && groupsNotRead) showToast({ type: 'warning', message: t('scriptExecutionModal.groups.notReadAgain') });
     setLeaving(false);
     // Back shows the list, not this dialog again without the choice.
     if (linksToDialog(script.id)) {
@@ -640,19 +748,64 @@ export default function ScriptExecutionModal({
     });
   };
 
-  const handleExecute = async () => {
-    if (scheduling) return;
+  // The button is not `disabled`, so that the focus stays on it while the run is sent and after.
+  const executeOff = executionState !== 'idle'
+    || scheduling
+    || waiting !== null
+    || holding
+    || selectedTargetCount === 0
+    || (groupMode ? overGroupCap || noGroupDevice || groupSummary?.allSkipped === true : overDeviceCap || !deviceOptions.canSubmit);
+
+  // Why it is off: the limit or the filter where one of them says so, and always the number chosen.
+  const offDescription = [
+    (groupMode ? overGroupCap || noGroupDevice : overDeviceCap) && offReasonId,
+    !groupMode && filterIncomplete && filterReasonId,
+    footerNotesId,
+  ].filter(Boolean).join(' ');
+
+  /** The groups have been read again after a press: what it was for goes on with what is there now. */
+  const goOn = useRef<(after: NonNullable<typeof waiting>) => void>(() => {});
+  goOn.current = ({ then }) => {
+    if (then === 'schedule') startSchedule();
+    else if (goneGroups.length > 0) setErrorMessage(takeOut(goneGroups));
+    // Else the reason appears beside the groups, and the button is off.
+    else if (!overGroupCap && !noGroupDevice && !groupSummary?.allSkipped) {
+      setHeld((count) => count + 1);
+      setShowConfirm(true);
+    }
+  };
+  useEffect(() => {
+    if (!waiting || groupSummary?.settledReading !== waiting.reading) return;
+    setWaiting(null);
+    goOn.current(waiting);
+  }, [waiting, groupSummary]);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => {
+      setWaiting(null);
+      goOn.current(waiting);
+    }, GROUP_READ_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+
+  const handleExecute = async (event: ReactMouseEvent) => {
+    if (executeOff) return;
+    setPresses((count) => count + 1);
     // The answer to Schedule… is not one to the run.
     setPressed(null);
-    if (overDeviceCap || overGroupCap || noGroupDevice) return;
+    // Also at the answer to the question: the list can have been read since it was asked.
+    if (showConfirm && goneGroups.length > 0) {
+      setShowConfirm(false);
+      setErrorMessage(takeOut(goneGroups));
+      return;
+    }
     if (!showConfirm) {
+      // The second half of a double click must not answer the question that the first half opens.
+      guardAfterPress(event);
       if (!validateParameters()) return;
-      if (selectedTargetCount === 0) {
-        setErrorMessage(groupMode ? t('scriptExecutionModal.groups.errors.selectGroup') : t('scriptExecutionModal.errors.selectDevice'));
-        return;
-      }
       setErrorMessage(undefined);
-      setShowConfirm(true);
+      if (groupMode) readGroupsThen('ask');
+      else setShowConfirm(true);
       return;
     }
 
@@ -703,6 +856,7 @@ export default function ScriptExecutionModal({
         autoCloseTimer.current = setTimeout(() => {
           autoCloseTimer.current = null;
           onClose();
+          sayAdmittedNow.current();
           setExecutionState('idle');
           setAdmissionResult(null);
           setSelectedDeviceIds(new Set());
@@ -722,7 +876,16 @@ export default function ScriptExecutionModal({
       // again, through the confirmation. Anything less clear stays final here.
       const refused = err instanceof ActionError && isClearRefusal(err);
       setExecutionState(refused ? 'idle' : 'transport_error');
-      setErrorMessage(describeScriptExecuteError(err, t, groupNames, t('scriptExecutionModal.errors.executionFailed')));
+      const gone = groupMode ? goneGroupIds(err).filter((id) => selectedGroupIds.includes(id)) : [];
+      if (gone.length > 0) {
+        setErrorMessage(takeOut(gone));
+        setShowConfirm(false);
+        // So that the list does not offer them any more.
+        setGroupReading((count) => count + 1);
+        return;
+      }
+      // Only an ActionError carries a sentence for a person; anything else is the browser's English.
+      setErrorMessage(describeScriptExecuteError(err instanceof ActionError ? err : null, t, groupNames, t('scriptExecutionModal.errors.executionFailed'), groupOwners));
       setShowConfirm(false);
     }
   };
@@ -748,8 +911,9 @@ export default function ScriptExecutionModal({
           <button
             type="button"
             onClick={handleClose}
-            disabled={closingHeld}
-            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50"
+            aria-disabled={closingHeld || undefined}
+            aria-label={t('common:actions.close')}
+            className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             <X className="h-5 w-5" />
           </button>
@@ -782,9 +946,10 @@ export default function ScriptExecutionModal({
 
           {/* Execution Context */}
           <div className="space-y-2">
-            <h3 className="text-sm font-semibold">{t('scriptExecutionModal.fields.runAs')}</h3>
+            <h3 id={runAsLabelId} className="text-sm font-semibold">{t('scriptExecutionModal.fields.runAs')}</h3>
             <select
               value={runAs}
+              aria-labelledby={runAsLabelId}
               aria-describedby={mayChooseRunAs ? undefined : 'script-run-as-hint'}
               onChange={e => setRunAs(e.target.value as 'system' | 'user')}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-80"
@@ -876,12 +1041,14 @@ export default function ScriptExecutionModal({
                   key={formOrgId ?? ''}
                   scriptOsTypes={script.osTypes}
                   selectedIds={selectedGroupIds}
-                  onSelectedIdsChange={(ids) => { setSelectedGroupIds(ids); setShowConfirm(false); }}
-                  onSummaryChange={setGroupSummary}
+                  onSelectedIdsChange={handleSelectedGroupsChange}
+                  onSummaryChange={handleGroupSummary}
                   orgId={orgId}
+                  reading={groupReading}
                 />
                 {overGroupCap && groupDeviceCount !== null && (
                   <div
+                    id={offReasonId}
                     role="alert"
                     data-testid="group-over-cap"
                     className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
@@ -891,6 +1058,7 @@ export default function ScriptExecutionModal({
                 )}
                 {noGroupDevice && (
                   <div
+                    id={offReasonId}
                     role="alert"
                     data-testid="group-no-devices"
                     className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
@@ -908,6 +1076,7 @@ export default function ScriptExecutionModal({
               {sites.length > 0 && (
                 <select
                   value={siteFilter}
+                  aria-label={t('common:labels.site')}
                   onChange={e => setSiteFilter(e.target.value)}
                   className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 >
@@ -921,6 +1090,7 @@ export default function ScriptExecutionModal({
               )}
               <select
                 value={statusFilter}
+                aria-label={t('common:labels.status')}
                 onChange={e => setStatusFilter(e.target.value)}
                 className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               >
@@ -979,7 +1149,7 @@ export default function ScriptExecutionModal({
                 </div>
               )}
               {filterIncomplete && (
-                <p role="status" data-testid="script-advanced-filter-incomplete" className="mt-2 text-xs text-muted-foreground">
+                <p id={filterReasonId} role="status" data-testid="script-advanced-filter-incomplete" className="mt-2 text-xs text-muted-foreground">
                   {t('scriptExecutionModal.advancedFilter.incomplete')}
                 </p>
               )}
@@ -1021,6 +1191,7 @@ export default function ScriptExecutionModal({
             )}
             {overDeviceCap && (
               <div
+                id={offReasonId}
                 role="alert"
                 data-testid="device-over-cap"
                 className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
@@ -1060,19 +1231,70 @@ export default function ScriptExecutionModal({
               </>
             )}
           </div>
+          </fieldset>
+
+          {/* The question before a run, and then what became of it. Always there, so that a text is read out when it appears: only the new part, when more names are shown. */}
+          <div ref={saidRef} role="status" aria-atomic="false" className="space-y-3 [&:not(:empty)]:mt-6">
+            {showConfirm && executionState === 'idle' && (
+              <div id={questionId} className="rounded-md border border-warning/30 bg-warning/10 px-4 py-3">
+                <p className="text-sm font-medium text-warning-ink">
+                  {t('scriptExecutionModal.confirm.title')}
+                </p>
+                {groupMode ? (
+                  <div data-testid="group-confirm-text" className="mt-1 space-y-1 text-sm text-warning-ink">
+                    <p>{t('scriptExecutionModal.groups.question', { name: script.name, count: selectedGroupIds.length, runAs: runAsLabel })}</p>
+                    <ChosenGroups groups={chosenGroups} />
+                    <p>
+                      {startsText(groupOfflineCount)}{' '}
+                      {groupDeviceCount !== null
+                        ? t('scriptExecutionModal.groups.confirmMembers', { count: groupDeviceCount })
+                        : t('scriptExecutionModal.groups.confirmMembersUnknown')}
+                    </p>
+                    {groupsNotRead && <p>{t('scriptExecutionModal.groups.notReadAgain')}</p>}
+                  </div>
+                ) : (
+                  <p data-testid="device-confirm-text" className="text-sm text-warning-ink mt-1">
+                    {t('scriptExecutionModal.confirm.question', { name: script.name, count: selectedDeviceIds.size, runAs: runAsLabel })}{' '}
+                    {startsText(selectedOfflineCount)}
+                  </p>
+                )}
+              </div>
+            )}
+            {admissionResult && (
+              <p className="text-sm font-medium">
+                {executionState === 'admitted'
+                  ? t('scriptExecutionModal.admission.allAdmitted')
+                  : executionState === 'partially_admitted'
+                    ? t('scriptExecutionModal.admission.partiallyAdmitted')
+                    : t('scriptExecutionModal.admission.rejected')}
+              </p>
+            )}
+            {/* Notes of the server, such as a group that it refused as a target */}
+            {admissionResult?.warnings && admissionResult.warnings.length > 0 && (
+              <div
+                data-testid="script-execute-warnings"
+                className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-400"
+              >
+                <p className="font-medium">{t('scriptExecutionModal.groups.warningsTitle')}</p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                  {admissionResult.warnings.map((warning) => (
+                    <li key={warning}>{warning}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+          <div ref={errorRef} role="alert" className="[&:not(:empty)]:mt-6">
+            {errorMessage && (
+              <div key={presses} data-testid="script-execute-error" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                {errorMessage}
+              </div>
+            )}
+          </div>
 
           {/* Execution Progress */}
           {(executionState === 'submitting' || admissionResult) && (
-            <div className="rounded-md border bg-muted/20 p-4 space-y-3">
-              {admissionResult && (
-                <p className="text-sm font-medium">
-                  {executionState === 'admitted'
-                    ? t('scriptExecutionModal.admission.allAdmitted')
-                    : executionState === 'partially_admitted'
-                      ? t('scriptExecutionModal.admission.partiallyAdmitted')
-                      : t('scriptExecutionModal.admission.rejected')}
-                </p>
-              )}
+            <div className="mt-6 rounded-md border bg-muted/20 p-4 space-y-3">
               <ProgressBar
                 current={admissionResult?.targets.filter(target => target.admission === 'admitted').length ?? 0}
                 total={groupMode ? (admissionResult?.targets.length ?? groupDeviceCount ?? 0) : selectedDeviceIds.size}
@@ -1100,7 +1322,7 @@ export default function ScriptExecutionModal({
                     ? t('scriptExecutionModal.progress.submittingTarget')
                     : target.admission === 'admitted'
                       ? t('scriptExecutionModal.admission.queued')
-                      : target.admission;
+                      : t(/* i18n-dynamic */ `scriptExecutionModal.admission.notQueued.${target.admission}`, { defaultValue: target.admission });
                   return (
                     <div key={target.requestedDeviceId} className="flex items-center justify-between gap-3 rounded-md px-3 py-1.5 text-sm">
                       <span className="truncate font-medium">{label}</span>
@@ -1116,79 +1338,6 @@ export default function ScriptExecutionModal({
               </div>
             </div>
           )}
-
-          {/* Server notes on a group run (e.g. a group refused as an execution target) */}
-          {admissionResult?.warnings && admissionResult.warnings.length > 0 && (
-            <div
-              role="status"
-              data-testid="script-execute-warnings"
-              className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-400"
-            >
-              <p className="font-medium">{t('scriptExecutionModal.groups.warningsTitle')}</p>
-              <ul className="mt-1 list-disc space-y-0.5 pl-5">
-                {admissionResult.warnings.map((warning) => (
-                  <li key={warning}>{warning}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* Error Message */}
-          {errorMessage && (
-            <div role="alert" data-testid="script-execute-error" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {errorMessage}
-            </div>
-          )}
-
-          {/* Confirmation */}
-          {showConfirm && executionState === 'idle' && (
-            <div className="rounded-md border border-warning/30 bg-warning/10 px-4 py-3">
-              <p className="text-sm font-medium text-warning">
-                {t('scriptExecutionModal.confirm.title')}
-              </p>
-              {groupMode ? (
-                <p data-testid="group-confirm-text" className="text-sm text-warning/80 mt-1">
-                  {groupOfflineCount === null
-                    ? t('scriptExecutionModal.groups.confirmDescriptionUnknown', {
-                      name: script.name,
-                      groups: selectedGroupIds.length,
-                      runAs: runAsLabel
-                    })
-                    : groupOfflineCount > 0
-                    ? t('scriptExecutionModal.groups.confirmDescriptionOffline', {
-                      name: script.name,
-                      groups: selectedGroupIds.length,
-                      offline: groupOfflineCount,
-                      runAs: runAsLabel
-                    })
-                    : t('scriptExecutionModal.groups.confirmDescription', {
-                      name: script.name,
-                      groups: selectedGroupIds.length,
-                      runAs: runAsLabel
-                    })}{' '}
-                  {groupDeviceCount !== null
-                    ? t('scriptExecutionModal.groups.confirmMembers', { count: groupDeviceCount })
-                    : t('scriptExecutionModal.groups.confirmMembersUnknown')}
-                </p>
-              ) : (
-                <p data-testid="device-confirm-text" className="text-sm text-warning/80 mt-1">
-                  {selectedOfflineCount > 0
-                    ? t('scriptExecutionModal.confirm.descriptionOffline', {
-                      name: script.name,
-                      count: selectedDeviceIds.size,
-                      offline: selectedOfflineCount,
-                      runAs: runAsLabel
-                    })
-                    : t('scriptExecutionModal.confirm.description', {
-                      name: script.name,
-                      count: selectedDeviceIds.size,
-                      runAs: runAsLabel
-                    })}
-                </p>
-              )}
-            </div>
-          )}
-          </fieldset>
         </div>
 
         {/* Why nothing can be scheduled, and what became of the last press */}
@@ -1201,6 +1350,7 @@ export default function ScriptExecutionModal({
             {scheduleBlock
               ? <p>{t(/* i18n-dynamic */ `scriptSchedule:block.${scheduleBlock}`)}</p>
               : overGroupCap && <p>{t('scriptSchedule:limitPerOrganization')}</p>}
+            {!scheduleBlock && groupsHoldOtherSystems && <p>{t('scriptSchedule:osMismatch.notice')}</p>}
             {/* Always there, so that a text is read out when it appears. */}
             <div role="status">
               {pressAnswer && <p className="text-foreground">{pressAnswer}</p>}
@@ -1210,7 +1360,7 @@ export default function ScriptExecutionModal({
 
         {/* Footer */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t px-6 py-4">
-          <div className="text-sm text-muted-foreground">
+          <div id={footerNotesId} className="text-sm text-muted-foreground">
             <p>
               {groupMode
                 ? t('scriptExecutionModal.groups.selectedCount', { count: selectedGroupIds.length })
@@ -1226,8 +1376,8 @@ export default function ScriptExecutionModal({
             <button
               type="button"
               onClick={handleClose}
-              disabled={closingHeld}
-              className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:opacity-50"
+              aria-disabled={closingHeld || undefined}
+              className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               {t('common:actions.cancel')}
             </button>
@@ -1235,7 +1385,7 @@ export default function ScriptExecutionModal({
               <ScheduleButton
                 testId="script-run-schedule"
                 block={scheduleBlock}
-                busy={scheduling}
+                busy={scheduling || waiting?.then === 'schedule'}
                 describedBy={scheduleNoticesId}
                 onPress={handleSchedule}
               />
@@ -1243,20 +1393,19 @@ export default function ScriptExecutionModal({
             <button
               type="button"
               onClick={handleExecute}
-              disabled={
-                executionState !== 'idle'
-                || scheduling
-                || selectedTargetCount === 0
-                || (groupMode ? overGroupCap || noGroupDevice || groupSummary?.allSkipped === true : overDeviceCap || !deviceOptions.canSubmit)
-              }
+              // An Enter that is held down presses again and again, and would answer the question it opened.
+              onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}
+              aria-disabled={executeOff || undefined}
+              aria-busy={executionState === 'submitting' || waiting?.then === 'ask' || undefined}
+              aria-describedby={executionState !== 'idle' ? undefined : showConfirm ? questionId : executeOff ? offDescription : undefined}
               className={cn(
-                'inline-flex h-10 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60',
+                'inline-flex h-10 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium transition aria-disabled:cursor-not-allowed aria-disabled:opacity-60',
                 showConfirm
-                    ? 'bg-warning text-white hover:bg-warning/90'
+                    ? 'bg-warning text-warning-foreground hover:bg-warning/90'
                     : 'bg-primary text-primary-foreground hover:bg-primary/90'
               )}
             >
-              {executionState === 'submitting' && (
+              {(executionState === 'submitting' || waiting?.then === 'ask') && (
                 <Loader2 className="h-4 w-4 animate-spin" />
               )}
               {executionState === 'admitted' && (
@@ -1265,7 +1414,7 @@ export default function ScriptExecutionModal({
               {(executionState === 'partially_admitted' || executionState === 'rejected' || executionState === 'transport_error') && (
                 <AlertCircle className="h-4 w-4" />
               )}
-              {executionState === 'idle' && !showConfirm && (
+              {executionState === 'idle' && !showConfirm && waiting?.then !== 'ask' && (
                 <Play className="h-4 w-4" />
               )}
               {executionState === 'submitting'
@@ -1274,7 +1423,7 @@ export default function ScriptExecutionModal({
                   ? t('scriptExecutionModal.actions.queued')
                   : executionState === 'partially_admitted' || executionState === 'rejected'
                     ? t('scriptExecutionModal.actions.reviewResult')
-                  : showConfirm
+                  : showConfirm && !holding
                     ? t('scriptExecutionModal.actions.confirmExecute')
                     : t('scriptExecutionModal.actions.execute')}
             </button>

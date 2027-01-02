@@ -2,13 +2,16 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchMock = vi.hoisted(() => vi.fn());
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchMock }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: fetchMock,
+}));
 vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest: vi.fn(() => true) }));
 vi.mock('./BackupVerificationTab', () => ({ default: () => null }));
 vi.mock('./DeviceVaultStatus', () => ({ default: () => null }));
 vi.mock('../shared/AlphaBadge', () => ({ default: () => null }));
 vi.mock('./ExternalBackupCard', () => ({ default: () => null }));
-vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => false }) }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: (resource: string, action: string) => `${resource}:${action}` === 'devices:execute' }) }));
 
 import DeviceBackupTab from './DeviceBackupTab';
 
@@ -61,7 +64,7 @@ describe('DeviceBackupTab, failed read', () => {
 
   it('a failed status and only skipped jobs in the history: the last backup is unknown, never "none finished"', async () => {
     const skipped = { ...job, status: 'cancelled', startedAt: null, errorLog: 'Skipped: the previous backup of this selection was still running' };
-    const history = [...Array.from({ length: 20 }, (_, i) => ({ ...skipped, id: `skipped-${i}` })), job];
+    const history = [...Array.from({ length: 21 }, (_, i) => ({ ...skipped, id: `skipped-${i}` })), job];
     fetchMock.mockImplementation((url: string) => {
       if (nameOf(url) === 'status') return Promise.resolve(respond(500));
       if (nameOf(url) !== 'jobs') return Promise.resolve(respond(200, GOOD[nameOf(url)]));
@@ -73,7 +76,7 @@ describe('DeviceBackupTab, failed read', () => {
     expect(chip).toHaveTextContent('Unknown');
     expect(chip).not.toHaveTextContent('No finished backup yet');
     expect(screen.getAllByTestId('device-backup-job-status')).toHaveLength(20);
-    expect(fetchMock).toHaveBeenCalledWith('/backup/jobs?deviceId=d1&limit=20');
+    expect(fetchMock).toHaveBeenCalledWith('/backup/jobs?deviceId=d1&limit=21');
   });
 
   it.each(FAILURES)('%s of the jobs: the error stands in place of "no jobs", and Retry reads only the jobs', async (_name, fail) => {

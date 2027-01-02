@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X, ChevronDown, ChevronUp, Copy, Check, Loader2, Terminal, AlertOctagon, ListChecks, RotateCcw, Square } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -37,8 +37,6 @@ type ExecutionDetailsProps = {
   onReadAgain?: () => unknown;
   /** The run could not be read again several times: what is shown may be from before. */
   mayBeOld?: boolean;
-  /** The list that the run was opened from sends the output with each run: it is known without the record. */
-  listHasOutput?: boolean;
   /** Reads who decided the run, when its chip is opened. */
   loadOrigin?: (execution: ScriptExecution) => Promise<AiOriginSummaryDto | null>;
 };
@@ -265,11 +263,13 @@ export default function ExecutionDetails({
   record = 'ready',
   onReadAgain,
   mayBeOld = false,
-  listHasOutput = false,
   loadOrigin,
 }: ExecutionDetailsProps) {
   const { t } = useTranslation('scripts');
   const deviceOrgName = useOrgName(execution.deviceOrgId);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  // The first control is Stop. `Dialog` notes before this where the focus was, and leaves one that is inside alone.
+  useEffect(() => closeRef.current?.focus(), []);
 
   // #14316 — past its delivery deadline a run that waits reads as the failed one it is about to be.
   const shownStatus = resolveEffectiveExecutionStatus(execution.status, execution.deliverBy);
@@ -292,7 +292,7 @@ export default function ExecutionDetails({
 
   // "No output" is a claim about the run: only a finished run whose output was
   // read can make it. Output that is already there is shown beside the notice.
-  const outputNotice = record !== 'ready' && !listHasOutput
+  const outputNotice = record !== 'ready'
     ? record
     : finished ? null : 'waiting';
 
@@ -319,6 +319,7 @@ export default function ExecutionDetails({
           )}
           <button
             type="button"
+            ref={closeRef}
             onClick={onClose}
             aria-label={t('common:actions.close')}
             className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
@@ -351,7 +352,7 @@ export default function ExecutionDetails({
                   : execution.status}
               </p>
               {known && (
-                <p className="text-sm text-muted-foreground">
+                <p className="text-sm text-foreground/80">
                   {t(/* i18n-dynamic */ `executionDetails.${resolveExecutionStatusDescription(execution.status, execution.deviceStatus, execution.cancelPrevStatus, execution.deliverBy)}`)}
                 </p>
               )}
@@ -367,14 +368,6 @@ export default function ExecutionDetails({
             message={t('common:stateParts.error.refreshFailed')}
             onRetry={onReadAgain}
             testId="execution-details-stale"
-          />
-        )}
-        {record === 'error' && listHasOutput && onReadAgain && (
-          <ReadFailed
-            variant="warning"
-            message={t('executionDetails.partial')}
-            onRetry={onReadAgain}
-            testId="execution-details-partial"
           />
         )}
 

@@ -63,6 +63,10 @@ const DIRECT_READ_ALLOWLIST = new Set([
   // gets the attachment, and the child inherits it cumulatively), so the
   // effective view would attach to the wrong rows.
   'services/monitors/builtInBackupMonitorAttach.ts',
+  // Is a monitor in force at all? It joins the policy's own link AND its
+  // parent's, because monitors add up along the parent chain and the effective
+  // view hides the parent's. That gives a superset; the monitor resolver decides.
+  'services/monitors/monitorCoverage.ts',
 
   // Auto-quarantine stored authority: reads the execution_authority_* columns
   // of ONE link by id — the link the effective view already chose as winner
@@ -135,6 +139,12 @@ const DIRECT_READ_ALLOWLIST = new Set([
   'services/complianceAlertReconcile.ts',
   // Evidence naming for RCA output only — never decides what a device gets.
   'services/alertCorrelationRca.ts',
+  // Names only, for the backup page: the policies that themselves use a backup
+  // profile (the same rows that the number beside them counts), and the ONE
+  // policy that a job's stored feature link belongs to. Through the view a
+  // parent's link would also name every inheriting child. Never decides what a
+  // device gets.
+  'routes/backup/readablePolicies.ts',
   // AI tools operate on a policy's own links (create/update/remove/list).
   'services/aiToolsConfigPolicy.ts',
   'services/aiToolsBackup.ts',

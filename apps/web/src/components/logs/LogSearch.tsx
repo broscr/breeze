@@ -7,6 +7,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { toCsv } from '@/lib/csvExport';
+import { nameWithOrg } from '@/lib/nameWithOrg';
 import { usePermissions } from '@/lib/permissions';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
@@ -23,7 +24,7 @@ import { showToast } from '../shared/Toast';
 import { ErrorState } from '../shared/states/ErrorState';
 import { MissingValue } from '../shared/states/MissingValue';
 import { ListShownFooter } from '../billing/shared/ListShownFooter';
-import { HistoryTable, type HistoryColumn } from '../history/HistoryTable';
+import { HistoryTable, type HistoryColumn } from '../shared/history/HistoryTable';
 import { formatNumber } from '@/lib/i18n/format';
 import { LogScopeFilters } from './LogScopeFilters';
 import { SaveLogSearchDialog } from './SaveLogSearchDialog';
@@ -71,7 +72,7 @@ type SearchResponse = {
 
 type IsoRange = { start?: string; end?: string };
 
-type SavedQuery = { id: string; name: string; filters?: SavedLogFilters };
+type SavedQuery = { id: string; name: string; orgId?: string | null; filters?: SavedLogFilters };
 
 const toggled = <T,>(list: T[], value: T): T[] =>
   list.includes(value) ? list.filter((entry) => entry !== value) : [...list, value];
@@ -92,6 +93,8 @@ export default function LogSearch() {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const organizations = useOrgStore((s) => s.organizations);
   const scope = useOrgScope();
+  const orgName = (orgId: string) => organizations?.find((org) => org.id === orgId)?.name;
+  const allOrgsInView = scope.scope === 'all';
 
   const { savedQueryId } = form;
   const saved = savedQueries?.find((entry) => entry.id === savedQueryId);
@@ -166,6 +169,11 @@ export default function LogSearch() {
     }
   }, []);
 
+  const setSearchFailed = useCallback((more: boolean, reason: string | null) => {
+    if (more) setMoreError(true);
+    else setSearchError(reason ?? stableT('longTail.logs.LogSearch.errors.searchFailed'));
+  }, [stableT]);
+
   const readLogs = useCallback(async (offset: number) => {
     searchRequest.current?.abort();
     const controller = new AbortController();
@@ -183,7 +191,9 @@ export default function LogSearch() {
 
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        throw new Error(typeof body.error === 'string' ? body.error : stableT('longTail.logs.LogSearch.errors.searchFailed'));
+        if (controller.signal.aborted) return;
+        setSearchFailed(more, typeof body.error === 'string' ? body.error : null);
+        return;
       }
 
       const data: SearchResponse = await response.json();
@@ -211,15 +221,16 @@ export default function LogSearch() {
       setHasMore(data.hasMore ?? (data.total !== null && offset + pageSize < data.total));
     } catch (err) {
       if (controller.signal.aborted) return;
-      if (more) setMoreError(true);
-      else setSearchError(err instanceof Error ? err.message : stableT('longTail.logs.LogSearch.errors.searchFailed'));
+      // The browser's own words ("Failed to fetch") are for the console.
+      console.error('[LogSearch] the search failed', err);
+      setSearchFailed(more, null);
     } finally {
       if (!controller.signal.aborted) {
         setLoading(false);
         setLoadingMore(false);
       }
     }
-  }, [stableT]);
+  }, [setSearchFailed]);
 
   useEffect(() => {
     if (!asked) return undefined;
@@ -346,7 +357,7 @@ export default function LogSearch() {
   const levelText = (level: string) => t(/* i18n-dynamic */ `longTail.logs.LogSearch.levels.${level}`, { defaultValue: level });
   const categoryText = (category: string) => t(/* i18n-dynamic */ `longTail.logs.LogSearch.categories.${category}`, { defaultValue: category });
 
-  const columns: HistoryColumn<EventLogRow>[] = [
+  const allColumns: HistoryColumn<EventLogRow>[] = [
     {
       id: 'timestamp', label: t('longTail.logs.LogSearch.table.timestamp'), card: 'subtitle',
       cell: ({ log }) => <span className="whitespace-nowrap text-xs text-muted-foreground">{formatDateTime(log.timestamp)}</span>,
@@ -359,7 +370,7 @@ export default function LogSearch() {
     { id: 'source', label: t('longTail.logs.LogSearch.source'), cell: ({ log }) => log.source || <MissingValue reason="notReported" /> },
     {
       id: 'message', label: t('longTail.logs.LogSearch.table.message'), card: 'title',
-      cell: ({ log }) => <div className="max-w-[640px] text-xs leading-relaxed wrap-break-word">{log.message || <MissingValue reason="notReported" />}</div>,
+      cell: ({ log }) => <div className="max-w-[320px] text-xs 2xl:max-w-[640px] leading-relaxed wrap-break-word">{log.message || <MissingValue reason="notReported" />}</div>,
       cardCell: ({ log }) => log.message || <MissingValue reason="notReported" />,
     },
     {
@@ -372,7 +383,7 @@ export default function LogSearch() {
               name: device?.displayName || device?.hostname || log.deviceId,
               hostname: device?.hostname,
               orgId: log.orgId,
-              orgName: organizations?.find((org) => org.id === log.orgId)?.name,
+              orgName: log.orgId ? orgName(log.orgId) : undefined,
             }}
             className="max-sm:justify-end [&_a]:text-xs"
           />
@@ -385,6 +396,10 @@ export default function LogSearch() {
       ),
     },
   ];
+  // Newest first, or as the saved search has it: each order is by one of these columns.
+  const order = filters.order ?? { by: 'timestamp', direction: 'desc' as const };
+  // The order of a saved search that is not known here is not guessed.
+  const columns = allColumns.map((column) => (column.id === order.by && !filtersUnknown ? { ...column, fixedOrder: order.direction } : column));
 
   const exportCsv = () => {
     if (results.length === 0) {
@@ -401,6 +416,7 @@ export default function LogSearch() {
       t('longTail.logs.LogSearch.table.message'),
       t('common:labels.device'),
       t('common:labels.site'),
+      ...(allOrgsInView ? [t('common:labels.organization')] : []),
     ];
 
     const rows = results.map((row) => [
@@ -412,6 +428,7 @@ export default function LogSearch() {
       row.log.message,
       row.device?.displayName || row.device?.hostname || row.log.deviceId,
       row.site?.name ?? '',
+      ...(allOrgsInView ? [row.log.orgId ? orgName(row.log.orgId) ?? '' : ''] : []),
     ]);
 
     // Neutralize spreadsheet-formula injection from agent-supplied fields
@@ -456,7 +473,7 @@ export default function LogSearch() {
           >
             <option value="">{t('longTail.logs.LogSearch.customSearch')}</option>
             {filtersUnknown && <option value={savedQueryId}>{t('longTail.logs.LogSearch.savedQuery')}</option>}
-            {savedQueries?.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+            {nameWithOrg(savedQueries ?? [], allOrgsInView ? orgName : undefined).map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
           </select>
           {savedQueriesError && (
             <p className="mt-1 text-xs text-destructive" role="status">{t('longTail.logs.LogSearch.errors.savedQueriesFailed')}</p>
@@ -466,7 +483,7 @@ export default function LogSearch() {
           <p className="mb-3 text-sm text-muted-foreground">{t('longTail.logs.LogSearch.usingSavedFilters')}</p>
         )}
         <fieldset disabled={filtersUnknown} className="min-w-0">
-        <div className="grid gap-3 lg:grid-cols-7">
+        <div className="grid gap-3 lg:grid-cols-5">
           <div className="lg:col-span-2">
             <label htmlFor="log-search-query" className="mb-1 block text-xs font-medium text-muted-foreground">{t('common:actions.search')}</label>
             <input
@@ -493,7 +510,7 @@ export default function LogSearch() {
             />
           </div>
 
-          <div>
+          <div className="lg:col-span-2">
             <label htmlFor="log-search-range" className="mb-1 block text-xs font-medium text-muted-foreground">{t('longTail.logs.LogSearch.timeRange')}</label>
             <select
               id="log-search-range"
@@ -507,7 +524,7 @@ export default function LogSearch() {
             </select>
           </div>
 
-          <div>
+          <div className="lg:col-span-2">
             <label htmlFor="log-search-start" className="mb-1 block text-xs font-medium text-muted-foreground">{t('longTail.logs.LogSearch.start')}</label>
             <input
               id="log-search-start"
@@ -518,7 +535,7 @@ export default function LogSearch() {
             />
           </div>
 
-          <div>
+          <div className="lg:col-span-2">
             <label htmlFor="log-search-end" className="mb-1 block text-xs font-medium text-muted-foreground">{t('longTail.logs.LogSearch.end')}</label>
             <input
               id="log-search-end"

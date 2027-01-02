@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { LIST_PAGE_SIZES } from '@breeze/shared';
+import { withRequestLimit } from '../../../hooks/requestLimit';
 import { loadErrorFromThrown } from '../states/loadError';
 import type { ListColumn, ListLoadError, ListQueryState, ListSource } from './types';
 
@@ -7,6 +8,11 @@ import type { ListColumn, ListLoadError, ListQueryState, ListSource } from './ty
 export const QUERY_DEBOUNCE_MS = 300;
 /** A total is reused across page turns of the same query for this long. */
 export const TOTAL_REUSE_MS = 30_000;
+/**
+ * A page without an answer fails after this long. `fetchWithAuth` sets no limit of its own once it is
+ * given a signal; a minute is what the server allows one database query, and some lists send several.
+ */
+export const LIST_READ_LIMIT_MS = 60_000;
 
 export interface ListData<Row, Q> {
   rows: Row[];
@@ -20,6 +26,8 @@ export interface ListData<Row, Q> {
   query: Q | null;
   /** The list state the rows shown were loaded for (sort, page, …); null before the first page. */
   shownState: ListQueryState | null;
+  /** The rows shown answer the query asked now; false while other ones are on their way. */
+  answered: boolean;
   /**
    * The rows shown are of the filter, search, class, groups and scope asked for
    * now. False while an earlier set is still on screen: nothing may act on
@@ -32,8 +40,8 @@ export interface ListData<Row, Q> {
   sorted: Row[] | null;
   /** The list state of the request `error` answers; null without an error. */
   errorState: ListQueryState | null;
-  /** The last quiet re-read failed, so the rows shown may be old. Null when they are not. */
-  stale: { retry(): void; retrying: boolean } | null;
+  /** The last re-read failed, so the rows shown may be old. Null when they are not. */
+  stale: { retry(): unknown; retrying: boolean } | null;
   retry(): void;
 }
 
@@ -145,6 +153,7 @@ export function useListData<Row, Q>({
     state: ListQueryState;
     dataKey: string;
     setKey: string;
+    queryKey: string;
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<{ error: ListLoadError; state: ListQueryState } | null>(null);
@@ -189,13 +198,13 @@ export function useListData<Row, Q>({
     readChange.current = refreshToken;
     setLoading(true);
     setFailure(null);
-    current.load(query, controller.signal).then(
+    withRequestLimit(controller.signal, (signal) => current.load(query, signal), LIST_READ_LIMIT_MS).then(
       (page) => {
         if (controller.signal.aborted) return;
         let total = page.total;
         if (total === null && reuse) total = cached.total;
         else if (total !== null) totalCache.current = { key: totalKey, total, at: Date.now() };
-        setResult({ rows: page.rows, total, query, state: settled, dataKey, setKey: settledKey });
+        setResult({ rows: page.rows, total, query, state: settled, dataKey, setKey: settledKey, queryKey });
         setFailure(null);
         setRefreshFailed(false);
         setLoading(false);
@@ -230,7 +239,7 @@ export function useListData<Row, Q>({
     const query = current.toServerQuery({ ...settled, includeTotal: true });
     const controller = new AbortController();
     setRefreshing(true);
-    current.load(query, controller.signal).then(
+    withRequestLimit(controller.signal, (signal) => current.load(query, signal), LIST_READ_LIMIT_MS).then(
       (page) => {
         if (controller.signal.aborted) return;
         setRefreshing(false);
@@ -238,7 +247,7 @@ export function useListData<Row, Q>({
         setFailure(null);
         if (page.total !== null) totalCache.current = { key: totalKey, total: page.total, at: Date.now() };
         setResult((shown) => ({
-          rows: page.rows, total: page.total ?? (shown?.dataKey === dataKey && shown.setKey === settledKey ? shown.total : null), query, state: settled, dataKey, setKey: settledKey,
+          rows: page.rows, total: page.total ?? (shown?.dataKey === dataKey && shown.setKey === settledKey ? shown.total : null), query, state: settled, dataKey, setKey: settledKey, queryKey,
         }));
       },
       (err: unknown) => {
@@ -322,21 +331,25 @@ export function useListData<Row, Q>({
 
   if (staticPage && source.kind === 'static') {
     const staticLoading = source.loading === true;
-    const staticError = source.error ? toLoadError(source.error) : null;
+    const staleError = source.staleError ? toLoadError(source.staleError) : null;
+    // As from a server source: nothing that was read before stays after a refusal.
+    const refused = isRefusal(staleError);
+    const staticError = source.error ? toLoadError(source.error) : refused ? staleError : null;
     return {
-      rows: staticPage.rows,
-      total: staticPage.total,
+      rows: refused ? [] : staticPage.rows,
+      total: refused ? null : staticPage.total,
       // The first fetch has not answered yet: the loading state, not "empty".
-      loaded: !(staticLoading && source.rows.length === 0),
+      loaded: !refused && !(staticLoading && source.rows.length === 0),
       loading: staticLoading,
       error: staticError,
       query: null,
       shownState: state,
+      answered: true,
       current: true,
       matching: staticRows,
       sorted: sortedRows,
       errorState: staticError ? state : null,
-      stale: null,
+      stale: staleError && !refused ? { retry: () => source.onRetry?.(), retrying: staticLoading } : null,
       retry,
     };
   }
@@ -350,6 +363,7 @@ export function useListData<Row, Q>({
     error,
     query: current?.query ?? null,
     shownState: current?.state ?? null,
+    answered: current !== null && settled === state && current.queryKey === queryKey,
     current: current !== null && current.setKey === askedKey,
     matching: null,
     sorted: null,

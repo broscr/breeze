@@ -14,9 +14,11 @@ import { useWholeList } from "@/hooks/useWholeList";
 import { OrgName } from "../scripts/ScriptScope";
 import { useDiscardGuard } from "../settings/useDiscardGuard";
 import { CHIP_TONE } from "../shared/chipTones";
-import { SearchBox } from "../shared/filter/SearchBox";
+import { FilterBar } from "../shared/filter";
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from "../shared/list";
+import SiteLimitNotice from "../shared/SiteLimitNotice";
 import { EmptyState, MissingValue, readBody } from "../shared/states";
+import { loadErrorFromStatus } from "../shared/states/loadError";
 import { showToast } from "../shared/Toast";
 import { Dialog } from "../shared/Dialog";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
@@ -24,9 +26,11 @@ import { runAction, handleActionError } from "@/lib/runAction";
 import { reportActionError } from "@/lib/reportActionError";
 import { isUnknownOutcome, requireApiAnswer } from "@/lib/unknownOutcome";
 import { usePermissions } from "@/lib/permissions";
+import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import { navigateTo } from "@/lib/navigation";
 import { formatCurrency, formatNumber } from "@/lib/i18n/format";
 import { Trans, useTranslation } from "react-i18next";
+import AddinManifestFiles from "./AddinManifestFiles";
 import "@/lib/i18n";
 
 /**
@@ -76,6 +80,38 @@ const STATUS_CHIP: Record<OrgStatus, { tone: string; icon: LucideIcon; testId: s
   notProvisioned: { tone: CHIP_TONE.neutral, icon: Unplug, testId: "ai-office-status-unprovisioned" },
 };
 
+/** The 404 of the admin group's gate while AI for Office is off for the partner; the other one is the server's setting. */
+export const PARTNER_OFF = "client_ai_partner_not_enabled";
+/** A 404 that says AI for Office is off on this server. One of another kind is a failure: an older server does not know the address. */
+export const isServerOff = (body: { code?: unknown; error?: unknown } | null) =>
+  body?.code === "client_ai_not_configured"
+  // What a server says that sends no code yet.
+  || (body?.code === undefined && body?.error === "Breeze AI for Office is not enabled");
+
+/** Says which switch is off, the partner's or the server's, and who turns it on. */
+export function NotEnabledNotice({ partnerOff }: { partnerOff: boolean }) {
+  const { t } = useTranslation("ai");
+  return (
+    <div
+      className="rounded-lg border bg-card p-6 text-sm text-muted-foreground"
+      data-testid="ai-office-not-enabled"
+    >
+      <p className="font-medium text-foreground">
+        {partnerOff ? t("orgsTab.notEnabledForPartner.title") : t("orgsTab.notEnabled.title")}
+      </p>
+      <p className="mt-1">
+        {partnerOff ? t("orgsTab.notEnabledForPartner.description") : (
+          <Trans
+            i18nKey="orgsTab.notEnabled.description"
+            ns="ai"
+            components={{ code: <code className="rounded bg-muted px-1" /> }}
+          />
+        )}
+      </p>
+    </div>
+  );
+}
+
 const COLUMNS = ["organization", "status", "aiEnabled", "entraTenant", "cost", "messages"];
 
 export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
@@ -83,13 +119,22 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
   const [wizardOrgId, setWizardOrgId] = useState<string | null>(null);
   const [unmapOrg, setUnmapOrg] = useState<OrgStatusRow | null>(null);
   const [unmapping, setUnmapping] = useState(false);
-  const canWrite = usePermissions().can("organizations", "write");
+  const permitted = usePermissions().can("organizations", "write");
+  const siteLimited = useSiteLimit() === "limited" && permitted;
+  const canWrite = permitted && !siteLimited;
+  useCloseWhenSiteLimited(siteLimited, unmapOrg !== null, () => setUnmapOrg(null));
 
   const list = useWholeList<OrgStatusRow>("/client-ai/admin/orgs", async () => {
     const res = await fetchWithAuth("/client-ai/admin/orgs");
     if (res.status === 401) void navigateTo("/login", { replace: true });
+    if (res.status === 404) {
+      const body: unknown = await res.json().catch(() => null);
+      // What is off travels with the error, so a late answer for another organization cannot leave it behind.
+      const answer = body as { code?: unknown; error?: unknown } | null;
+      throw { ...loadErrorFromStatus(404, body), off: answer?.code === PARTNER_OFF ? "partnerOff" : isServerOff(answer) ? "serverOff" : undefined };
+    }
     return (await readBody<{ data?: OrgStatusRow[] }>(res)).data ?? [];
-  }, "ai-office-orgs");
+  });
   const { rows } = list.source;
 
   const unmap = async (org: OrgStatusRow): Promise<boolean> => {
@@ -187,11 +232,11 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
       visibleFor: (row) => canWrite || row.mapped,
       primary: true,
     },
-    action("policy", t("orgsTab.policy"), (row) => onOpenPolicy(row.orgId)),
+    action("policy", canWrite ? t("orgsTab.editPolicy") : t("orgsTab.viewPolicy"), (row) => onOpenPolicy(row.orgId)),
     {
       ...action("unmap", t("orgsTab.unmap"), setUnmapOrg),
       permission: "organizations:write",
-      visibleFor: (row) => row.mapped,
+      visibleFor: (row) => canWrite && row.mapped,
       confirm: "destructive",
     },
   ];
@@ -200,27 +245,11 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
     return [row.orgName, row.entraTenantId ?? ""].some((text) => text.toLowerCase().includes(needle));
   }, []);
 
-  // CLIENT_AI_ENTRA_CLIENT_ID dark-gate (Plan 1): the whole /client-ai/admin
-  // group 404s until the add-in app registration is configured on the API.
-  if (list.source.error?.kind === "notFound") {
-    return (
-      <div
-        className="rounded-lg border bg-card p-6 text-sm text-muted-foreground"
-        data-testid="ai-office-not-enabled"
-      >
-        <p className="font-medium text-foreground">
-          {t("orgsTab.notEnabled.title")}
-        </p>
-        <p className="mt-1">
-          <Trans
-            i18nKey="orgsTab.notEnabled.description"
-            ns="ai"
-            components={{ code: <code className="rounded bg-muted px-1" /> }}
-          />
-        </p>
-      </div>
-    );
-  }
+  // The whole /client-ai/admin group 404s until the add-in app registration is
+  // configured on the API (CLIENT_AI_ENTRA_CLIENT_ID), and while AI for Office is
+  // off for the partner. An older API sends no code: then it is said as before.
+  const off = (list.source.error as { off?: "partnerOff" | "serverOff" } | null)?.off;
+  if (off) return <NotEnabledNotice partnerOff={off === "partnerOff"} />;
 
   const wizardRow = wizardOrgId
     ? (rows.find((r) => r.orgId === wizardOrgId) ?? null)
@@ -232,7 +261,7 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
         <h2 className="text-lg font-semibold">{t("orgsTab.title")}</h2>
         <p className="text-sm text-muted-foreground">{t("orgsTab.description")}</p>
       </div>
-      {list.staleNotice}
+      {siteLimited && <SiteLimitNotice about="aiForOffice" />}
       <ObjectList<OrgStatusRow, never>
         listId="ai-office-orgs"
         hashPrefix="orgs"
@@ -247,9 +276,7 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
         rowSelection={false}
         actions={actions}
         toolbar={(bar) => (
-          <div className="flex min-w-0 grow basis-64 items-center rounded-lg max-sm:flex-col max-sm:items-stretch sm:max-w-md border bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring">
-            <SearchBox value={bar.search} onChange={bar.setSearch} scope={t("orgsTab.search")} wait={false} testId="ai-office-orgs-filter-search" />
-          </div>
+          <FilterBar state={bar} fields={[]} search={{ scope: t("orgsTab.search"), wait: false }} testId="ai-office-orgs-filter" />
         )}
         states={{
           empty: (
@@ -265,6 +292,8 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
 
       {wizardRow && (
         <OnboardingWizard
+          // Its steps start again when the limit to sites becomes known.
+          key={canWrite ? "change" : "view"}
           row={wizardRow}
           canWrite={canWrite}
           onClose={() => setWizardOrgId(null)}
@@ -274,7 +303,7 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
       )}
 
       <ConfirmDialog
-        open={unmapOrg !== null}
+        open={canWrite && unmapOrg !== null}
         onClose={() => setUnmapOrg(null)}
         onConfirm={() => { if (unmapOrg) void list.once(unmapOrg.orgId, () => unmap(unmapOrg)); }}
         title={t("orgsTab.removeMapping.title")}
@@ -439,20 +468,20 @@ function OnboardingWizard({
       onClose={requestClose}
       title={t("orgsTab.wizard.title", { orgName: row.orgName })}
       maxWidth="2xl"
-      className="p-6"
+      className="max-h-[90vh] overflow-y-auto p-6"
     >
       <h2 className="text-lg font-semibold">
         {t("orgsTab.wizard.title", { orgName: row.orgName })}
       </h2>
       <div
-        className="mt-3 flex items-center gap-2"
+        className="mt-3 flex flex-wrap items-center gap-2"
         data-testid="ai-office-wizard-steps"
       >
         {steps.map((s, i) => (
           <div key={s.n} className="flex items-center gap-2">
             {i > 0 && <div className="h-px w-6 bg-border" />}
             <span
-              className={`inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium ${
+              className={`inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium ${
                 step === s.n
                   ? "bg-primary text-primary-foreground"
                   : step > s.n
@@ -623,6 +652,10 @@ function OnboardingWizard({
           <p className="text-sm font-medium">
             {t("orgsTab.wizard.deployTitle")}
           </p>
+          <p className="text-sm text-muted-foreground">
+            {t("orgsTab.wizard.deployIntro")}
+          </p>
+          <AddinManifestFiles />
           <ol className="list-decimal space-y-1.5 pl-5 text-sm text-muted-foreground">
             <li>
               <Trans

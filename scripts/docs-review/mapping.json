@@ -3458,19 +3458,13 @@
       ]
     },
     {
-      "pattern": "apps/web/src/components/settings/BrandingEditor.tsx",
+      "pattern": "apps/web/src/components/settings/OrgBrandingEditor.tsx",
       "docs": [
         "features/branding.mdx"
       ]
     },
     {
       "pattern": "apps/web/src/components/settings/PartnerBrandingTab.tsx",
-      "docs": [
-        "features/branding.mdx"
-      ]
-    },
-    {
-      "pattern": "apps/web/src/components/portal/BrandingProvider.tsx",
       "docs": [
         "features/branding.mdx"
       ]

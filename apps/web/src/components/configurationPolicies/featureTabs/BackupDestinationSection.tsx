@@ -209,13 +209,9 @@ export function capabilitySummary(config?: BackupConfig | null): string {
   );
 }
 
-const PROVIDER_LABELS: Record<string, string> = {
-  s3: "Amazon S3",
-  local: "Local disk",
-};
-
 export function providerLabel(provider: string): string {
-  return PROVIDER_LABELS[provider] ?? provider;
+  if (provider === "local") return i18n.t("backup:deviceVaultStatus.types.local");
+  return provider === "s3" ? "Amazon S3" : provider;
 }
 
 function objectLockText(config: BackupConfig): string {
@@ -235,6 +231,46 @@ function objectLockText(config: BackupConfig): string {
     : i18n.t(
         "policies:configurationPolicies.featureTabs.backupTab.unavailable",
       );
+}
+
+// ── Result of a connection test ────────────────────────────────────────────────
+// Always there, so that a screen reader hears the text arrive. It has a
+// line of its own under the buttons: they keep their place when it appears.
+function TestResult({ status }: { status: TestStatus }) {
+  return (
+    <span
+      role="status"
+      data-testid="backup-destination-test-result"
+      className="inline-flex items-center gap-1 self-end text-xs text-muted-foreground empty:sr-only"
+    >
+      {status === "testing" && (
+        <>
+          <Loader2 className="h-3 w-3 animate-spin" />
+          {i18n.t("policies:configurationPolicies.featureTabs.backupTab.testing2")}
+        </>
+      )}
+      {status === "success" && (
+        <>
+          <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+          {i18n.t("policies:configurationPolicies.featureTabs.backupTab.connected")}
+        </>
+      )}
+      {status === "failed" && (
+        <>
+          <XCircle className="h-3 w-3 text-destructive" />
+          {i18n.t("policies:configurationPolicies.featureTabs.backupTab.failed2")}
+        </>
+      )}
+      {status === "unsupported" && (
+        <>
+          <MinusCircle className="h-3 w-3" />
+          {i18n.t(
+            "policies:configurationPolicies.featureTabs.backupTab.notTestedHere",
+          )}
+        </>
+      )}
+    </span>
+  );
 }
 
 // ── Destination card ───────────────────────────────────────────────────────────
@@ -342,7 +378,7 @@ function DestinationCard({
           </span>
         )}
       </div>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground">
           {i18n.t(
             "policies:configurationPolicies.featureTabs.backupTab.objectLock",
@@ -352,7 +388,7 @@ function DestinationCard({
           </span>
         </span>
         {selected && !readOnly && (
-          <div className="flex items-center gap-1.5">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
             <button
               type="button"
               onClick={(e) => {
@@ -369,48 +405,22 @@ function DestinationCard({
               type="button"
               onClick={(e) => {
                 e.preventDefault();
-                onTest();
+                if (testStatus !== "testing") onTest();
               }}
               data-feature-dirty-ignore
-              disabled={testStatus === "testing"}
-              className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition hover:bg-muted disabled:opacity-50"
+              // `disabled` would drop the focus while it tests.
+              aria-disabled={testStatus === "testing" || undefined}
+              className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
-              {testStatus === "testing" && (
-                <Loader2 className="h-3 w-3 animate-spin" />
+              <Shield className="h-3 w-3" />
+              {i18n.t(
+                "policies:configurationPolicies.featureTabs.backupTab.test",
               )}
-              {testStatus === "success" && (
-                <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-              )}
-              {testStatus === "failed" && (
-                <XCircle className="h-3 w-3 text-destructive" />
-              )}
-              {testStatus === "unsupported" && (
-                <MinusCircle className="h-3 w-3 text-muted-foreground" />
-              )}
-              {testStatus === "idle" && <Shield className="h-3 w-3" />}
-              {testStatus === "testing"
-                ? i18n.t(
-                    "policies:configurationPolicies.featureTabs.backupTab.testing2",
-                  )
-                : testStatus === "success"
-                  ? i18n.t(
-                      "policies:configurationPolicies.featureTabs.backupTab.connected",
-                    )
-                  : testStatus === "failed"
-                    ? i18n.t(
-                        "policies:configurationPolicies.featureTabs.backupTab.failed2",
-                      )
-                    : testStatus === "unsupported"
-                      ? i18n.t(
-                          "policies:configurationPolicies.featureTabs.backupTab.notTestedHere",
-                        )
-                      : i18n.t(
-                        "policies:configurationPolicies.featureTabs.backupTab.test",
-                      )}
             </button>
           </div>
         )}
       </div>
+      {selected && !readOnly && <TestResult status={testStatus} />}
     </label>
   );
 }

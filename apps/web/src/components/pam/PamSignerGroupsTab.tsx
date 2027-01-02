@@ -1,19 +1,22 @@
 import '@/lib/i18n';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePermissions } from '../../lib/permissions';
+import { useCloseWhenSiteLimited, useSiteLimit } from '../../lib/siteLimit';
 import { runAction, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import ReadFailed from '../shared/ReadFailed';
+import SiteLimitNotice from '../shared/SiteLimitNotice';
 import { ReadRegion } from '../shared/states';
+import { useListFocus } from '../shared/list/useListFocus';
 import { readListBody, rowsIn } from '../security/readListBody';
 import DeleteSignerGroupDialog from './DeleteSignerGroupDialog';
 import { useLiveRead, type OnRead } from './useLiveRead';
-import { type PamSignerGroup } from './types';
+import { type PamSigner, type PamSignerGroup } from './types';
 import {
   DialogHeader,
   EmptyState,
@@ -34,7 +37,16 @@ import {
   theadClass,
   theadRowClass,
   rowClass,
+  useSeveralOrganizations,
 } from './ui';
+import { RowOrganization } from '../security/RowOrganization';
+
+/** An entry as text: its name, with the thumbprint behind it when there is one. */
+function signerText(signer: PamSigner): string {
+  if (typeof signer === 'string') return signer;
+  const { subjectCn, thumbprint } = signer;
+  return subjectCn && thumbprint ? `${subjectCn} (${thumbprint})` : subjectCn ?? thumbprint ?? '';
+}
 
 /**
  * Manage reusable signer groups (trusted-publisher catalog). A group is a named
@@ -44,10 +56,18 @@ import {
 export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?: number; onRead?: OnRead }) {
   const { t } = useTranslation('security');
   const { can } = usePermissions();
-  const canManage = can('pam', 'manage_policy');
+  const permitted = can('pam', 'manage_policy');
+  const siteLimited = useSiteLimit() === 'limited' && permitted;
+  const canManage = permitted && !siteLimited;
+  const showOrg = useSeveralOrganizations();
   const [editing, setEditing] = useState<PamSignerGroup | null>(null);
   const [creating, setCreating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PamSignerGroup | null>(null);
+  useCloseWhenSiteLimited(siteLimited, creating || editing !== null || deleteTarget !== null, () => {
+    setCreating(false);
+    setEditing(null);
+    setDeleteTarget(null);
+  });
 
   const read = useLiveRead(
     '/pam/signer-groups',
@@ -59,6 +79,8 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
     liveTick,
     onRead,
   );
+  const listRef = useRef<HTMLDivElement>(null);
+  useListFocus(listRef, t('pamPamPage.tabs.signerGroups'));
 
   return (
     <div className="space-y-4">
@@ -82,6 +104,8 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
         )}
       </div>
 
+      {siteLimited && <SiteLimitNotice about="signerGroups" />}
+      <div ref={listRef}>
       <ReadRegion
         read={read}
         label={t('pamPamPage.tabs.signerGroups')}
@@ -116,6 +140,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
             <thead className={theadClass}>
               <tr className={theadRowClass}>
                 <th className={thClass}>{t('pamPamSignerGroupsTab.table.name', { defaultValue: 'Name' })}</th>
+                {showOrg && <th className={thClass}>{t('common:labels.organization')}</th>}
                 <th className={thClass}>{t('pamPamSignerGroupsTab.table.signers', { defaultValue: 'Signers' })}</th>
                 <th className={thActionsClass} />
               </tr>
@@ -125,6 +150,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
                 <tr
                   key={group.id}
                   className={rowClass}
+                  data-focus-row={group.id}
                   data-testid={`pam-signer-group-row-${group.id}`}
                 >
                   <td className={tdClass}>
@@ -140,17 +166,18 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
                       </div>
                     )}
                   </td>
+                  {showOrg && <td className={tdClass}><RowOrganization orgId={group.orgId} /></td>}
                   <td
-                    className={`${tdClass} max-w-[360px]`}
+                    className={`${tdClass} min-w-[180px] max-w-[360px] [overflow-wrap:anywhere]`}
                     data-testid={`pam-signer-group-signers-${group.id}`}
-                    title={group.signers.join(', ')}
+                    title={group.signers.map(signerText).join(', ')}
                   >
                     <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium tabular-nums">
                       {group.signers.length}
                     </span>
                     {group.signers.length > 0 && (
                       <span className="ml-2 text-xs text-muted-foreground">
-                        {group.signers.join(', ')}
+                        {group.signers.map(signerText).join(', ')}
                       </span>
                     )}
                   </td>
@@ -161,6 +188,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
                           type="button"
                           onClick={() => setEditing(group)}
                           data-testid={`pam-signer-group-edit-${group.id}`}
+                          aria-label={`${t('common:actions.edit')}: ${group.name}`}
                           className={btnOutlineClass}
                         >
                           {t('common:actions.edit', { defaultValue: 'Edit' })}
@@ -171,6 +199,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
                           type="button"
                           onClick={() => setDeleteTarget(group)}
                           data-testid={`pam-signer-group-delete-${group.id}`}
+                          aria-label={`${t('common:actions.delete')}: ${group.name}`}
                           className={btnOutlineDestructiveClass}
                         >
                           {t('common:actions.delete', { defaultValue: 'Delete' })}
@@ -187,8 +216,9 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
       </div>
         )}
       </ReadRegion>
+      </div>
 
-      {deleteTarget && (
+      {canManage && deleteTarget && (
         <DeleteSignerGroupDialog
           key={deleteTarget.id}
           group={deleteTarget}
@@ -198,7 +228,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
         />
       )}
 
-      {(creating || editing) && (
+      {canManage && (creating || editing) && (
         <PamSignerGroupModal
           group={editing}
           onClose={() => {
@@ -230,9 +260,9 @@ function PamSignerGroupModal({
   const isEdit = group !== null;
   const [name, setName] = useState(group?.name ?? '');
   const [description, setDescription] = useState(group?.description ?? '');
-  // One editable row per signer pattern; always keep at least one (blank) row so
-  // the add/remove controls have something to anchor to.
-  const [signers, setSigners] = useState<string[]>(
+  // One row per signer: text can be edited, an object (made through the API) only removed. Always keep at least
+  // one (blank) row so the add/remove controls have something to anchor to.
+  const [signers, setSigners] = useState<PamSigner[]>(
     group?.signers && group.signers.length > 0 ? group.signers : [''],
   );
   const [submitting, setSubmitting] = useState(false);
@@ -241,6 +271,11 @@ function PamSignerGroupModal({
   const nameId = useId();
   const descId = useId();
   const titleId = useId();
+  const signersId = useId();
+  const signersHelpId = useId();
+  const fixedHelpId = useId();
+  const hasFixed = signers.some((signer) => typeof signer !== 'string');
+  const signerNumber = (i: number) => t('pamPamSignerGroupsTab.modal.form.signerNumber', { number: i + 1 });
 
   const modalTitle = isEdit
     ? t('pamPamSignerGroupsTab.modal.title.edit', { defaultValue: 'Edit signer group' })
@@ -262,8 +297,8 @@ function PamSignerGroupModal({
     if (submitting) return;
     setError(null);
 
-    // The server trims/de-dupes; send the non-blank rows.
-    const cleaned = signers.map((s) => s.trim()).filter((s) => s.length > 0);
+    // The server trims/de-dupes; send the non-blank rows. An object goes back unchanged.
+    const cleaned = signers.map((s) => (typeof s === 'string' ? s.trim() : s)).filter((s) => s !== '');
 
     const payload: Record<string, unknown> = {
       name: name.trim(),
@@ -356,11 +391,11 @@ function PamSignerGroupModal({
           />
         </div>
 
-        <div>
-          <span className="mb-1 block text-sm font-medium">
+        <div role="group" aria-labelledby={signersId} aria-describedby={hasFixed ? `${signersHelpId} ${fixedHelpId}` : signersHelpId}>
+          <span id={signersId} className="mb-1 block text-sm font-medium">
             {t('pamPamSignerGroupsTab.modal.form.signers', { defaultValue: 'Signers' })}
           </span>
-          <p className="mb-2 text-xs text-muted-foreground">
+          <p id={signersHelpId} className="mb-2 text-xs text-muted-foreground">
             {t('pamPamSignerGroupsTab.modal.form.signersHelp', {
               defaultValue:
                 'One Authenticode signer (subject CN) per row; matched case-insensitively.',
@@ -369,22 +404,30 @@ function PamSignerGroupModal({
           <div className="space-y-2">
             {signers.map((signer, i) => (
               <div key={i} className="flex items-center gap-2">
-                <input
-                  value={signer}
-                  onChange={(e) => updateSigner(i, e.target.value)}
-                  placeholder={t('pamPamSignerGroupsTab.modal.form.signerPlaceholder', {
-                    defaultValue: 'e.g. Microsoft Corporation',
-                  })}
-                  maxLength={255}
-                  data-testid={`pam-signer-group-signer-${i}`}
-                  className={inputClass}
-                />
+                {typeof signer === 'string' ? (
+                  <input
+                    value={signer}
+                    aria-label={signerNumber(i)}
+                    onChange={(e) => updateSigner(i, e.target.value)}
+                    placeholder={t('pamPamSignerGroupsTab.modal.form.signerPlaceholder', {
+                      defaultValue: 'e.g. Microsoft Corporation',
+                    })}
+                    maxLength={255}
+                    data-testid={`pam-signer-group-signer-${i}`}
+                    className={inputClass}
+                  />
+                ) : (
+                  <p
+                    data-testid={`pam-signer-group-signer-${i}`}
+                    className="min-w-0 flex-1 rounded-md border bg-muted px-3 py-2 text-sm [overflow-wrap:anywhere]"
+                  >
+                    {signerText(signer)}
+                  </p>
+                )}
                 <button
                   type="button"
                   onClick={() => removeSigner(i)}
-                  aria-label={t('pamPamSignerGroupsTab.modal.actions.removeSigner', {
-                    defaultValue: 'Remove signer',
-                  })}
+                  aria-label={`${t('pamPamSignerGroupsTab.modal.actions.removeSigner')}: ${signerText(signer).trim() || signerNumber(i)}`}
                   data-testid={`pam-signer-group-remove-signer-${i}`}
                   className="rounded-md border border-destructive/40 p-2 text-destructive shadow-xs transition-colors hover:bg-destructive/10"
                 >
@@ -393,6 +436,11 @@ function PamSignerGroupModal({
               </div>
             ))}
           </div>
+          {hasFixed && (
+            <p id={fixedHelpId} data-testid="pam-signer-group-fixed-help" className="mt-2 text-xs text-muted-foreground">
+              {t('pamPamSignerGroupsTab.modal.form.fixedEntry')}
+            </p>
+          )}
           <button
             type="button"
             onClick={addSigner}

@@ -114,6 +114,49 @@ describe("BackupProvidersIntegration", () => {
     expect((screen.getByTestId("backup-add-password") as HTMLInputElement).type).toBe("text");
   });
 
+  it("a second press on Add connection keeps what was typed, and goes to the first field", async () => {
+    render(<BackupProvidersIntegration />);
+    fireEvent.click(await screen.findByTestId("backup-providers-add"));
+    fireEvent.change(screen.getByTestId("backup-add-name"), { target: { value: "Second Cove" } });
+    fireEvent.click(screen.getByTestId("backup-providers-add"));
+    expect(screen.getByTestId("backup-add-name")).toHaveValue("Second Cove");
+    expect(screen.getByTestId("backup-add-provider")).toHaveFocus();
+    // Taken out again, there is nothing to keep.
+    fireEvent.change(screen.getByTestId("backup-add-name"), { target: { value: "" } });
+    fireEvent.click(screen.getByTestId("backup-providers-add"));
+    expect(screen.queryByTestId("backup-add-name")).toBeNull();
+  });
+
+  it("closed with Cancel, the form is empty and its eye shut when it opens again", async () => {
+    render(<BackupProvidersIntegration />);
+    fireEvent.click(await screen.findByTestId("backup-providers-add"));
+    fireEvent.change(screen.getByTestId("backup-add-name"), { target: { value: "Second Cove" } });
+    fireEvent.change(screen.getByTestId("backup-add-password"), { target: { value: "s3cret" } });
+    fireEvent.click(screen.getByTestId("backup-add-password-toggle"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByTestId("backup-add-password")).toBeNull();
+    fireEvent.click(screen.getByTestId("backup-providers-add"));
+    expect(screen.getByTestId("backup-add-password")).toHaveValue("");
+    expect(screen.getByTestId("backup-add-password")).toHaveAttribute("type", "password");
+    expect(screen.getByTestId("backup-add-name")).toHaveValue("");
+  });
+
+  it("stays open while it is being saved: the answer would empty what is typed after a new start", async () => {
+    let answer: (value: Response) => void = () => {};
+    render(<BackupProvidersIntegration />);
+    fireEvent.click(await screen.findByTestId("backup-providers-add"));
+    for (const field of ["name", "partner-name", "username", "password"]) {
+      fireEvent.change(screen.getByTestId(`backup-add-${field}`), { target: { value: "x" } });
+    }
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    fireEvent.click(screen.getByTestId("backup-add-submit"));
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(screen.getByTestId("backup-providers-add")).toBeDisabled();
+    await act(async () => answer(res({ error: "No" }, false, 400)));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled());
+    expect(screen.getByTestId("backup-add-password")).toHaveValue("x");
+  });
+
   it("D12: never lets the browser autofill the Cove username/password with the Breeze login", async () => {
     render(<BackupProvidersIntegration />);
     fireEvent.click(await screen.findByTestId("backup-providers-add"));
@@ -208,6 +251,52 @@ describe("BackupProvidersIntegration", () => {
     render(<BackupProvidersIntegration />);
     expect(await screen.findByTestId("backup-providers-error")).toBeInTheDocument();
     expect(screen.queryByTestId("backup-providers-empty")).toBeNull();
+  });
+
+  it("offers Add only when the list was read, and reads again on Retry", async () => {
+    let answer: (r: Response) => void = () => undefined;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    render(<BackupProvidersIntegration />);
+    expect(screen.queryByTestId("backup-providers-add")).toBeNull();
+    await act(async () => answer(res({ error: "nope" }, false, 500)));
+    expect(screen.getByTestId("backup-providers-error")).toHaveTextContent("Could not load backup connections");
+    expect(screen.queryByTestId("backup-providers-add")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("backup-providers-error-retry"));
+    expect(await screen.findByTestId("backup-connection-conn-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("backup-providers-error")).toBeNull();
+    expect(screen.getByTestId("backup-providers-add")).toBeInTheDocument();
+  });
+
+  it("offers Add on a list that was read and is empty", async () => {
+    routeFetch([]);
+    render(<BackupProvidersIntegration />);
+    await screen.findByTestId("backup-providers-empty");
+    expect(screen.getByTestId("backup-providers-add")).toBeInTheDocument();
+  });
+
+  it("draws a refusal as no access, without Retry and without Add", async () => {
+    fetchMock.mockResolvedValue(res({ error: "no" }, false, 403));
+    render(<BackupProvidersIntegration />);
+    expect(await screen.findByTestId("backup-providers-denied")).toBeInTheDocument();
+    expect(screen.queryByTestId("backup-providers-error-retry")).toBeNull();
+    expect(screen.queryByTestId("backup-providers-add")).toBeNull();
+  });
+
+  it("keeps the connections, and what was typed, when reading them again fails, with one Retry", async () => {
+    render(<BackupProvidersIntegration />);
+    fireEvent.change(await screen.findByTestId("backup-connection-name"), { target: { value: "Typed name" } });
+    fetchMock.mockImplementation(async (input) =>
+      String(input) === "/backup/providers/connections" ? res({ error: "down" }, false, 500) : res({ success: true, data: [] }));
+    fireEvent.click(screen.getByTestId("backup-connection-sync"));
+    const retry = await screen.findByTestId("backup-providers-stale-retry");
+    expect(screen.getAllByRole("button", { name: "Retry" })).toHaveLength(1);
+    expect(screen.getByTestId("backup-connection-name")).toHaveValue("Typed name");
+    expect(screen.getByTestId("backup-providers-add")).toBeInTheDocument();
+    routeFetch();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByTestId("backup-providers-stale")).toBeNull());
+    expect(screen.getByTestId("backup-connection-name")).toHaveValue("Typed name");
   });
 
   it("surfaces a load failure when a per-connection customer fetch fails, instead of a silently-empty mapping grid", async () => {

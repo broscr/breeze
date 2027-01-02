@@ -1,4 +1,5 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ConsentForm from './ConsentForm';
@@ -68,6 +69,16 @@ describe('ConsentForm', () => {
     expect(screen.getByRole('button', { name: /Approve/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Deny/ })).toBeTruthy();
     expect(screen.queryByLabelText(/Connect to which tenant/)).toBeNull();
+  });
+
+  it('leads to the connected apps of the account, in a new tab so that the request stays open', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(interactionFixture()));
+    render(<ConsentForm uid="uid-1" />);
+    const link = await screen.findByRole('link', { name: 'Account → Connected apps' });
+    expect(link).toHaveAttribute('href', '/account/connected-apps');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link.closest('p')).toHaveTextContent('You can revoke this access anytime from Account → Connected apps.');
   });
 
   it('shows the client_id as a subtitle when client_name differs', async () => {
@@ -579,5 +590,26 @@ describe('ConsentForm — MCP tool list mode (#12429)', () => {
     render(<ConsentForm uid="uid-1" />);
     await screen.findByTestId('mcp-tool-list-mode');
     expect(select().value).toBe('inherit');
+  });
+});
+
+describe('ConsentForm by keyboard', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('keeps the focus while it sends, sends once, and then puts it on the error and says it', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValueOnce(jsonResponse(interactionFixture()));
+    render(<ConsentForm uid="uid-1" />);
+    const approve = await screen.findByRole('button', { name: /Approve/ });
+    const region = screen.getAllByRole('alert').find((el) => el.textContent === '')!;
+    let answer: (r: Response) => void = () => {};
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    approve.focus();
+    await user.keyboard('{Enter}{Enter}');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(approve).toHaveFocus();
+    await act(async () => answer(jsonResponse({ message: 'The request is over' }, 400)));
+    expect(screen.getByRole('heading', { name: 'Something went wrong' })).toHaveFocus();
+    expect(region).toHaveTextContent('The request is over');
   });
 });

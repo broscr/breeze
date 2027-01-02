@@ -14,6 +14,7 @@ import type {
 } from '@breeze/shared';
 
 import { ENTITY_LINK_CLASS, EntityLink } from '@/components/shared/EntityLink';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
 import { MissingValue } from '@/components/shared/states/MissingValue';
 import { deviceDisplayLabel, deviceSecondaryHostname } from '@/lib/deviceDisplayLabel';
 import { shownDeviceStatus } from '@/lib/maintenanceResource';
@@ -42,6 +43,7 @@ import { DiskUsageBars, displayedDisks, type DeviceDiskUsage, type DiskUsageScop
 import { DeviceAttentionPills, type AttentionLookup } from '../deviceAttentionCounts';
 import type { CustomFieldDefinition } from '../../../stores/customFieldDefinitions';
 import { AgentVersionBadges, HelperVersionBadge, reliabilityPresentation, StatusBadges } from './deviceRowBadges';
+import { deviceStatusKey } from './deviceStatusWords';
 
 export type DeviceRow = DeviceSummary;
 
@@ -92,10 +94,6 @@ const statusColors: Record<string, string> = {
   updating: 'bg-info/15 text-info border-info/30',
 };
 const NEUTRAL_STATUS = 'bg-muted text-muted-foreground border-border';
-
-const KNOWN_STATUSES = new Set([
-  'online', 'offline', 'maintenance', 'decommissioned', 'quarantined', 'updating', 'pending', 'unknown',
-]);
 
 export function hostnameCell(env: CellEnv, row: DeviceRow): ReactNode {
   return deviceNameCell(row, undefined, env.onOpenManualRow);
@@ -182,10 +180,16 @@ export function typeCell(env: CellEnv, row: DeviceRow): ReactNode {
   return <span className="whitespace-nowrap text-muted-foreground">{getDeviceRoleLabel(row.assetType)}</span>;
 }
 
+/** The name as a link to its record, or as text for a person who may not open it. */
+function OwnerName({ kind, id, name }: { kind: 'org' | 'site'; id: string; name: string }) {
+  const opens = useOpensRecords();
+  return <EntityLink kind={kind} id={opens[kind] ? id : ''} name={name} tone="muted" tabIndex={-1} />;
+}
+
 export function organizationCell(row: DeviceRow): ReactNode {
   return (
-    <span className="block min-w-0 max-w-[min(20rem,25vw)] truncate text-muted-foreground" title={row.orgName}>
-      <EntityLink kind="org" id={row.orgId} name={row.orgName} tone="muted" tabIndex={-1} />
+    <span className="block min-w-0 truncate sm:max-w-[min(20rem,25vw)] text-muted-foreground" title={row.orgName}>
+      <OwnerName kind="org" id={row.orgId} name={row.orgName} />
     </span>
   );
 }
@@ -194,7 +198,7 @@ export function siteCell(env: CellEnv, row: DeviceRow): ReactNode {
   if (!row.siteId || !row.siteName) return missing(row);
   return (
     <span className="block max-w-[160px] truncate text-muted-foreground" title={row.siteName}>
-      <EntityLink kind="site" id={row.siteId} name={row.siteName} tone="muted" tabIndex={-1} />
+      <OwnerName kind="site" id={row.siteId} name={row.siteName} />
     </span>
   );
 }
@@ -249,9 +253,8 @@ export function headlessCell(env: CellEnv, row: DeviceRow): ReactNode {
 export function statusCell(env: CellEnv, row: DeviceRow): ReactNode {
   const { t } = env;
   const status = shownDeviceStatus(row);
-  const label = KNOWN_STATUSES.has(status)
-    ? t(/* i18n-dynamic */ `devices:deviceList.statuses.full.${status}`)
-    : status;
+  const key = deviceStatusKey(row.class, status);
+  const label = key ? t(/* i18n-dynamic */ key) : status;
   // #8407: the primary status, at most one secondary pill (the rest behind "+N"), the reboot dot.
   return (
     <div className="flex items-center gap-1">

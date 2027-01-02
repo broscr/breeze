@@ -5,6 +5,7 @@ import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { ActionError, runAction } from '@/lib/runAction';
 import { formatTime } from './backupDashboardHelpers';
 import MaturityBadge from '../shared/MaturityBadge';
+import { NEUTRAL_CHIP_TEXT } from '../tickets/ticketConfig';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import '../../lib/i18n';
@@ -49,7 +50,7 @@ const statusConfig: Record<VaultStatus, { icon: typeof CheckCircle2; className: 
   syncing: { icon: RefreshCw, className: 'text-primary-ink bg-primary/10' },
   completed: { icon: CheckCircle2, className: 'text-success-ink bg-success/10' },
   failed: { icon: XCircle, className: 'text-destructive-ink bg-destructive/10' },
-  never: { icon: Clock, className: 'text-muted-foreground bg-muted' },
+  never: { icon: Clock, className: `bg-muted ${NEUTRAL_CHIP_TEXT}` },
 };
 
 // The server writes lastSyncStatus as one of completed/ok/success, failed/error,
@@ -255,21 +256,21 @@ export default function DeviceVaultStatus({ deviceId }: { deviceId: string }) {
           <XCircle className="h-3 w-3 shrink-0" /> {error}
         </p>
       )}
-      <div className="mt-3 grid gap-3 sm:grid-cols-4">
+      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-4">
         <div>
-          <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{t('deviceVaultStatus.path')}</p>
-          <p className="mt-0.5 truncate font-mono text-xs text-foreground">{vault.vaultPath}</p>
+          <p className="text-xs font-medium text-muted-foreground">{t('deviceVaultStatus.path')}</p>
+          <p className="mt-0.5 truncate font-mono text-xs text-foreground" title={vault.vaultPath}>{vault.vaultPath}</p>
         </div>
         <div>
-          <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{t('deviceVaultStatus.type')}</p>
+          <p className="text-xs font-medium text-muted-foreground">{t('deviceVaultStatus.type')}</p>
           <p className="mt-0.5 text-xs text-foreground">{t(/* i18n-dynamic */ `deviceVaultStatus.types.${vault.vaultType}`, { defaultValue: vault.vaultType })}</p>
         </div>
         <div>
-          <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{t('deviceVaultStatus.lastSync')}</p>
+          <p className="text-xs font-medium text-muted-foreground">{t('deviceVaultStatus.lastSync')}</p>
           <p className="mt-0.5 text-xs text-foreground">{formatTime(vault.lastSyncAt)}</p>
         </div>
         <div>
-          <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{t('deviceVaultStatus.status')}</p>
+          <p className="text-xs font-medium text-muted-foreground">{t('deviceVaultStatus.status')}</p>
           <span className={cn('mt-0.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium', sCfg.className)}>
             <StatusIcon className={cn('h-3 w-3', normalizedStatus === 'syncing' && 'animate-spin')} />
             {t(/* i18n-dynamic */ `recordStatus.${normalizedStatus}`)}

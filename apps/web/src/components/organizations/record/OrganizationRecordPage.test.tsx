@@ -221,7 +221,7 @@ describe('OrganizationRecordPage — happy path', () => {
     const user = userEvent.setup();
     render(<OrganizationRecordPage orgId={RECORD_ORG} />);
     await waitFor(() => expect(screen.getByTestId('org-overview-stat-devices')).toBeTruthy());
-    const stat = screen.getByTestId('org-overview-stat-devices');
+    const stat = screen.getByTestId('org-overview-stat-devices-link');
     expect(stat.tagName).toBe('A');
     expect(stat).toHaveAttribute('href', '#devices');
     await user.click(stat);
@@ -371,7 +371,7 @@ describe('OrganizationRecordPage — happy path', () => {
     });
     // The Devices page's pickers and dialogs read in the record's org too (#14310).
     await waitFor(() => {
-      for (const path of ['/orgs/sites?', '/device-groups?orgId=', '/agent-versions/effective?']) {
+      for (const path of ['/orgs/sites?', '/device-groups?ownerScope=all', '/agent-versions/effective?']) {
         expect(requestedUrls.some((url) => url.includes(path) && url.includes(`orgId=${RECORD_ORG}`)), path).toBe(true);
       }
     });
@@ -573,16 +573,38 @@ describe('OrganizationRecordPage — merge and restore', () => {
       [`/orgs/organizations/${RECORD_ORG}`]: () => json({ ...ORG_BODY, status: 'archived', archived: true }),
     });
 
-  it('says after Restore that the organization was restored, and sends one request for two presses', async () => {
-    archivedWith(() => json({ ok: true }));
+  it('says after Restore what still has to be done, as the list does, and sends one request for two presses', async () => {
+    archivedWith(() => json({ status: 'active', recreateRequired: ['Agents that completed the archive uninstall must be re-enrolled.'] }));
     render(<OrganizationRecordPage orgId={RECORD_ORG} />);
     const button = await screen.findByTestId('org-record-restore');
     act(() => {
       button.click();
       button.click();
     });
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Acme Dental was restored.' })));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success',
+      message: "Acme Dental restored — status: Active. Before it's fully usable again: Agents that completed the archive uninstall must be re-enrolled.",
+    })));
     expect(requestedUrls.filter((u) => u.includes('/restore'))).toHaveLength(1);
+  });
+
+  it('says after Restore that an organization came back as suspended', async () => {
+    archivedWith(() => json({ status: 'suspended', recreateRequired: [] }));
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    await userEvent.click(await screen.findByTestId('org-record-restore'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'success',
+      message: 'Acme Dental restored — status: Suspended. It was suspended before being archived, so it has been restored as suspended — resolve that before it resumes normal access.',
+    })));
+  });
+
+  it.each([
+    ['its permanent deletion has started', { error: 'Organization is already purging and can no longer be restored' }, 410, /^This organization is already being permanently deleted/],
+    ['the sign-in has no second factor', { error: 'MFA required', code: 'MFA_REQUIRED' }, 403, /^Restoring organizations requires multi-factor/],
+  ])('gives the reason of the list when Restore is refused because %s', async (_name, body, status, message) => {
+    archivedWith(() => json(body, status));
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    await userEvent.click(await screen.findByTestId('org-record-restore'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(message) })));
   });
 
   it('says that the result of a restore without an answer is not known, and reads the record again', async () => {
@@ -774,7 +796,7 @@ describe('OrganizationRecordPage — permission gating', () => {
     });
     render(<OrganizationRecordPage orgId={RECORD_ORG} />);
     await waitFor(() => expect(screen.getByTestId('org-overview-stat-devices')).toBeTruthy());
-    expect(screen.getByTestId('org-overview-stat-devices').tagName).not.toBe('A');
+    expect(screen.getByTestId('org-overview-stat-devices').querySelector('a')).toBeNull();
   });
 
   it('falls back to Overview when the hash names a tab this user cannot see', async () => {
@@ -887,5 +909,39 @@ describe('OrganizationRecordPage — Users tab', () => {
     render(<OrganizationRecordPage orgId={RECORD_ORG} />);
     await screen.findByRole('tab', { name: 'Overview' });
     expect(usersTab()).toBeNull();
+  });
+});
+
+describe('OrganizationRecordPage — an archived organization', () => {
+  const show = async (status: string, permissions?: Permission[]) => {
+    seedAuth(PARTNER_TOKEN, permissions);
+    routeFetch({ [`/orgs/organizations/${RECORD_ORG}`]: () => json({ ...ORG_BODY, status, archived: true }) });
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    return screen.findByTestId('org-record-archived-banner');
+  };
+  const READ = ['organizations', 'reports'].map((resource) => ({ resource, action: 'read' })) as Permission[];
+
+  it('offers no Restore to a person who can only read, and does not tell them to', async () => {
+    const banner = await show('archived', READ);
+    expect(banner).toHaveTextContent(/^This organization is archived and read only\.$/);
+    expect(screen.queryByTestId('org-record-restore')).toBeNull();
+  });
+
+  it('offers it with organizations:write, the right of the route', async () => {
+    const banner = await show('archived', [...READ, { resource: 'organizations', action: 'write' } as Permission]);
+    expect(banner).toHaveTextContent('Restore it to make changes.');
+    expect(screen.getByTestId('org-record-restore')).toBeInTheDocument();
+  });
+
+  it('says archived while its agents are still being removed, also in the history of reports', async () => {
+    await show('offboarding');
+    expect(screen.getByTestId('org-record-status')).toHaveTextContent(/^Archived$/);
+    expect(await screen.findByTestId('org-report-history')).toHaveTextContent(/archived/i);
+    expect(screen.getByTestId('org-report-history')).not.toHaveTextContent(/offboarding/i);
+  });
+
+  it('still says that it is being deleted for good', async () => {
+    await show('purging');
+    expect(screen.getByTestId('org-record-status')).not.toHaveTextContent(/^Archived$/);
   });
 });

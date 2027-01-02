@@ -48,6 +48,7 @@
       "selectedRing": "(sem nome)",
       "messageRingOne": "Aprovar “{{patch}}” em {{count}} dispositivo em todas as organizações no anel {{ring}}?",
       "messageRingMany": "Aprovar “{{patch}}” em {{count}} dispositivos em todas as organizações no anel {{ring}}?",
+      "messageRingUncounted": "Aprovar “{{patch}}” para todos os dispositivos do anel {{ring}}, em todas as organizações?",
       "messagePartnerWide": "Aprovar “{{patch}}” para todas as organizações do seu parceiro?"
     },
     "checkingAccess": "Verificando seu acesso..."
@@ -55,6 +56,10 @@
   "patchComplianceView": {
     "emptyValue": "—",
     "empty": "Nenhum dispositivo encontrado.",
+    "counted": {
+      "ring": "Aqui contam somente os patches aprovados para este próprio anel de atualização. Os patches aprovados para todos os anéis, ou somente pelas regras do anel, não contam; por isso, ainda podem faltar alguns em um dispositivo que mostra “{{ok}}”.",
+      "allRings": "Aqui contam todos os patches pendentes, aprovados ou não. Uma aprovação para qualquer anel de atualização ou para todos os anéis conta como aprovada; a que é dada somente pelas regras de um anel, não."
+    },
     "errors": {
       "summary": "Não foi possível carregar os totais de todos os dispositivos."
     },
@@ -64,6 +69,7 @@
       "view": "Ver"
     },
     "export": {
+      "noPermission": "Sua função não tem a permissão necessária.",
       "selectOrganization": "Selecione uma organização para exportar um relatório de conformidade",
       "generateFailed": "Falha ao gerar relatório",
       "queued": "Relatório de conformidade {{reportId}} enfileirado. Preparando download...",
@@ -327,13 +333,12 @@
       "deferredUndated": "Adiado até alguém decidir"
     },
     "actions": {
-      "deploy": "Implantar",
+      "chooseDevices": "Escolher dispositivos para aplicar patches",
       "review": "Revisar",
       "unapprove": "Remover aprovação",
       "details": "Detalhes",
       "approveCount": "Aprovar {{count}}",
       "declineCount": "Recusar {{count}}",
-      "deployCount": "Implantar {{count}}",
       "clearSelection": "Limpar seleção",
       "tryAgain": "Tentar novamente",
       "change": "Alterar"
@@ -721,14 +726,16 @@
     "placeholders": {
       "name": "ex.: Piloto, Geral",
       "description": "Opcional — para que este anel serve",
-      "noDeadline": "Sem prazo"
+      "noDeadline": "Quando a retenção termina"
     },
     "help": {
-      "rolloutOrder": "Números menores são implantados primeiro."
+      "rolloutOrder": "Define apenas a posição do anel na lista. Para que um anel espere mais do que outro, ative “Aprovar automaticamente” e dê a ele mais dias em “Reter após o lançamento”.",
+      "deadlineDays": "Dias após o fim do período em “Reter após o lançamento” ou, se o patch não for retido, após o lançamento. Depois disso, um patch aprovado que ainda falta conta como atrasado na conformidade de patches. Sem um valor, ele conta assim que deixa de ser retido. Sem data de lançamento (por exemplo, Linux, winget, Homebrew), o dia em que o patch ficou pendente no dispositivo pela primeira vez conta como lançamento. Nada é instalado sozinho quando os dias passam.",
+      "rebootGraceHours": "Salvo com o anel, mas ainda não usado. Por quanto tempo um usuário pode adiar uma reinicialização é definido nas configurações de patches da política de configuração."
     },
     "installEnforcement": {
       "title": "Obrigatoriedade de instalação",
-      "description": "Quanto tempo os dispositivos têm para instalar patches aprovados e por quanto tempo um usuário pode adiar a reinicialização. O comportamento de reinicialização em si é definido por política na aba Patch."
+      "description": "Quando os patches aprovados contam como atrasados e quais versões são retidas. Quando os patches são instalados e os dispositivos reiniciados é definido nas configurações de patches da política de configuração."
     },
     "featureUpdates": {
       "title": "Atualizações de recursos do Windows",
@@ -838,6 +845,10 @@
     "noMatches": "Nenhuma correspondência.",
     "orEnterAPackageIDManually": "Ou insira manualmente um ID de pacote",
     "removeRuleFor": "Remover regra de {{application}}",
+    "ruleAdded": "Regra adicionada para {{application}}. Salve o anel para aplicá-la.",
+    "ruleExists": "{{application}} já tem uma regra.",
+    "ruleFor": "Regra de {{application}}",
+    "maxVersionFor": "Versão máxima de {{application}}",
     "scopeNote": "Estas regras se aplicam a todos os dispositivos cuja política de configuração vincula este anel.",
     "linuxPackage": "Pacote Linux",
     "appPackage": "Pacote de app",
@@ -984,12 +995,12 @@
   "heldVersions": {
     "loading": "Carregando versões retidas",
     "loadFailed": "Não foi possível carregar as versões retidas.",
-    "refreshFailed": "Não foi possível atualizar a lista. Exibindo o último resultado.",
     "description": "Versões que o Breeze não instalará. Uma versão se aplica a todos os dispositivos da sua conta de parceiro, a menos que indique estar retida apenas para uma organização.",
+    "search": "Pesquisar versões retidas...",
+    "object": "versões retidas",
     "onlyFor": "Somente para {{organization}}. Será retida para todas se uma segunda organização a relatar.",
     "oneOrganization": "uma organização",
     "holdForAll": "Reter para todas",
-    "holdForAllRow": "Reter {{packageId}} {{version}} para todas as organizações",
     "holdButton": "Reter uma versão",
     "empty": "Nenhuma versão retida.",
     "release": "Liberar",
@@ -1000,7 +1011,6 @@
       "version": "Versão",
       "why": "Motivo",
       "until": "Até",
-      "actions": "Ações",
       "type": "Tipo"
     },
     "why": {

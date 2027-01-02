@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId } from "react";
 import { LifeBuoy } from "lucide-react";
 import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
@@ -88,6 +88,7 @@ export default function HelperTab({
   onLinkChanged,
   parentLink,
 }: FeatureTabProps) {
+  const fieldId = useId();
   useTranslation("policies");
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
   const isInherited = !!parentLink && !existingLink;
@@ -178,7 +179,7 @@ export default function HelperTab({
     >
       <div className="space-y-6">
         {/* Deploy toggle */}
-        <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
+        <div className="flex items-center justify-between gap-4 rounded-md border bg-background px-4 py-3">
           <div>
             <p className="text-sm font-medium">
               {i18n.t(
@@ -206,7 +207,7 @@ export default function HelperTab({
             )}
             data-testid="helper-deploy"
             onClick={() => update("enabled", !settings.enabled)}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.enabled ? "bg-emerald-500/80" : "bg-muted"}`}
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${settings.enabled ? "bg-emerald-500/80" : "bg-muted"}`}
           >
             <span
               className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.enabled ? "translate-x-5" : "translate-x-1"}`}
@@ -215,9 +216,9 @@ export default function HelperTab({
         </div>
 
         {/* Endpoint messaging: independent of the tray options below. */}
-        <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
+        <div className="flex items-center justify-between gap-4 rounded-md border bg-background px-4 py-3">
           <div>
-            <p className="text-sm font-medium">
+            <p className="text-sm font-medium" id={`${fieldId}-endpointMessaging`}>
               {i18n.t("policies:configurationPolicies.featureTabs.helperTab.endpointMessaging")}
             </p>
             <p className="text-xs text-muted-foreground">
@@ -233,6 +234,7 @@ export default function HelperTab({
             type="button"
             role="switch"
             aria-checked={settings.endpointMessaging.enabled}
+            aria-labelledby={`${fieldId}-endpointMessaging`}
             data-testid="helper-endpoint-messaging"
             onClick={() =>
               update("endpointMessaging", {
@@ -240,7 +242,7 @@ export default function HelperTab({
                 enabled: !settings.endpointMessaging.enabled,
               })
             }
-            className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.endpointMessaging.enabled ? "bg-emerald-500/80" : "bg-muted"}`}
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${settings.endpointMessaging.enabled ? "bg-emerald-500/80" : "bg-muted"}`}
           >
             <span
               className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.endpointMessaging.enabled ? "translate-x-5" : "translate-x-1"}`}
@@ -350,7 +352,7 @@ export default function HelperTab({
             </label>
 
             {/* Assistant (#13240): the assistant feature only; Assist stays. */}
-            <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
+            <div className="flex items-center justify-between gap-4 rounded-md border bg-background px-4 py-3">
               <div>
                 <p className="text-sm font-medium" id="helper-assistant-label">
                   {i18n.t("policies:configurationPolicies.featureTabs.helperTab.assistantSwitch")}
@@ -367,7 +369,7 @@ export default function HelperTab({
                 disabled={!settings.enabled}
                 data-testid="helper-assistant-enabled"
                 onClick={() => update("assistantEnabled", !settings.assistantEnabled)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.assistantEnabled ? "bg-emerald-500/80" : "bg-muted"}`}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${settings.assistantEnabled ? "bg-emerald-500/80" : "bg-muted"}`}
               >
                 <span
                   className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.assistantEnabled ? "translate-x-5" : "translate-x-1"}`}
@@ -376,7 +378,7 @@ export default function HelperTab({
             </div>
 
             {/* First-run notice (#13240 W03): once per account, never opens Assist. */}
-            <div className="flex items-center justify-between rounded-md border bg-background px-4 py-3">
+            <div className="flex items-center justify-between gap-4 rounded-md border bg-background px-4 py-3">
               <div>
                 <p className="text-sm font-medium" id="helper-first-run-notice-label">
                   {i18n.t("policies:configurationPolicies.featureTabs.helperTab.firstRunNotice")}
@@ -393,7 +395,7 @@ export default function HelperTab({
                 disabled={!settings.enabled}
                 data-testid="helper-first-run-notice"
                 onClick={() => update("firstRunNotice", !settings.firstRunNotice)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${settings.firstRunNotice ? "bg-emerald-500/80" : "bg-muted"}`}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${settings.firstRunNotice ? "bg-emerald-500/80" : "bg-muted"}`}
               >
                 <span
                   className={`inline-block h-5 w-5 rounded-full bg-white transition ${settings.firstRunNotice ? "translate-x-5" : "translate-x-1"}`}
@@ -435,12 +437,13 @@ export default function HelperTab({
 
             {/* Portal URL */}
             <div>
-              <label className="text-sm font-medium">
+              <label htmlFor={`${fieldId}-customPortalURL`} className="text-sm font-medium">
                 {i18n.t(
                   "policies:configurationPolicies.featureTabs.helperTab.customPortalURL",
                 )}
               </label>
               <input
+                id={`${fieldId}-customPortalURL`}
                 type="text"
                 value={settings.portalUrl ?? ""}
                 disabled={!settings.enabled}
@@ -459,12 +462,13 @@ export default function HelperTab({
 
             {/* Helper lifecycle mode (RD Session Hosts) */}
             <div>
-              <label className="text-sm font-medium">
+              <label htmlFor={`${fieldId}-lifecycleMode`} className="text-sm font-medium">
                 {i18n.t(
                   "policies:configurationPolicies.featureTabs.helperTab.lifecycleMode",
                 )}
               </label>
               <select
+                id={`${fieldId}-lifecycleMode`}
                 value={settings.lifecycleMode ?? "auto"}
                 disabled={!settings.enabled}
                 onChange={(e) =>

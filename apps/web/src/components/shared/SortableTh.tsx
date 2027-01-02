@@ -1,4 +1,5 @@
 import { ChevronDown, ChevronUp, ChevronsUpDown } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -21,6 +22,8 @@ export interface SortableThProps<K extends string> {
   activeSort: K | null | undefined;
   /** Direction of the active sort — only consulted when this column is active. */
   direction: 'asc' | 'desc';
+  /** This column's order is being read: marked as the rows of a list are while they are read. */
+  busy?: boolean;
   onSort: (key: K) => void;
   align?: 'left' | 'right';
   testId?: string;
@@ -29,6 +32,8 @@ export interface SortableThProps<K extends string> {
   namespace?: string;
   /** Classes of the cell, for a table with other padding or a column that is hidden on a narrow page. */
   className?: string;
+  /** Drawn after the sort button, such as a help mark. */
+  after?: ReactNode;
 }
 
 export function SortableTh<K extends string>({
@@ -36,11 +41,13 @@ export function SortableTh<K extends string>({
   sortKey,
   activeSort,
   direction,
+  busy = false,
   onSort,
   align = 'left',
   testId,
   namespace = 'billing',
   className,
+  after,
 }: SortableThProps<K>) {
   // Bound to `billing` so the keyUsage contract resolves the literal keys; the
   // runtime `ns` option redirects the lookup to the caller's catalog.
@@ -60,7 +67,7 @@ export function SortableTh<K extends string>({
       ? 'inline-flex flex-row-reverse items-center gap-1 hover:text-foreground'
       : 'inline-flex items-center gap-1 hover:text-foreground';
   return (
-    <th className={cn(thClass, className)} aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+    <th className={cn(thClass, busy && 'opacity-60', className)} aria-busy={busy || undefined} aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
       <button type="button" onClick={() => onSort(sortKey)} className={buttonClass} data-testid={testId} aria-label={ariaLabel}>
         {label}
         {active ? (
@@ -73,6 +80,7 @@ export function SortableTh<K extends string>({
           <ChevronsUpDown className="h-3.5 w-3.5" aria-hidden="true" />
         )}
       </button>
+      {after}
     </th>
   );
 }

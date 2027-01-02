@@ -121,6 +121,12 @@ describe('network changes past the first page', () => {
     expect(screen.queryByTestId('changes-load-more')).toBeNull();
   });
 
+  it('says it for one event', async () => {
+    stored = events(1);
+    panel();
+    expect(await screen.findByText('1 event loaded')).toBeInTheDocument();
+  });
+
   it('says "more" when the route gives no total', async () => {
     withTotal = false;
     stored = events(201);
@@ -182,7 +188,7 @@ describe('network changes past the first page', () => {
     await screen.findByText('400 of 700 events loaded');
     await selectAll();
     await acknowledgeSelected();
-    await waitFor(() => expect(toasts).toHaveBeenCalledWith({ type: 'success', message: 'Acknowledged 400 event(s).' }));
+    await waitFor(() => expect(toasts).toHaveBeenCalledWith({ type: 'success', message: 'Acknowledged 400 events.' }));
     expect(bulkCalls.map((ids) => ids.length)).toEqual([200, 200]);
     expect(await screen.findByText('300 events loaded')).toBeInTheDocument();
   });
@@ -198,7 +204,7 @@ describe('network changes past the first page', () => {
     await acknowledgeSelected();
     await waitFor(() => expect(toasts).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Second part refused' })));
     expect(await screen.findByText('200 events loaded')).toBeInTheDocument();
-    expect(toasts).toHaveBeenCalledWith({ type: 'success', message: 'Acknowledged 200 event(s).' });
+    expect(toasts).toHaveBeenCalledWith({ type: 'success', message: 'Acknowledged 200 events.' });
     // The question stays, about the ones that are left: a second answer sends those alone.
     expect(screen.getByRole('dialog')).toHaveAccessibleName('Acknowledge the ticked events (200)');
     await act(async () => { fireEvent.click(screen.getByTestId('changes-acknowledge-confirm')); });
@@ -223,6 +229,13 @@ describe('network changes that could not be read', () => {
     expect(screen.queryByTestId('changes-load-error')).toBeNull();
   });
 
+  it('says in its own words that the read took too long', async () => {
+    failReads = [{ status: 504 }];
+    panel();
+    expect(await screen.findByTestId('changes-load-error')).toHaveTextContent('Failed to load network changes');
+    expect(screen.getByTestId('changes-load-error')).toHaveTextContent('Try again in a moment.');
+  });
+
   it('offers Retry for a request that got no answer', async () => {
     failReads = [new TypeError('Failed to fetch')];
     panel();
@@ -243,8 +256,11 @@ describe('network changes that could not be read', () => {
     await screen.findByText('2 events loaded');
     failReads = [{ status: 500 }];
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
-    expect(await screen.findByTestId('changes-load-error')).toBeInTheDocument();
+    expect(await screen.findByTestId('network-changes-stale')).toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(rowCount()).toBe(2);
+    await act(async () => { fireEvent.click(screen.getByTestId('network-changes-stale-retry')); });
+    expect(screen.queryByTestId('network-changes-stale')).toBeNull();
   });
 
   it('does not leave the rows of the earlier filter under a new one that failed', async () => {

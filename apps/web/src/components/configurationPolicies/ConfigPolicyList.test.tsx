@@ -2,9 +2,11 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
+import { CONFIG_FEATURE_TYPES } from '@breeze/shared';
 import { groupReference } from '../devices/deviceGroupMenuData';
 import { devicesListHref } from '../devices/list/devicesHref';
 import ConfigPolicyList, { type ConfigPolicy } from './ConfigPolicyList';
+import { FEATURE_META } from './featureTabs/types';
 import { inTable, ROW } from './policyListTestUtils';
 
 const partnerWide: ConfigPolicy = {
@@ -277,6 +279,26 @@ describe('ConfigPolicyList Features column (#2950)', () => {
   });
 });
 
+describe('ConfigPolicyList feature filter', () => {
+  it('names every feature as the editor does, in the order of the alphabet, and no retired one', () => {
+    render(<ConfigPolicyList policies={[orgOwned]} />);
+    const options = within(screen.getByRole('combobox', { name: 'Feature' })).getAllByRole('option');
+    expect(options[0]).toHaveTextContent('All features');
+    const features = options.slice(1).map((o) => [(o as HTMLOptionElement).value, o.textContent]);
+    expect(Object.fromEntries(features)).toEqual(Object.fromEntries(CONFIG_FEATURE_TYPES.map((id) => [id, FEATURE_META[id].label])));
+    const labels = features.map(([, label]) => label!);
+    expect(labels).toEqual([...labels].sort((a, b) => a.localeCompare(b)));
+  });
+
+  it('says that a policy which only inherits the feature is not in the list, while a feature is chosen', () => {
+    const filters = { search: '', status: 'all' as const, notApplied: false, org: 'all' };
+    const view = render(<ConfigPolicyList policies={[orgOwned]} filters={{ ...filters, feature: 'all' }} />);
+    expect(screen.queryByTestId('config-policy-feature-hint')).toBeNull();
+    view.rerender(<ConfigPolicyList policies={[orgOwned]} filters={{ ...filters, feature: 'patch' }} />);
+    expect(screen.getByTestId('config-policy-feature-hint')).toHaveTextContent('inherit');
+  });
+});
+
 describe('ConfigPolicyList action buttons (#2950)', () => {
   it('gives each row action an accessible name that names the policy', () => {
     render(<ConfigPolicyList policies={[orgOwned]} onEdit={vi.fn()} onDelete={vi.fn()} />);
@@ -336,11 +358,11 @@ describe('ConfigPolicyList action buttons (#2950)', () => {
     const { rerender } = render(
       <ConfigPolicyList policies={rowsOnPage} total={30} page={1} pageSize={25} />,
     );
-    expect(screen.getByTestId('config-policy-pager-prev')).toBeDisabled();
-    expect(screen.getByTestId('config-policy-pager-next')).toBeEnabled();
+    expect(screen.getByTestId('config-policy-pager-prev')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('config-policy-pager-next')).not.toHaveAttribute('aria-disabled');
 
     rerender(<ConfigPolicyList policies={[rowsOnPage[0]!]} total={30} page={2} pageSize={25} />);
-    expect(screen.getByTestId('config-policy-pager-next')).toBeDisabled();
-    expect(screen.getByTestId('config-policy-pager-prev')).toBeEnabled();
+    expect(screen.getByTestId('config-policy-pager-next')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('config-policy-pager-prev')).not.toHaveAttribute('aria-disabled');
   });
 });

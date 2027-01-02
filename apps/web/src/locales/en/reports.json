@@ -46,7 +46,8 @@
       "title": "Analytics",
       "trend": {
         "operationalHealth": "Operational health",
-        "weekOf": "Week of {{date}}"
+        "weekOf": "Week of {{date}}",
+        "weeklyEnrollments": "Weekly enrollments"
       },
       "valueNotLoaded": "This figure could not be loaded",
       "widgets": {
@@ -143,7 +144,7 @@
         "cpuUtilization": "CPU Utilization",
         "diskUsage": "Disk Usage",
         "memoryUtilization": "Memory Utilization",
-        "networkThroughput": "Network throughput, incoming only"
+        "networkThroughput": "Network throughput, incoming only (bytes/s)"
       },
       "metricTypes": {
         "performance": "Performance"
@@ -253,30 +254,6 @@
     }
   },
   "reports": {
-    "dashboardWidgets": {
-      "accessDenied": "You don't have permission to view this dashboard data.",
-      "activeAlerts": "Active Alerts",
-      "averages": "Averages",
-      "complianceScore": "Compliance Score",
-      "cpu": "CPU",
-      "criticalCount": "{{count}} critical",
-      "disk": "Disk",
-      "errors": {
-        "loadDashboardData": "Failed to load dashboard data"
-      },
-      "issueCount": "{{count}} issue",
-      "issueCount_one": "{{count}} issue",
-      "issueCount_other": "{{count}} issues",
-      "lastUpdated": "Last updated: {{time}}",
-      "memory": "Memory",
-      "onlinePercent": "{{percent}} online",
-      "refresh": "Refresh",
-      "retry": "Retry",
-      "topCpuUsage": "Top CPU Usage",
-      "topDiskUsage": "Top Disk Usage",
-      "topMemoryUsage": "Top Memory Usage",
-      "totalDevices": "Total Devices"
-    },
     "postureOptions": {
       "requireBackupCoverage": "Require backup coverage",
       "requireBackupCoverageHelp": "When optional, backup remains visible as neutral evidence and does not create a recommendation.",
@@ -815,6 +792,7 @@
         "businessEmailOnly": "Business reports are delivered only to the email addresses below. Organization contacts can't be added.",
         "partnerOwnedEmailOnly": "This report covers all organizations, so it is delivered only to the email addresses below. Organization contacts can't be added.",
         "oneTimeNotEmailed": "One-time reports aren't emailed. Choose a recurring schedule to send this report to contacts.",
+        "emailAddress": "Email address",
         "emailAddresses": "Email addresses"
       },
       "reportTypes": {
@@ -1528,7 +1506,9 @@
       "otherOrgs": "other organizations"
     },
     "reportExport": {
-      "deviceGroups": "Device groups: {{names}}"
+      "deviceGroups": "Device groups: {{names}}",
+      "noData": "No data to export",
+      "slaSummaryUnreadable": "This SLA performance run has no readable summary, so its breaches cannot be exported."
     }
   }
 }

@@ -3,6 +3,8 @@ import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, apiLogin, useAuthStore } from '../../stores/auth';
 import { extractApiError } from '@/lib/apiError';
+import { meetsPasswordRule } from '@/lib/passwordRule';
+import PasswordStrength from '../auth/PasswordStrength';
 
 interface AccountSetupStepProps {
   onNext: () => void;
@@ -65,8 +67,8 @@ export default function AccountSetupStep({ onNext }: AccountSetupStepProps) {
       return;
     }
 
-    if (newPassword && newPassword.length < 8) {
-      setError(t('setup.account.errors.passwordLength'));
+    if (newPassword && !meetsPasswordRule(newPassword)) {
+      setError(t('validation.passwordRule'));
       return;
     }
 
@@ -152,7 +154,7 @@ export default function AccountSetupStep({ onNext }: AccountSetupStepProps) {
         </p>
         {showTrustNotice && (
           <p className="mt-2 text-sm text-muted-foreground">
-            Remote control and script execution unlock after your first card payment settles (about 24 hours) or once we have reviewed your account.
+            {t('setup.account.trustNotice')}
           </p>
         )}
       </div>
@@ -223,6 +225,11 @@ export default function AccountSetupStep({ onNext }: AccountSetupStepProps) {
                 placeholder={t('setup.account.newPasswordPlaceholder')}
                 className="mt-1 block w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus:border-primary focus:outline-hidden focus:ring-1 focus:ring-primary"
               />
+              {newPassword && (
+                <div className="mt-2">
+                  <PasswordStrength password={newPassword} />
+                </div>
+              )}
             </div>
 
             <div>

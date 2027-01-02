@@ -1,6 +1,7 @@
 import { useHashState } from '@/lib/useHashState';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { useOrgStore } from '../../stores/orgStore';
+import { useReadOrgId } from '@/hooks/useReadOrgId';
 import ConversionLedger from './conversion/ConversionLedger';
 import ConversionPendingBanner from './conversion/ConversionPendingBanner';
 import PendingPoliciesList from './conversion/PendingPoliciesList';
@@ -14,6 +15,7 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
+import { URL_CHANGE_EVENT } from '../../lib/replaceUrl';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
 import { EmptyState } from '../shared/EmptyState';
 import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
@@ -29,7 +31,8 @@ import { TabIntro } from '../shared/TabIntro';
 import RecommendedMonitors from './RecommendedMonitors';
 import MonitorFilterBar from './MonitorFilterBar';
 import MonitorPoliciesDialog from './MonitorPoliciesDialog';
-import { useMonitorListActions, type MonitorRow } from './monitorListActions';
+import { asksBeforeDisable, useMonitorListActions, type MonitorRow } from './monitorListActions';
+import { MONITORS_LIST, rememberMonitorsList } from './monitorsListAddress';
 import { hashAcrossOrgSwitch, hashForView, matchesMonitor, monitorFilterSupports, viewFromHash, type MonitorsView } from './monitorFilterQuery';
 import { useMonitorQuery } from './useMonitorQuery';
 import { useRowWrites } from './useRowWrites';
@@ -44,7 +47,8 @@ const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
 // Ascending is least severe first.
 const SEVERITY_RANK = ['info', 'low', 'medium', 'high', 'critical'];
-const DEFAULT_COLUMNS = ['name', 'kind', 'severity', 'deployedTo', 'owner', 'enabled'];
+// The switch stands beside the name: on a laptop the end of the row lies under the menu column.
+const DEFAULT_COLUMNS = ['name', 'enabled', 'kind', 'severity', 'deployedTo', 'owner'];
 const rowId = (row: MonitorRow) => row.id;
 const rowName = (row: MonitorRow) => row.name;
 const NO_ROWS: MonitorRow[] = [];
@@ -61,14 +65,30 @@ export default function MonitorsListPage() {
   // The list writes its own `&key=value` pairs after the view name.
   const [view] = useHashState<MonitorsView>('all', viewFromHash);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const readOrgId = useReadOrgId();
   const organizations = useOrgStore((s) => s.organizations);
   const namesLoaded = useOrgStore((s) => s.organizationsLoaded);
   const namesFailed = useOrgStore((s) => s.organizationsFailure) !== null;
   const canWrite = can('alerts', 'write');
   // A monitor for all organizations takes partner-wide access on top.
+  const userId = useAuthStore((s) => s.user?.id);
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
   const showView = (next: MonitorsView) => { window.location.hash = hashForView(window.location.hash, next); };
   useEffect(() => keepHashAcrossOrgSwitch(() => hashAcrossOrgSwitch(window.location.hash)), []);
+  // The way back from a monitor opens this list as it was last shown.
+  useEffect(() => {
+    const remember = () => {
+      // The address of the page that follows is not the list's.
+      if (window.location.pathname.replace(/\/$/, '') === MONITORS_LIST) rememberMonitorsList(userId, currentOrgId, window.location.hash);
+    };
+    remember();
+    window.addEventListener('hashchange', remember);
+    window.addEventListener(URL_CHANGE_EVENT, remember);
+    return () => {
+      window.removeEventListener('hashchange', remember);
+      window.removeEventListener(URL_CHANGE_EVENT, remember);
+    };
+  }, [userId, currentOrgId]);
   const [ledgerRevision, setLedgerRevision] = useState(0);
   const [rows, setRows] = useState<MonitorRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -76,18 +96,18 @@ export default function MonitorsListPage() {
 
   // Only the newest read may fill the list: an answer for the organization chosen before is dropped.
   const readSeq = useRef(0);
-  const listedOrg = useRef(currentOrgId);
+  const listedOrg = useRef(readOrgId);
   // For what was asked under one organization and ends under another.
-  const orgNow = useRef(currentOrgId);
-  orgNow.current = currentOrgId;
+  const orgNow = useRef(readOrgId);
+  orgNow.current = readOrgId;
   const { busy, begin, written, end, settle } = useRowWrites();
   const fetchMonitors = useCallback(async () => {
     // Asked for by a write of the organization chosen before: its rows are not of this list.
-    if (orgNow.current !== currentOrgId) return;
+    if (orgNow.current !== readOrgId) return;
     const seq = ++readSeq.current;
-    if (listedOrg.current !== currentOrgId) {
+    if (listedOrg.current !== readOrgId) {
       // The rows of the organization chosen before are gone at once, and their ticks with them.
-      listedOrg.current = currentOrgId;
+      listedOrg.current = readOrgId;
       setRows([]);
       setError(null);
     }
@@ -96,7 +116,7 @@ export default function MonitorsListPage() {
       setLoading(true);
       // The organization at the top goes with the request; with all of them chosen, none does.
       const response = await fetchWithAuth(
-        currentOrgId ? `/monitor-definitions?orgId=${encodeURIComponent(currentOrgId)}` : '/monitor-definitions',
+        readOrgId ? `/monitor-definitions?orgId=${encodeURIComponent(readOrgId)}` : '/monitor-definitions',
       );
       if (seq !== readSeq.current) return;
       if (!response.ok) {
@@ -124,7 +144,7 @@ export default function MonitorsListPage() {
         settle();
       }
     }
-  }, [stableT, currentOrgId, settle]);
+  }, [stableT, readOrgId, settle]);
 
   useEffect(() => {
     void fetchMonitors();
@@ -179,7 +199,6 @@ export default function MonitorsListPage() {
   const holdSwitchFocus = useSwitchFocus(pageRef, 'monitors-list', [rows, error, busy], FOCUS_FALLBACKS);
   const handleToggleEnabled = async (row: MonitorRow) => {
     if (!begin(row.id)) return;
-    holdSwitchFocus(row.id);
     try {
       await runAction({
         request: () =>
@@ -190,7 +209,7 @@ export default function MonitorsListPage() {
         errorFallback: t('monitoring:list.errors.toggle'),
         onUnauthorized: UNAUTHORIZED,
       });
-      if (orgNow.current !== currentOrgId) return end(row.id);
+      if (orgNow.current !== readOrgId) return end(row.id);
       written(row.id);
       // The row goes with the next read: say which one, and why.
       const state = parseListHash(window.location.hash);
@@ -206,6 +225,14 @@ export default function MonitorsListPage() {
       end(row.id);
       handleActionError(err, t('monitoring:list.errors.toggle'));
     }
+  };
+
+  const pressSwitch = (row: MonitorRow) => {
+    // Before the question: then the focus is in its dialog.
+    holdSwitchFocus(row.id);
+    const asked = askedOf(row);
+    if (row.enabled && asksBeforeDisable(asked)) askDisable(asked, () => void handleToggleEnabled(row));
+    else void handleToggleEnabled(row);
   };
 
   const renderName = (row: MonitorRow) => (
@@ -229,7 +256,7 @@ export default function MonitorsListPage() {
   const renderEnabledToggle = (row: MonitorRow) => (
     <Switch
       checked={row.enabled}
-      onToggle={() => void handleToggleEnabled(row)}
+      onToggle={() => pressSwitch(row)}
       testId={`monitors-list-enabled-${row.id}`}
       ariaLabel={t('monitoring:list.toggleEnabled', { name: row.name })}
       disabled={busy.has(row.id) || !canWrite || (row.partnerId !== null && !canManagePartnerWide)}
@@ -240,7 +267,7 @@ export default function MonitorsListPage() {
   );
 
   const refresh = useCallback(() => void fetchMonitors(), [fetchMonitors]);
-  const { actions, element } = useMonitorListActions({ rows, refresh, listKey: `${currentOrgId ?? ''}|${view}` });
+  const { actions, element, askDisable, askedOf, refreshAttached } = useMonitorListActions({ rows, refresh, listKey: `${currentOrgId ?? ''}|${view}` });
 
   const columns = useMemo<ListColumn<MonitorRow>[]>(
     () => [
@@ -292,8 +319,9 @@ export default function MonitorsListPage() {
       },
       { id: 'enabled', label: t('monitoring:list.columns.enabled'), cell: renderEnabledToggle },
     ],
-    // The cells close over `fetchMonitors`, which follows the organization, the translator and the busy rows.
-    [t, i18n.language, fetchMonitors, orgNames, matches, canWrite, canManagePartnerWide, busy],
+    // The cells close over `fetchMonitors`, which follows the organization, the translator and the busy rows,
+    // and over `askedOf`, which follows what was attached since the list was read.
+    [t, i18n.language, fetchMonitors, orgNames, matches, canWrite, canManagePartnerWide, busy, askedOf],
   );
   const source = useMemo<ListSource<MonitorRow, never>>(
     () => ({ kind: 'static', rows: awaitsNames ? NO_ROWS : rows, loading: loading || awaitsNames, error, onRetry: refresh, supports, matches }),
@@ -321,7 +349,7 @@ export default function MonitorsListPage() {
         <LifecycleDefaultsCard />
       </div>
 
-      <ConversionPendingBanner orgId={currentOrgId} onReview={() => showView('needs-conversion')} onConverted={() => void fetchMonitors()} revision={ledgerRevision} />
+      <ConversionPendingBanner orgId={readOrgId} onReview={() => showView('needs-conversion')} onConverted={refreshAttached} revision={ledgerRevision} />
       <OverflowTabs
         tabs={[
           { id: 'all', label: t('monitoring:list.views.all'), icon: null },
@@ -339,7 +367,7 @@ export default function MonitorsListPage() {
             <h2 className="text-sm font-semibold">{t('monitoring:legacy.title')}</h2>
             <p className="mt-1 text-xs text-muted-foreground">{t('monitoring:legacy.description')}</p>
             <div className="mt-2">
-              <LegacyRulesTable onConverted={() => void fetchMonitors()} />
+              <LegacyRulesTable onConverted={refreshAttached} />
             </div>
           </div>
         </div>
@@ -354,7 +382,7 @@ export default function MonitorsListPage() {
               canAttach={canWrite}
               rows={rows}
               isShown={isShown}
-              onAttached={() => void fetchMonitors()}
+              onAttached={refreshAttached}
             />
           )}
 
@@ -398,11 +426,11 @@ export default function MonitorsListPage() {
           />
 
           {/* #7626: Breeze-raised alerts (patch failures, reboot pending, policy violations) — on/off only. */}
-          <BuiltInAlertRules orgId={currentOrgId} />
+          <BuiltInAlertRules orgId={readOrgId} />
         </div>
       )}
 
-      <ConversionLedger orgId={currentOrgId ?? undefined} revision={ledgerRevision} onChanged={() => void fetchMonitors()} />
+      <ConversionLedger orgId={readOrgId ?? undefined} revision={ledgerRevision} onChanged={() => void fetchMonitors()} />
 
       {policiesOf && <MonitorPoliciesDialog monitor={policiesOf} onClose={() => setPoliciesOf(null)} />}
       {element}

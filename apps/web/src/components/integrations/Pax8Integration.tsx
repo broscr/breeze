@@ -13,10 +13,12 @@ import {
 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { fetchAllOrganizationsFrom } from "../../lib/fetchAllOrganizations";
-import { runAction, handleActionError, ActionError } from "../../lib/runAction";
+import { HttpError } from "../../lib/httpError";
+import { runAction, handleActionError, mayHaveHappened, ActionError } from "../../lib/runAction";
+import { CHIP_TONE } from "../shared/chipTones";
 import { showToast } from "../shared/Toast";
 import ReadFailed from "../shared/ReadFailed";
-import { StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states";
+import { LoadErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states";
 import { navigateTo } from "@/lib/navigation";
 import { replaceUrl } from "@/lib/replaceUrl";
 import { loginPathWithNext, useJwtClaims } from "../../lib/authScope";
@@ -33,6 +35,7 @@ import {
   type Pax8MappingSummary,
 } from "./matching/pax8Suggestions";
 import { waitForSyncCompletion } from "./pax8SyncPoll";
+import { useUnsavedForm } from "../settings/unsavedForms";
 import {
   Pax8DisconnectButton,
   Pax8DisconnectedNotice,
@@ -82,7 +85,11 @@ function forgetListViews(): void {
 export default function Pax8Integration() {
   const { t } = useTranslation("integrations");
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // False until the connection was read: then nothing says whether there is one.
+  const [read, setRead] = useState(false);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
+  const [mfaNeeded, setMfaNeeded] = useState(false);
+  const [orgOptionsFailed, setOrgOptionsFailed] = useState(false);
   const [integration, setIntegration] = useState<Pax8Integration | null>(null);
   // Set while Pax8 is disconnected but was connected before.
   const [kept, setKept] = useState<Pax8KeptSoFar | null>(null);
@@ -91,10 +98,13 @@ export default function Pax8Integration() {
 
   // Config form
   const [name, setName] = useState("Pax8");
+  // The name that the form was filled with or last saved as: only a difference from it is unsaved text.
+  const [keptName, setKeptName] = useState("Pax8");
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");
   const [showSecret, setShowSecret] = useState(false);
+  useUnsavedForm(name !== keptName || [clientId, clientSecret, webhookSecret].some((typed) => typed !== ""));
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -130,12 +140,15 @@ export default function Pax8Integration() {
   const isConfigured = !!integration;
   // A fresh integration needs both credentials; an existing one may save with
   // either field blank to keep the stored secret (the API keeps existing if omitted).
+  // The test uses the stored credentials, so its answer would not be about these.
+  const credentialsTyped = clientId.trim() !== "" || clientSecret.trim() !== "";
   const canSave =
     name.trim().length > 0 &&
     (isConfigured ||
       (clientId.trim().length > 0 && clientSecret.trim().length > 0));
 
-  const fetchIntegration = useCallback(async () => {
+  // `fill` writes the stored name into the form; every later read leaves what was typed.
+  const fetchIntegration = useCallback(async (fill = false) => {
     const connection = connectionRef.current;
     const res = await fetchWithAuth("/pax8/integration");
     if (res.status === 401) {
@@ -143,21 +156,28 @@ export default function Pax8Integration() {
       return null;
     }
     const json = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(
-        t("pax8Integration.failedToLoadStatus", {
-          status: res.status,
-          reason: String((json as Record<string, unknown>).error ?? res.statusText),
-        }),
-      );
-    }
+    // Saved or disconnected meanwhile: what this read says, or that it failed, is past.
     if (connection !== connectionRef.current) return null;
+    if (!res.ok) {
+      throw Object.assign(new HttpError(res.status, res.statusText), { body: json });
+    }
     const { data, disconnected } = json as { data: Pax8Integration | null; disconnected?: Pax8Kept };
+    setRead(true);
+    setLoadError(null);
     setIntegration(data);
     setKept(data ? null : (disconnected ?? null));
-    if (data) setName(data.name);
+    if (data) {
+      if (fill) {
+        setName(data.name);
+        setKeptName(data.name);
+      }
+    }
     // The form goes on with the name from before, unless another was typed.
-    else if (disconnected) setName((typed) => (typed === "Pax8" ? disconnected.name : typed));
+    else if (disconnected) {
+      const nameFromBefore = (current: string) => (current === "Pax8" ? disconnected.name : current);
+      setName(nameFromBefore);
+      setKeptName(nameFromBefore);
+    }
     return data;
   }, []);
 
@@ -195,19 +215,28 @@ export default function Pax8Integration() {
     return loaded;
   }, []);
 
+  const orgOptionsSeq = useRef(0);
+  const fetchOrgOptions = useCallback(async () => {
+    const mine = ++orgOptionsSeq.current;
+    try {
+      const orgs = await fetchAllOrganizationsFrom<OrgOption>("/orgs/organizations");
+      if (mine !== orgOptionsSeq.current) return;
+      setOrgOptions(orgs);
+      setOrgOptionsFailed(false);
+    } catch (err) {
+      console.error("[pax8] organizations fetch failed:", err);
+      if (mine === orgOptionsSeq.current) setOrgOptionsFailed(true);
+    }
+  }, []);
+
   const fetchCompaniesAndSubs = useCallback(async () => {
     const connection = connectionRef.current;
     reloadSubscriptions();
     const loadedCompanies = await fetchCompanies();
     if (connection !== connectionRef.current) return loadedCompanies;
-    try {
-      const orgs = await fetchAllOrganizationsFrom<OrgOption>("/orgs/organizations");
-      setOrgOptions(orgs);
-    } catch {
-      // Preserve prior behavior: a failed org fetch leaves orgOptions as-is.
-    }
+    await fetchOrgOptions();
     return loadedCompanies;
-  }, [fetchCompanies, reloadSubscriptions]);
+  }, [fetchCompanies, fetchOrgOptions, reloadSubscriptions]);
 
   /**
    * Re-read companies after a mutation that already succeeded. A failed or
@@ -225,16 +254,11 @@ export default function Pax8Integration() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    setLoadError(null);
     try {
-      const data = await fetchIntegration();
+      const data = await fetchIntegration(true);
       if (data) await fetchCompaniesAndSubs();
     } catch (err) {
-      setLoadError(
-        err instanceof Error
-          ? err.message
-          : t("pax8Integration.failedToLoadPax8Integration"),
-      );
+      setLoadError(loadErrorFromThrown(err));
     } finally {
       setLoading(false);
     }
@@ -249,7 +273,9 @@ export default function Pax8Integration() {
   }, [load, isOrgScoped]);
 
   const handleSave = useCallback(async () => {
+    if (saving) return;
     setSaving(true);
+    setMfaNeeded(false);
     setTestResult(null);
     try {
       // Only include secrets the user actually entered so an update keeps the
@@ -274,15 +300,18 @@ export default function Pax8Integration() {
         onUnauthorized: UNAUTHORIZED,
       });
       connectionRef.current += 1;
+      setLoadError(null);
       setIntegration(result);
       setKept(null);
       setName(result.name);
+      setKeptName(result.name);
       setClientId("");
       setClientSecret("");
+      setShowSecret(false);
       setWebhookSecret("");
       await fetchCompaniesAndSubs();
     } catch (err) {
-      if (isMfaError(err)) setLoadError(t("pax8Integration.mfaRequiredHint"));
+      setMfaNeeded(isMfaError(err));
       handleActionError(
         err,
         t("pax8Integration.failedToSaveThePax8Integration"),
@@ -291,6 +320,7 @@ export default function Pax8Integration() {
       setSaving(false);
     }
   }, [
+    saving,
     name,
     clientId,
     clientSecret,
@@ -300,6 +330,7 @@ export default function Pax8Integration() {
   ]);
 
   const handleTest = useCallback(async () => {
+    if (testing) return;
     setTesting(true);
     setTestResult(null);
     try {
@@ -328,13 +359,14 @@ export default function Pax8Integration() {
     } finally {
       setTesting(false);
     }
-  }, []);
+  }, [testing]);
 
   const handleSync = useCallback(async () => {
     if (syncAbortRef.current) return; // a sync poll is already running
     const controller = new AbortController();
     syncAbortRef.current = controller;
     setSyncing(true);
+    setMfaNeeded(false);
     setNewSinceSync(0);
     // Snapshot first: the worker can finish before the enqueue response lands.
     const before = {
@@ -373,7 +405,8 @@ export default function Pax8Integration() {
           message: t("pax8Integration.syncStillRunning"),
         });
       }
-      await fetchIntegration();
+      // The sync is over whatever this read says; a failure is said above the card.
+      await fetchIntegration().catch((err) => setLoadError(loadErrorFromThrown(err)));
       const loaded = await fetchCompaniesAndSubs();
       if (controller.signal.aborted) return;
       if (finished && loaded) {
@@ -382,7 +415,7 @@ export default function Pax8Integration() {
         );
       }
     } catch (err) {
-      if (isMfaError(err)) setLoadError(t("pax8Integration.mfaRequiredHint"));
+      setMfaNeeded(isMfaError(err));
       handleActionError(err, t("pax8Integration.failedToScheduleAPax8Sync"));
     } finally {
       if (syncAbortRef.current === controller) syncAbortRef.current = null;
@@ -406,6 +439,7 @@ export default function Pax8Integration() {
     setNewSinceSync(0);
     setTestResult(null);
     setLoadError(null);
+    setMfaNeeded(false);
     setReviewOpen(false);
     setLinkingSub(null);
     setIntegration(null);
@@ -437,8 +471,8 @@ export default function Pax8Integration() {
       company: Pax8Company,
       orgId: string | null,
       source?: "manual" | "suggestion",
-    ) => {
-      if (!integration) return;
+    ): Promise<boolean> => {
+      if (!integration) return false;
       const savingEnds = () => setMappingCompanyIds((ids) => new Set([...ids].filter((id) => id !== company.pax8CompanyId)));
       setMappingCompanyIds((ids) => new Set([...ids, company.pax8CompanyId]));
       try {
@@ -461,8 +495,10 @@ export default function Pax8Integration() {
         });
       } catch (err) {
         handleActionError(err, t("pax8Integration.failedToMapThePax8Company"));
+        // No clear answer: the list says whether it was changed.
+        if (mayHaveHappened(err)) await fetchCompanies();
         savingEnds();
-        return;
+        return false;
       }
       // Re-read: the server decides the row's final shape (mappedOrgId,
       // suggestion, summary), so never merge the POST response locally.
@@ -471,8 +507,9 @@ export default function Pax8Integration() {
       } finally {
         savingEnds();
       }
+      return true;
     },
-    [integration, refreshAfterMutation],
+    [integration, refreshAfterMutation, fetchCompanies],
   );
 
   const { items: reviewItems, blocked: reviewBlocked } = useMemo(
@@ -624,14 +661,31 @@ export default function Pax8Integration() {
     );
   }
 
-  if (loading) {
+  if (!read) {
     return (
-      <div
-        className="flex items-center justify-center py-20"
-        data-testid="pax8-loading"
-      >
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
+      <StateRegion label={t("pax8Integration.pax8")} className="space-y-6">
+        <IntegrationPanelHeader
+          icon={<Boxes className="h-4 w-4" />}
+          title={t("pax8Integration.pax8")}
+          description={t("pax8Integration.connectPax8ToSyncCompaniesAndLicenseSubscriptions")}
+        />
+        {loadError && !loading ? (
+          <LoadErrorState
+            error={loadError}
+            title={t("pax8Integration.failedToLoadPax8Integration")}
+            onRetry={() => void load()}
+            testId="pax8-load-error"
+          />
+        ) : (
+          <div
+            className="flex items-center justify-center py-20"
+            data-state-loading=""
+            data-testid="pax8-loading"
+          >
+            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+          </div>
+        )}
+      </StateRegion>
     );
   }
 
@@ -640,9 +694,9 @@ export default function Pax8Integration() {
     integration?.lastSyncStatus === "failed";
   const syncStatusColor =
     integration?.lastSyncStatus === "success"
-      ? "text-emerald-600"
+      ? "text-success-ink"
       : lastSyncFailed
-        ? "text-red-600"
+        ? "text-destructive-ink"
         : "text-muted-foreground";
   const syncStatusLabel = (() => {
     const status = integration?.lastSyncStatus;
@@ -654,6 +708,7 @@ export default function Pax8Integration() {
   })();
 
   return (
+    <StateRegion label={t("pax8Integration.pax8")}>
     <div className="space-y-6" data-testid="pax8-panel">
       {/* Header */}
       <IntegrationPanelHeader
@@ -665,7 +720,7 @@ export default function Pax8Integration() {
         actions={
           isConfigured && lastSyncFailed ? (
             <span
-              className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs text-red-700"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.danger}`}
               data-testid="pax8-status-sync-failed"
             >
               <AlertTriangle className="h-3.5 w-3.5" />{" "}
@@ -673,28 +728,37 @@ export default function Pax8Integration() {
             </span>
           ) : isConfigured ? (
             <span
-              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.success}`}
               data-testid="pax8-status-connected"
             >
               <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
             </span>
           ) : (
             <span
-              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}
               data-testid="pax8-status-disconnected"
             >
-              <Unplug className="h-3.5 w-3.5" /> {t("common:states.inactive")}
+              <Unplug className="h-3.5 w-3.5" /> {t("connectionCard.notConnected")}
             </span>
           )
         }
       />
 
       {loadError && (
+        <ReadFailed
+          variant="warning"
+          message={t("connectionCard.refreshFailed", { name: "Pax8" })}
+          onRetry={() => fetchIntegration().then(() => undefined, (err) => setLoadError(loadErrorFromThrown(err)))}
+          testId="pax8-refresh-failed"
+        />
+      )}
+      {mfaNeeded && (
         <div
+          role="alert"
           className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
-          data-testid="pax8-load-error"
+          data-testid="pax8-mfa-hint"
         >
-          {loadError}
+          {t("pax8Integration.mfaRequiredHint")}
         </div>
       )}
 
@@ -710,10 +774,11 @@ export default function Pax8Integration() {
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="md:col-span-2">
-            <label className="mb-1 block text-sm font-medium">
+            <label htmlFor="pax8-name" className="mb-1 block text-sm font-medium">
               {t("pax8Integration.displayName")}
             </label>
             <input
+              id="pax8-name"
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -724,11 +789,11 @@ export default function Pax8Integration() {
           </div>
 
           <div>
-            <label className="mb-1 block text-sm font-medium">
+            <label htmlFor="pax8-client-id" className="mb-1 block text-sm font-medium">
               {t("pax8Integration.clientID")}
               {integration?.hasClientId && (
                 <span
-                  className="ml-1 inline-flex items-center gap-1 text-xs text-emerald-600"
+                  className="ml-1 inline-flex items-center gap-1 text-xs text-success-ink"
                   data-testid="pax8-has-client-id"
                 >
                   <CheckCircle2 className="h-3 w-3" />{" "}
@@ -737,13 +802,14 @@ export default function Pax8Integration() {
               )}
             </label>
             <input
+              id="pax8-client-id"
               type="text"
               value={clientId}
               onChange={(e) => setClientId(e.target.value)}
               placeholder={
                 integration?.hasClientId
-                  ? "•••••••••• (stored)"
-                  : "Pax8 client ID"
+                  ? t("pax8Integration.storedSecret")
+                  : t("pax8Integration.clientIdPlaceholder")
               }
               className="h-10 w-full rounded-md border bg-background px-3 text-sm outline-hidden focus:ring-2 focus:ring-primary/30"
               data-testid="pax8-client-id"
@@ -751,11 +817,11 @@ export default function Pax8Integration() {
           </div>
 
           <div>
-            <label className="mb-1 block text-sm font-medium">
+            <label htmlFor="pax8-client-secret" className="mb-1 block text-sm font-medium">
               {t("pax8Integration.clientSecret")}
               {integration?.hasClientSecret && (
                 <span
-                  className="ml-1 inline-flex items-center gap-1 text-xs text-emerald-600"
+                  className="ml-1 inline-flex items-center gap-1 text-xs text-success-ink"
                   data-testid="pax8-has-client-secret"
                 >
                   <CheckCircle2 className="h-3 w-3" />{" "}
@@ -765,7 +831,9 @@ export default function Pax8Integration() {
             </label>
             <div className="relative">
               <input
+                id="pax8-client-secret"
                 type={showSecret ? "text" : "password"}
+                autoComplete="new-password"
                 value={clientSecret}
                 onChange={(e) => setClientSecret(e.target.value)}
                 placeholder={
@@ -773,13 +841,13 @@ export default function Pax8Integration() {
                     ? t("pax8Integration.storedSecret")
                     : t("pax8Integration.clientSecretPlaceholder")
                 }
-                className="h-10 w-full rounded-md border bg-background px-3 pr-10 text-sm outline-hidden focus:ring-2 focus:ring-primary/30"
+                className="h-10 w-full rounded-md border bg-background px-3 pr-10! text-sm pointer-coarse:pr-11! outline-hidden focus:ring-2 focus:ring-primary/30"
                 data-testid="pax8-client-secret"
               />
               <button
                 type="button"
                 onClick={() => setShowSecret(!showSecret)}
-                className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
+                className="absolute right-0.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground pointer-coarse:right-0 pointer-coarse:h-11 pointer-coarse:w-11"
                 aria-label={
                   showSecret
                     ? t("pax8Integration.hideSecret")
@@ -796,14 +864,14 @@ export default function Pax8Integration() {
           </div>
 
           <div className="md:col-span-2">
-            <label className="mb-1 block text-sm font-medium">
+            <label htmlFor="pax8-webhook-secret" className="mb-1 block text-sm font-medium">
               {t("pax8Integration.webhookSecret")}
               <span className="text-xs text-muted-foreground">
                 {t("pax8Integration.optional")}
-              </span>
+              </span>{" "}
               {integration?.hasWebhookSecret && (
                 <span
-                  className="ml-1 inline-flex items-center gap-1 text-xs text-emerald-600"
+                  className="ml-1 inline-flex items-center gap-1 text-xs text-success-ink"
                   data-testid="pax8-has-webhook-secret"
                 >
                   <CheckCircle2 className="h-3 w-3" />{" "}
@@ -812,7 +880,9 @@ export default function Pax8Integration() {
               )}
             </label>
             <input
+              id="pax8-webhook-secret"
               type="password"
+              autoComplete="new-password"
               value={webhookSecret}
               onChange={(e) => setWebhookSecret(e.target.value)}
               placeholder={
@@ -830,8 +900,9 @@ export default function Pax8Integration() {
           <button
             type="button"
             onClick={() => void handleSave()}
-            disabled={!canSave || saving}
-            className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+            disabled={!canSave && !saving}
+            aria-disabled={saving || undefined}
+            className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             data-testid="pax8-save"
           >
             {saving ? (
@@ -848,8 +919,10 @@ export default function Pax8Integration() {
               <button
                 type="button"
                 onClick={() => void handleTest()}
-                disabled={testing}
-                className="inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                disabled={!testing && credentialsTyped}
+                aria-disabled={testing || undefined}
+                aria-describedby={credentialsTyped ? "pax8-test-needs-save" : undefined}
+                className="inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 data-testid="pax8-test"
               >
                 {testing ? (
@@ -862,8 +935,8 @@ export default function Pax8Integration() {
               <button
                 type="button"
                 onClick={() => void handleSync()}
-                disabled={syncing}
-                className="inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                aria-disabled={syncing || undefined}
+                className="inline-flex h-10 items-center gap-2 rounded-md border px-4 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 data-testid="pax8-sync"
               >
                 {syncing ? (
@@ -879,11 +952,16 @@ export default function Pax8Integration() {
                 onDisconnected={handleDisconnected}
                 onUncertain={checkDisconnected}
               />
+              {credentialsTyped && (
+                <p id="pax8-test-needs-save" className="text-xs text-muted-foreground" data-testid="pax8-test-needs-save">
+                  {t("connectionCard.testNeedsSave")}
+                </p>
+              )}
             </>
           )}
           {testResult && (
             <span
-              className={`inline-flex items-center gap-1 text-sm ${testResult.ok ? "text-emerald-600" : "text-red-600"}`}
+              className={`inline-flex items-center gap-1 text-sm ${testResult.ok ? "text-success-ink" : "text-destructive-ink"}`}
               data-testid="pax8-test-result"
             >
               {testResult.ok ? (
@@ -928,7 +1006,7 @@ export default function Pax8Integration() {
               <div className="flex justify-between gap-4 text-muted-foreground">
                 <span>{t("pax8Integration.lastError")}</span>
                 <span
-                  className="text-right text-red-600"
+                  className="text-right text-destructive-ink"
                   data-testid="pax8-sync-error"
                 >
                   {integration.lastSyncError}
@@ -1013,11 +1091,20 @@ export default function Pax8Integration() {
                 testId="pax8-companies-refresh-failed"
               />
             )}
+            {orgOptionsFailed && (
+              <ReadFailed
+                variant="warning"
+                message={t("connectionCard.organizationsFailed")}
+                onRetry={fetchOrgOptions}
+                testId="pax8-org-options-failed"
+              />
+            )}
             <Pax8CompanyList
               companies={companies}
               loading={companiesLoading && companies.length === 0}
               error={companies.length === 0 ? companiesError : null}
               onRetry={() => void fetchCompanies()}
+              onRead={fetchCompanies}
               organizations={orgOptions}
               savingIds={mappingCompanyIds}
               onMap={mapCompany}
@@ -1067,5 +1154,6 @@ export default function Pax8Integration() {
         </div>
       )}
     </div>
+    </StateRegion>
   );
 }

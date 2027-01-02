@@ -28,7 +28,9 @@ interface NetworkChangeListProps {
   /** Nothing could be read. */
   error: LoadError | null;
   errorState: ReactNode;
-  onRetry: () => void;
+  /** Reading the rows again failed: they may be old. */
+  staleError: LoadError | null;
+  onRetry: () => unknown;
   /** The rows are still those of the former filter: to be looked at only. */
   outdated: boolean;
   /** Which organization and site are listed: another one starts at its first page. */
@@ -56,7 +58,7 @@ interface NetworkChangeListProps {
   empty: ReactNode;
 }
 
-const DEFAULT_COLUMNS = ['event', 'profile', 'detected', 'status', 'linkedDevice'];
+const DEFAULT_COLUMNS = ['event', 'status', 'profile', 'detected', 'linkedDevice'];
 const LIST = 'network-changes';
 const CHIP = 'inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium';
 const STARTS_WITH = [UNACKNOWLEDGED];
@@ -90,6 +92,16 @@ function columnsOf(t: TFunction, profileName: (id: string) => string, devices: N
         </>
       ),
     },
+    // Beside the event: the actions cover the end of the row on a narrow window.
+    {
+      id: 'status', label: t('common:labels.status'),
+      exportValue: (change) => changeStateLabels(t)[change.acknowledged ? 'acknowledged' : 'unacknowledged'],
+      cell: (change) => (
+        <span className={`${CHIP} ${change.acknowledged ? CHIP_TONE.success : CHIP_TONE.warning}`}>
+          {changeStateLabels(t)[change.acknowledged ? 'acknowledged' : 'unacknowledged']}
+        </span>
+      ),
+    },
     {
       id: 'profile', label: t('discovery:networkChangesPanel.fields.profile'),
       exportValue: (change) => (change.profileId ? profileName(change.profileId) : null),
@@ -99,15 +111,6 @@ function columnsOf(t: TFunction, profileName: (id: string) => string, devices: N
       id: 'detected', label: t('discovery:networkChangesPanel.columns.detected'),
       exportValue: (change) => change.detectedAt,
       cell: (change) => formatDateTime(change.detectedAt, timezone),
-    },
-    {
-      id: 'status', label: t('common:labels.status'),
-      exportValue: (change) => changeStateLabels(t)[change.acknowledged ? 'acknowledged' : 'unacknowledged'],
-      cell: (change) => (
-        <span className={`${CHIP} ${change.acknowledged ? CHIP_TONE.success : CHIP_TONE.warning}`}>
-          {changeStateLabels(t)[change.acknowledged ? 'acknowledged' : 'unacknowledged']}
-        </span>
-      ),
     },
     {
       id: 'linkedDevice', label: t('discovery:networkChangesPanel.columns.linkedDevice'),
@@ -122,7 +125,7 @@ function columnsOf(t: TFunction, profileName: (id: string) => string, devices: N
 
 /** The network changes that are loaded, newest first as the server gives them. */
 export default function NetworkChangeList({
-  changes, more, countText, loading, error, errorState, onRetry, outdated, listKey, filterState, supports, asked, onClearFilters,
+  changes, more, countText, loading, error, errorState, staleError, onRetry, outdated, listKey, filterState, supports, asked, onClearFilters,
   siteId, siteOptions, onSite, profiles, profileNamesState, devices, timezone, mayAcknowledge, mayLink, acknowledgeOff, linkOff,
   onDetails, onAcknowledge, onLink, onAcknowledgeTicked, empty,
 }: NetworkChangeListProps) {
@@ -161,7 +164,7 @@ export default function NetworkChangeList({
     },
     ...(mayAcknowledge ? [
       {
-        id: 'ack', label: t('discovery:networkChangesPanel.actions.ack'), surfaces: ['row'], blockedReason: acknowledgeOff,
+        id: 'ack', label: t('discovery:networkChangeDetailModal.actions.acknowledge'), surfaces: ['row'], blockedReason: acknowledgeOff,
         visibleFor: (change) => !change.acknowledged, appliesTo: open, run: withChange(onAcknowledge),
       },
       {
@@ -187,7 +190,7 @@ export default function NetworkChangeList({
       columns={columns}
       defaultColumns={DEFAULT_COLUMNS}
       source={{
-        kind: 'static', rows: changes, ...(more ? {} : { whole: true as const }), supports, loading, error, onRetry,
+        kind: 'static', rows: changes, whole: !more, supports, loading, error, staleError, onRetry,
         // The server has filtered them, and put the newest first.
         matches: () => true,
       }}
@@ -238,7 +241,7 @@ export default function NetworkChangeList({
           </div>
         );
       }}
-      states={{ empty, error: errorState, forbidden: errorState }}
+      states={{ empty, error: errorState, timeout: errorState, forbidden: errorState }}
       testId={LIST}
     />
   );
